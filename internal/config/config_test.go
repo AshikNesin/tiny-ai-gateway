@@ -35,6 +35,7 @@ defaults:
 `
 
 func TestBuild(t *testing.T) {
+	clearCatalogEnv(t)
 	f, err := Parse([]byte(sample))
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +61,9 @@ func TestBuild(t *testing.T) {
 	if s.Models["claude"].Price.CachedInput != 3 {
 		t.Fatal("cached price default")
 	}
-	if s.Passthrough["anthropic"].Name != "anthropic" || s.Passthrough["openai"].Name != "local" {
+	// "anthropic" is a provider name, reached directly; "openai" is an alias
+	// for the first OpenAI-compatible provider.
+	if s.Passthrough["anthropic"] != nil || s.Passthrough["openai"].Name != "local" {
 		t.Fatal("passthrough")
 	}
 	k := s.Keys["k1"]
@@ -95,5 +98,61 @@ routes:
 	}
 	if _, err := Parse([]byte("providers: []\ntypo: 1\n")); err == nil {
 		t.Fatal("unknown field accepted")
+	}
+}
+
+func TestCatalogAndDynamicModels(t *testing.T) {
+	clearCatalogEnv(t)
+	t.Setenv("ANTHROPIC_API_KEY", "a")
+	t.Setenv("GOOGLE_API_KEY", "g")
+	t.Setenv("OPENROUTER_API_KEY", "o")
+
+	// An empty file: providers come from the environment alone.
+	s, err := Build(&File{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Providers) != 3 || s.Providers["gemini"].Kind != KindGemini || s.Providers["openrouter"].BaseURL != "https://openrouter.ai/api/v1" {
+		t.Fatalf("providers = %v", s.Providers)
+	}
+	ch := s.Chain("openrouter/meta-llama/llama-3-70b")
+	if len(ch) != 1 || ch[0].Targets[0].Model.Upstream != "meta-llama/llama-3-70b" || ch[0].Targets[0].Model.Provider.Name != "openrouter" {
+		t.Fatalf("dynamic chain = %+v", ch)
+	}
+	if s.Chain("openai/gpt-x") != nil || s.Chain("nothing") != nil {
+		t.Fatal("unknown provider resolved")
+	}
+
+	// "- name: anthropic" is complete; a configured model lends its price.
+	f, _ := Parse([]byte(`
+auto_providers: false
+providers: [{name: anthropic}]
+models: [{name: sonnet, provider: anthropic, upstream_model: claude-x, price: {input_per_mtok: 3, output_per_mtok: 15}}]
+`))
+	s, err = Build(f, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Providers) != 1 || s.Providers["anthropic"].Keys[0].Secret.Reveal() != "a" {
+		t.Fatal("catalog defaults not applied")
+	}
+	if m := s.Chain("anthropic/claude-x")[0].Targets[0].Model; m.Price.Output != 15 {
+		t.Fatalf("price not borrowed: %+v", m.Price)
+	}
+	k := &Key{Models: map[string]bool{"anthropic/*": true}}
+	if !k.Allows("anthropic/claude-x") || k.Allows("openai/gpt") || k.Allows("sonnet") {
+		t.Fatal("wildcard allowlist")
+	}
+	if _, err := Build(&File{Providers: []ProviderFile{{Name: "v1", Kind: KindOpenAI}}}, nil, nil); err == nil {
+		t.Fatal("reserved name accepted")
+	}
+}
+
+// clearCatalogEnv hides any real provider keys in the test environment.
+func clearCatalogEnv(t *testing.T) {
+	for _, k := range Catalog {
+		for _, e := range k.Env {
+			t.Setenv(e, "")
+		}
 	}
 }

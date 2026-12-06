@@ -33,6 +33,7 @@ type gw struct {
 
 // config template: %[1]s is the mock's URL.
 const testConfig = `
+auto_providers: false
 providers:
   - {name: oai, kind: openai_compatible, base_url: "%[1]s/v1", allow_private: true, keys: ["value:sk-oai"],
      timeouts: {headers: 2s, idle: 300ms, total: 10s}}
@@ -389,6 +390,32 @@ func TestPassthrough(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 400 || !strings.Contains(string(b), `"type":"error"`) {
 		t.Fatalf("error passthrough: %d %s", resp.StatusCode, b)
+	}
+}
+
+func TestCloudflareStyle(t *testing.T) {
+	g := newGateway(t)
+	// provider/model in the unified API, with no model configured.
+	resp := g.post(t, "/v1/chat/completions", g.key, chatBody("ant/mock_tokens2", true))
+	if resp.StatusCode != 200 || streamedText(t, sseData(t, resp.Body)) != "tok0 tok1 " {
+		t.Fatalf("dynamic model: %d", resp.StatusCode)
+	}
+	// Any provider by name as the first path segment.
+	resp = g.post(t, "/oai/v1/chat/completions", g.key, chatBody("mock_tokens1", false))
+	if resp.StatusCode != 200 || g.mock.LastAuth() != "Bearer sk-oai" {
+		t.Fatalf("passthrough by name: %d %q", resp.StatusCode, g.mock.LastAuth())
+	}
+	if r := g.post(t, "/nope/v1/messages", g.key, "{}"); r.StatusCode != 404 {
+		t.Fatalf("unknown provider: %d", r.StatusCode)
+	}
+	// A wildcard allowlist.
+	k, _, _ := CreateKey(g.db, CreateKeyRequest{Name: "w", Models: []string{"ant/*"}})
+	g.st.ReloadKeys()
+	if r := g.post(t, "/v1/chat/completions", k, chatBody("ant/mock_tokens1", false)); r.StatusCode != 200 {
+		t.Fatalf("wildcard allow: %d", r.StatusCode)
+	}
+	if r := g.post(t, "/v1/chat/completions", k, chatBody("oai/mock_tokens1", false)); r.StatusCode != 403 {
+		t.Fatalf("wildcard deny: %d", r.StatusCode)
 	}
 }
 

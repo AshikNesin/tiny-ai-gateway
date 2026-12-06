@@ -70,11 +70,11 @@ func (s *Server) DataHandler() http.Handler {
 	mux.HandleFunc("POST /v1/embeddings", s.handleEmbeddings)
 	mux.HandleFunc("GET /v1/models", s.handleModels)
 
-	// Passthrough: the provider's own API, with the key swapped.
-	mux.HandleFunc("/openai/{path...}", s.handlePassthrough("openai"))
-	mux.HandleFunc("/anthropic/{path...}", s.handlePassthrough("anthropic"))
-	mux.HandleFunc("/gemini/{path...}", s.handlePassthrough("gemini"))
-	mux.HandleFunc("/p/{provider}/{path...}", s.handlePassthrough(""))
+	// Passthrough: the provider's own API, with the key swapped. The first
+	// path segment names the provider: /anthropic/v1/messages,
+	// /openai/v1/chat/completions, /openrouter/api/v1/..., /groq/... The
+	// unified routes above are more specific, so /v1/... never lands here.
+	mux.HandleFunc("/{provider}/{path...}", s.handlePassthrough)
 	return mux
 }
 

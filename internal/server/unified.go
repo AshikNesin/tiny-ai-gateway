@@ -36,21 +36,6 @@ func (c *call) writeRejection(w http.ResponseWriter, rj *rejection) {
 	c.finish(rj.status)
 }
 
-// chain resolves a route name and its fallbacks.
-func chain(snap *config.Snapshot, name string) []*config.Route {
-	r := snap.Routes[name]
-	if r == nil {
-		return nil
-	}
-	out := []*config.Route{r}
-	for _, fb := range r.Fallback {
-		if f := snap.Routes[fb]; f != nil {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	c := s.newCall(r, "unified")
 	w.Header().Set("X-Gateway-Request-Id", c.row.ID)
@@ -69,7 +54,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.row.Route, c.row.Stream = req.Model, req.Stream
-	routes := chain(c.snap, req.Model)
+	routes := c.snap.Chain(req.Model)
 	if routes == nil {
 		c.writeRejection(w, reject(http.StatusNotFound, "model_not_found", "unknown model "+req.Model))
 		return
@@ -309,7 +294,7 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 	}
 	name := in.Model
 	c.row.Route = name
-	routes := chain(c.snap, name)
+	routes := c.snap.Chain(name)
 	if routes == nil {
 		c.writeRejection(w, reject(http.StatusNotFound, "model_not_found", "unknown model "+name))
 		return

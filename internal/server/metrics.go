@@ -9,15 +9,15 @@ import (
 // values from the config (route, provider) or small fixed sets, so the
 // number of series stays bounded. See learn/11-observability.md.
 type metrics struct {
-	reg       *prometheus.Registry
-	requests  *prometheus.CounterVec
-	duration  *prometheus.HistogramVec
-	ttft      *prometheus.HistogramVec
-	tokens    *prometheus.CounterVec
-	cost      *prometheus.CounterVec
-	attempts  *prometheus.CounterVec
-	inflight  prometheus.Gauge
-	rejected  *prometheus.CounterVec
+	reg      *prometheus.Registry
+	requests *prometheus.CounterVec
+	duration *prometheus.HistogramVec
+	ttft     *prometheus.HistogramVec
+	tokens   *prometheus.CounterVec
+	cost     *prometheus.CounterVec
+	attempts *prometheus.CounterVec
+	inflight prometheus.Gauge
+	rejected *prometheus.CounterVec
 }
 
 func newMetrics(s *Server) *metrics {

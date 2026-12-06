@@ -34,132 +34,130 @@ var dropResponseHeaders = map[string]bool{"Connection": true, "Keep-Alive": true
 
 const captureBytes = 8 << 20 // non-stream bodies are parsed for usage up to this size
 
-// handlePassthrough forwards a request to a provider's native API. alias is
-// "openai", "anthropic" or "gemini"; empty means /p/{provider}/.
-func (s *Server) handlePassthrough(alias string) http.HandlerFunc {
-	aliasKind := map[string]string{"openai": config.KindOpenAI, "anthropic": config.KindAnthropic, "gemini": config.KindGemini}[alias]
-	return func(w http.ResponseWriter, r *http.Request) {
-		c := s.newCall(r, "passthrough")
-		w.Header().Set("X-Gateway-Request-Id", c.row.ID)
-		var p *config.Provider
-		if alias != "" {
-			p = c.snap.Passthrough[alias]
-		} else {
-			p = c.snap.Providers[r.PathValue("provider")]
-		}
-		kind := aliasKind
-		if p != nil {
-			kind = p.Kind
-		}
-		refuse := func(rj *rejection) {
-			setRetryAfter(w, rj.retryAfter)
-			c.fail(rj.typ, rj.message)
-			writeNativeError(w, kind, rj.status, rj.typ, rj.message)
-			c.finish(rj.status)
-		}
-		if p == nil {
-			refuse(reject(http.StatusNotFound, "not_found_error", "no provider configured for this path"))
-			return
-		}
-		c.row.Provider = p.Name
-		if rj := c.authenticate(r, kind == config.KindGemini); rj != nil {
-			refuse(rj)
-			return
-		}
-		body, rj := c.readBody(r)
-		if rj != nil {
-			refuse(rj)
-			return
-		}
-		path := r.PathValue("path")
-		model, stream, maxTokens := peek(kind, path, body)
-		c.row.Route, c.row.UpstreamModel, c.row.Stream = model, model, stream
-		cm := c.snap.ModelForUpstream(p.Name, model)
-		if cm != nil {
-			c.price = &cm.Price
-		}
-		if c.key.Models != nil && !(model != "" && c.key.Allows(model)) && !(cm != nil && c.key.Allows(cm.Name)) {
-			refuse(reject(http.StatusForbidden, "permission_error", "this key may not use model "+model))
-			return
-		}
-		if rj := c.admit(len(body), maxTokens); rj != nil {
-			refuse(rj)
-			return
-		}
-		if kind == config.KindOpenAI && stream && strings.HasSuffix(path, "chat/completions") && !p.NoStreamOptions {
-			body = injectIncludeUsage(body)
-		}
-		target := joinURL(p.BaseURL, path, r.URL.Query(), kind == config.KindGemini)
-		timeouts := p.Timeouts
-		if cm != nil {
-			timeouts = cm.Timeouts
-		}
-		ad := provider.For(kind)
+// handlePassthrough forwards a request to a provider's native API. The
+// provider is the first path segment: a passthrough alias from the config
+// (passthrough: {openai: my-azure}) or a provider name.
+func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
+	c := s.newCall(r, "passthrough")
+	w.Header().Set("X-Gateway-Request-Id", c.row.ID)
+	name := r.PathValue("provider")
+	p := c.snap.Passthrough[name]
+	if p == nil {
+		p = c.snap.Providers[name]
+	}
+	kind := map[string]string{"anthropic": config.KindAnthropic, "gemini": config.KindGemini}[name]
+	if p != nil {
+		kind = p.Kind
+	}
+	refuse := func(rj *rejection) {
+		setRetryAfter(w, rj.retryAfter)
+		c.fail(rj.typ, rj.message)
+		writeNativeError(w, kind, rj.status, rj.typ, rj.message)
+		c.finish(rj.status)
+	}
+	if p == nil {
+		refuse(reject(http.StatusNotFound, "not_found_error", "no provider named "+name+
+			" (set its API key variable, or add it to gateway.yaml)"))
+		return
+	}
+	c.row.Provider = p.Name
+	if rj := c.authenticate(r, kind == config.KindGemini); rj != nil {
+		refuse(rj)
+		return
+	}
+	body, rj := c.readBody(r)
+	if rj != nil {
+		refuse(rj)
+		return
+	}
+	path := r.PathValue("path")
+	model, stream, maxTokens := peek(kind, path, body)
+	c.row.Route, c.row.UpstreamModel, c.row.Stream = model, model, stream
+	cm := c.snap.ModelForUpstream(p.Name, model)
+	if cm != nil {
+		c.price = &cm.Price
+	}
+	if c.key.Models != nil && !(model != "" && (c.key.Allows(model) || c.key.Allows(p.Name+"/"+model))) && !(cm != nil && c.key.Allows(cm.Name)) {
+		refuse(reject(http.StatusForbidden, "permission_error", "this key may not use model "+model))
+		return
+	}
+	if rj := c.admit(len(body), maxTokens); rj != nil {
+		refuse(rj)
+		return
+	}
+	if kind == config.KindOpenAI && stream && strings.HasSuffix(path, "chat/completions") && !p.NoStreamOptions {
+		body = injectIncludeUsage(body)
+	}
+	target := joinURL(p.BaseURL, path, r.URL.Query(), kind == config.KindGemini)
+	timeouts := p.Timeouts
+	if cm != nil {
+		timeouts = cm.Timeouts
+	}
+	ad := provider.For(kind)
 
-		var lastResp *http.Response // the provider's error, forwarded as-is if retries run out
-		var lastBody []byte
-		try := func(ctx context.Context, d *config.Deployment, h *reliability.Health) (bool, *schema.UpstreamError) {
-			lastResp, lastBody = nil, nil
-			up, err := http.NewRequestWithContext(ctx, r.Method, target, bytes.NewReader(body))
-			if err != nil {
-				h.Release()
-				return false, &schema.UpstreamError{Status: 400, Class: schema.ClassBadRequest, Message: err.Error()}
-			}
-			for _, name := range forwardHeaders {
-				if v := r.Header.Values(name); len(v) > 0 {
-					up.Header[name] = v
-				}
-			}
-			for name, v := range r.Header {
-				if strings.HasPrefix(name, "X-Stainless-") {
-					up.Header[name] = v
-				}
-			}
-			ad.Authorize(up.Header, d.Key.Secret)
-			resp, err := upstream.Do(ctx, p.Client, up, timeouts)
-			if err != nil {
-				return false, transportError(ctx, err, h, s.now())
-			}
-			defer resp.Body.Close()
-			if resp.StatusCode >= 300 {
-				b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
-				ue := ad.ParseError(resp.StatusCode, resp.Header, b)
-				if resp.StatusCode < 400 {
-					ue.Class = schema.ClassBadRequest // a redirect: never followed, never retried
-				}
-				h.Failure(s.now(), ue.Class, ue.RetryAfter)
-				lastResp, lastBody = resp, b
-				return false, ue
-			}
-			h.Success()
-			s.copyResponse(ctx, w, c, kind, resp)
-			return true, nil
+	var lastResp *http.Response // the provider's error, forwarded as-is if retries run out
+	var lastBody []byte
+	try := func(ctx context.Context, d *config.Deployment, h *reliability.Health) (bool, *schema.UpstreamError) {
+		lastResp, lastBody = nil, nil
+		up, err := http.NewRequestWithContext(ctx, r.Method, target, bytes.NewReader(body))
+		if err != nil {
+			h.Release()
+			return false, &schema.UpstreamError{Status: 400, Class: schema.ClassBadRequest, Message: err.Error()}
 		}
-		uerr := s.run(r.Context(), c, []*config.Route{p.Pass}, nil, try)
-		c.row.Route = model
-		switch {
-		case uerr == nil && c.row.ClientCancelled:
-			c.finish(499)
-		case uerr == nil:
-			c.finish(http.StatusOK)
-		case uerr.Class == schema.ClassCanceled:
-			c.fail(uerr.Class.String(), uerr.Message)
-			c.row.ClientCancelled = true
-			c.finish(499)
-		case lastResp != nil:
-			c.fail(uerr.Class.String(), uerr.Message)
-			copyHeaders(w.Header(), lastResp.Header)
-			w.Header().Del("Content-Length")
-			w.WriteHeader(lastResp.StatusCode)
-			w.Write(lastBody)
-			c.finish(lastResp.StatusCode)
-		default:
-			c.fail(uerr.Class.String(), uerr.Message)
-			status := max(uerr.Status, 400)
-			setRetryAfter(w, uerr.RetryAfter)
-			writeNativeError(w, kind, status, uerr.Class.String(), uerr.Message)
-			c.finish(status)
+		for _, name := range forwardHeaders {
+			if v := r.Header.Values(name); len(v) > 0 {
+				up.Header[name] = v
+			}
 		}
+		for name, v := range r.Header {
+			if strings.HasPrefix(name, "X-Stainless-") {
+				up.Header[name] = v
+			}
+		}
+		ad.Authorize(up.Header, d.Key.Secret)
+		resp, err := upstream.Do(ctx, p.Client, up, timeouts)
+		if err != nil {
+			return false, transportError(ctx, err, h, s.now())
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
+			ue := ad.ParseError(resp.StatusCode, resp.Header, b)
+			if resp.StatusCode < 400 {
+				ue.Class = schema.ClassBadRequest // a redirect: never followed, never retried
+			}
+			h.Failure(s.now(), ue.Class, ue.RetryAfter)
+			lastResp, lastBody = resp, b
+			return false, ue
+		}
+		h.Success()
+		s.copyResponse(ctx, w, c, kind, resp)
+		return true, nil
+	}
+	uerr := s.run(r.Context(), c, []*config.Route{p.Pass}, nil, try)
+	c.row.Route = model
+	switch {
+	case uerr == nil && c.row.ClientCancelled:
+		c.finish(499)
+	case uerr == nil:
+		c.finish(http.StatusOK)
+	case uerr.Class == schema.ClassCanceled:
+		c.fail(uerr.Class.String(), uerr.Message)
+		c.row.ClientCancelled = true
+		c.finish(499)
+	case lastResp != nil:
+		c.fail(uerr.Class.String(), uerr.Message)
+		copyHeaders(w.Header(), lastResp.Header)
+		w.Header().Del("Content-Length")
+		w.WriteHeader(lastResp.StatusCode)
+		w.Write(lastBody)
+		c.finish(lastResp.StatusCode)
+	default:
+		c.fail(uerr.Class.String(), uerr.Message)
+		status := max(uerr.Status, 400)
+		setRetryAfter(w, uerr.RetryAfter)
+		writeNativeError(w, kind, status, uerr.Class.String(), uerr.Message)
+		c.finish(status)
 	}
 }
 

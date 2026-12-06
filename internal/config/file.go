@@ -23,6 +23,9 @@ type File struct {
 	Routes      map[string]RouteFile `yaml:"routes"`
 	Passthrough map[string]string    `yaml:"passthrough"` // "openai" -> provider name
 	Defaults    DefaultsFile         `yaml:"defaults"`
+	// AutoProviders adds every built-in provider whose API key variable is
+	// set (see catalog.go). Default true.
+	AutoProviders *bool `yaml:"auto_providers"`
 }
 
 // ProviderFile is one upstream API.

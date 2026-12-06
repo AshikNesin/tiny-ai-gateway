@@ -122,8 +122,16 @@ type Key struct {
 	Revoked   bool
 }
 
-// Allows reports whether the key may use a model or route name.
-func (k *Key) Allows(name string) bool { return k.Models == nil || k.Models[name] }
+// Allows reports whether the key may use a model or route name. An
+// allowlist entry "anthropic/*" allows every "anthropic/..." name, and "*"
+// allows everything.
+func (k *Key) Allows(name string) bool {
+	if k.Models == nil || k.Models[name] || k.Models["*"] {
+		return true
+	}
+	p, _, ok := strings.Cut(name, "/")
+	return ok && k.Models[p+"/*"]
+}
 
 // Defaults are compiled gateway-wide settings.
 type Defaults struct {
@@ -167,10 +175,15 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 	}
 	baseTimeouts := mergeTimeouts(defaultTimeouts, f.Defaults.Timeouts)
 
-	// Providers.
-	for i, pf := range f.Providers {
+	// Providers: the file's, completed from the catalog, plus catalog
+	// providers enabled by their environment variable.
+	for i, pf := range expandProviders(f) {
 		if pf.Name == "" {
 			bad("providers[%d]: name is required", i)
+			continue
+		}
+		if reservedNames[pf.Name] || strings.ContainsAny(pf.Name, "/?#") {
+			bad("provider %q: name is reserved or contains / ? #", pf.Name)
 			continue
 		}
 		if s.Providers[pf.Name] != nil {
@@ -307,7 +320,7 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 			r.BackoffMax = 2 * time.Second
 		}
 		for _, fb := range r.Fallback {
-			if s.Routes[fb] == nil {
+			if s.Routes[fb] == nil && s.dynamicRoute(fb) == nil {
 				bad("route %q: unknown fallback %q", r.Name, fb)
 			}
 		}
@@ -325,7 +338,10 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 			}
 			continue
 		}
-		for _, pf := range f.Providers {
+		if s.Providers[alias.name] != nil {
+			continue // a provider with that name is reached directly
+		}
+		for _, pf := range expandProviders(f) {
 			if p := s.Providers[pf.Name]; p != nil && p.Kind == alias.kind {
 				s.Passthrough[alias.name] = p
 				break

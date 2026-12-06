@@ -421,7 +421,9 @@ func (s *Server) gemini(w http.ResponseWriter, r *http.Request) {
 				sse(w, "", map[string]any{"candidates": []any{c}, "modelVersion": model})
 			}
 			return true
-		}, func() { sse(w, "", map[string]any{"error": map[string]any{"code": 503, "message": "mock in-stream error"}}) })
+		}, func() {
+			sse(w, "", map[string]any{"error": map[string]any{"code": 503, "message": "mock in-stream error"}})
+		})
 		_ = ok
 	case "batchEmbedContents":
 		var in struct {
