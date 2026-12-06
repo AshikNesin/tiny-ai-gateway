@@ -20,16 +20,20 @@ Rules:
 | [0003](0003-single-binary-sqlite.md) | One binary with SQLite; no Redis or Postgres | Accepted |
 | [0004](0004-canonical-schema.md) | OpenAI Chat Completions is the canonical schema | Accepted |
 | [0005](0005-passthrough-first.md) | Passthrough first, translation second | Accepted |
-| [0006](0006-config-and-snapshot.md) | YAML for topology, SQLite for runtime state, one immutable snapshot | Proposed |
+| [0006](0006-config-and-snapshot.md) | YAML for topology, SQLite for runtime state, one immutable snapshot | Accepted |
 | [0007](0007-virtual-keys.md) | Virtual keys are prefixed, random and stored as SHA-256 | Accepted |
 | [0008](0008-streaming-loop-and-sse-parser.md) | Hand-written SSE parser and a single-loop stream | Accepted |
 | [0009](0009-retries-and-breakers.md) | Retries only before the commit point; breakers per deployment | Accepted |
 | [0010](0010-rate-limiting.md) | In-memory GCRA with reserve-then-settle | Accepted |
 | [0011](0011-non-blocking-observability.md) | Logging and usage never block a request | Accepted |
-| [0012](0012-v1-scope-cuts.md) | Scope cuts for v1 | Proposed |
+| [0012](0012-v1-scope-cuts.md) | Scope cuts for v1 | Accepted |
 | [0013](0013-dependency-policy.md) | Standard library first; three allowed dependencies | Accepted |
 | [0014](0014-two-listeners.md) | Separate data and admin listeners | Accepted |
 | [0015](0015-learn-and-adrs-are-part-of-done.md) | A `learn/` chapter and ADRs are part of every milestone | Accepted |
+| [0016](0016-hand-written-sql.md) | Hand-written SQL instead of sqlc | Accepted |
+| [0017](0017-vanilla-admin-page.md) | A single-file admin page in plain JavaScript | Accepted |
+| [0018](0018-simple-to-point-at.md) | Provider keys from the environment, provider in the URL or the model name | Accepted |
+| [0019](0019-anthropic-format-endpoint.md) | Serve the unified API in Anthropic's format too, forwarding when the provider is Anthropic | Accepted |
 
-"Proposed" marks the two decisions that most depend on the owner's
-preferences. They are listed as open questions in the PRD.
+0006 and 0012 were "Proposed" until the owner accepted the recommended
+answers to the PRD's open questions on 2026-12-06.

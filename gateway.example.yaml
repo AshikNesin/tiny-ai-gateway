@@ -1,0 +1,52 @@
+# gateway.yaml: optional. With no file at all, every provider whose key is
+# in the environment works:
+#
+#   OPENAI_API_KEY      -> /openai/...      and "openai/<model>"
+#   ANTHROPIC_API_KEY   -> /anthropic/...   and "anthropic/<model>"
+#   GEMINI_API_KEY      -> /gemini/...      and "gemini/<model>"
+#   OPENROUTER_API_KEY  -> /openrouter/...  and "openrouter/<model>"
+#
+# Add this file when you want short model names, prices (for cost
+# tracking and budgets), fallbacks, or a provider that is not built in.
+# Changes are picked up without a restart.
+
+providers:
+  # A built-in provider needs only its name; its key comes from the
+  # environment. List one here to override something, e.g. two keys:
+  # - name: anthropic
+  #   keys: ["env:ANTHROPIC_API_KEY", "env:ANTHROPIC_API_KEY_2"]
+
+  # Any OpenAI-compatible server, here a local Ollama.
+  - name: ollama
+    kind: openai_compatible
+    base_url: http://127.0.0.1:11434/v1
+    allow_private: true   # it is on this machine; private addresses are blocked by default
+
+models:
+  # Short names with prices (USD per million tokens). Prices also apply to
+  # the long form, e.g. "anthropic/claude-sonnet-4-5".
+  - name: sonnet
+    provider: anthropic
+    upstream_model: claude-sonnet-4-5
+    price: {input_per_mtok: 3, output_per_mtok: 15, cached_input_per_mtok: 0.3, cache_write_per_mtok: 3.75}
+  - name: gpt
+    provider: openai
+    upstream_model: gpt-5
+    price: {input_per_mtok: 1.25, output_per_mtok: 10, cached_input_per_mtok: 0.125}
+  - name: flash
+    provider: gemini
+    upstream_model: gemini-2.5-flash
+    price: {input_per_mtok: 0.3, output_per_mtok: 2.5, cached_input_per_mtok: 0.075}
+  - name: local
+    provider: ollama
+    upstream_model: llama3.2
+
+routes:
+  # A route is a name clients use that can try several models.
+  smart:
+    deployments: [{model: sonnet}]
+    fallback: [gpt]          # if Anthropic is rate limited or down
+
+defaults:
+  key_limits: {rpm: 600, max_body_bytes: 25MB}   # per virtual key, unless the key says otherwise
+  request_retention_days: 30

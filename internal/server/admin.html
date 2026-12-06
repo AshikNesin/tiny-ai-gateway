@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tiny-ai-gateway admin</title>
+<style>
+  :root { color-scheme: light dark; --fg:#1a1a1a; --muted:#6b6b6b; --bg:#fafafa; --card:#fff; --line:#e3e3e3; --accent:#2f5fd0; --bad:#c0392b; --ok:#1e8449; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e8e8e8; --muted:#9a9a9a; --bg:#151515; --card:#1e1e1e; --line:#333; --accent:#7aa2ff; } }
+  body { font: 14px/1.5 system-ui, sans-serif; margin:0; background:var(--bg); color:var(--fg); }
+  header { display:flex; gap:16px; align-items:center; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--card); }
+  header h1 { font-size:16px; margin:0; }
+  nav button { background:none; border:none; color:var(--muted); font:inherit; cursor:pointer; padding:4px 8px; }
+  nav button.on { color:var(--fg); border-bottom:2px solid var(--accent); }
+  main { padding:20px; max-width:1200px; }
+  section { display:none; } section.on { display:block; }
+  table { border-collapse:collapse; width:100%; background:var(--card); }
+  th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); font-variant-numeric: tabular-nums; }
+  th { color:var(--muted); font-weight:500; }
+  input, select { font:inherit; padding:4px 6px; }
+  button.act { font:inherit; padding:4px 10px; cursor:pointer; }
+  .muted { color:var(--muted); } .bad { color:var(--bad); } .ok { color:var(--ok); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+  code.key { display:block; padding:10px; background:var(--card); border:1px solid var(--accent); word-break:break-all; }
+</style>
+</head>
+<body>
+<header>
+  <h1>tiny-ai-gateway</h1>
+  <nav>
+    <button data-tab="usage" class="on">Usage</button>
+    <button data-tab="keys">Keys</button>
+    <button data-tab="requests">Requests</button>
+    <button data-tab="config">Config</button>
+  </nav>
+  <span style="flex:1"></span>
+  <input id="token" type="password" placeholder="admin token" size="24">
+</header>
+<main>
+  <p id="err" class="bad"></p>
+  <section id="usage" class="on">
+    <div class="row">
+      <label>Since <select id="since"><option>1h</option><option selected>24h</option><option>7d</option><option>30d</option></select></label>
+      <label>Group by <select id="group"><option>model</option><option>key</option><option>provider</option><option>route</option><option>day</option></select></label>
+    </div>
+    <table id="usageTable"></table>
+  </section>
+  <section id="keys">
+    <div class="row">
+      <input id="kName" placeholder="name">
+      <input id="kModels" placeholder="models (comma separated, empty = all)" size="32">
+      <input id="kRPM" placeholder="rpm" size="6">
+      <input id="kTPM" placeholder="tpm" size="8">
+      <input id="kBudget" placeholder="USD / month" size="10">
+      <button class="act" id="kCreate">Create key</button>
+    </div>
+    <div id="newKey"></div>
+    <table id="keysTable"></table>
+  </section>
+  <section id="requests"><table id="reqTable"></table></section>
+  <section id="config"><pre id="cfg"></pre></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+$("token").value = localStorage.getItem("tinygw_token") || "";
+$("token").onchange = () => { localStorage.setItem("tinygw_token", $("token").value); load(); };
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { "Authorization": "Bearer " + $("token").value, "Content-Type": "application/json" } });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  return body;
+}
+
+// Build table rows with textContent only: values from the API are never
+// treated as HTML.
+function table(el, cols, rows) {
+  el.replaceChildren();
+  const head = el.insertRow();
+  for (const [label] of cols) { const th = document.createElement("th"); th.textContent = label; head.appendChild(th); }
+  for (const r of rows) {
+    const tr = el.insertRow();
+    for (const [, f] of cols) {
+      const v = f(r);
+      const td = tr.insertCell();
+      if (v instanceof Node) td.appendChild(v); else td.textContent = v ?? "";
+    }
+  }
+}
+const usd = (v) => "$" + (v || 0).toFixed(4);
+const num = (v) => (v || 0).toLocaleString();
+
+async function loadUsage() {
+  const u = await api(`/api/usage?since=${$("since").value}&group=${$("group").value}`);
+  table($("usageTable"), [["Group", r => r.group], ["Requests", r => num(r.requests)], ["Errors", r => num(r.errors)],
+    ["Input tokens", r => num(r.input_tokens)], ["Output tokens", r => num(r.output_tokens)], ["Cost", r => usd(r.cost_usd)],
+    ["Avg TTFT ms", r => num(Math.round(r.avg_ttft_ms))]], u.rows || []);
+}
+
+async function loadKeys() {
+  const keys = await api("/api/keys");
+  table($("keysTable"), [["ID", k => k.id], ["Name", k => k.name], ["Models", k => (k.models || []).join(", ") || "all"],
+    ["RPM", k => k.rpm ?? "default"], ["TPM", k => k.tpm ?? "default"], ["Spend (month)", k => usd(k.spend_usd_month)],
+    ["Budget", k => k.budget_usd_month ? usd(k.budget_usd_month) : "none"],
+    ["Status", k => k.revoked_at ? "revoked" : "active"],
+    ["", k => { if (k.revoked_at) return ""; const b = document.createElement("button"); b.className = "act"; b.textContent = "Revoke";
+      b.onclick = async () => { if (confirm("Revoke " + k.name + "?")) { await api("/api/keys/" + k.id, { method: "DELETE" }); loadKeys(); } }; return b; }]], keys);
+}
+
+$("kCreate").onclick = async () => {
+  const n = (id) => $(id).value.trim() ? Number($(id).value) : null;
+  try {
+    const out = await api("/api/keys", { method: "POST", body: JSON.stringify({
+      name: $("kName").value, models: $("kModels").value.split(",").map(s => s.trim()).filter(Boolean),
+      rpm: n("kRPM"), tpm: n("kTPM"), budget_usd_month: n("kBudget") }) });
+    const c = document.createElement("code"); c.className = "key"; c.textContent = out.key;
+    const p = document.createElement("p"); p.textContent = out.note;
+    $("newKey").replaceChildren(p, c);
+    loadKeys();
+  } catch (e) { $("err").textContent = e.message; }
+};
+
+async function loadRequests() {
+  const rows = await api("/api/requests?limit=200");
+  table($("reqTable"), [["Time", r => r.ts.replace("T", " ").slice(0, 19)], ["Key", r => r.key_id], ["Mode", r => r.mode],
+    ["Route", r => r.route], ["Provider", r => r.provider], ["Status", r => r.status], ["Tries", r => r.attempts],
+    ["TTFT ms", r => r.ttft_ms ?? ""], ["Total ms", r => r.total_ms], ["In", r => num(r.input_tokens)], ["Out", r => num(r.output_tokens)],
+    ["Cost", r => usd(r.cost_usd)], ["Error", r => r.error_type]], rows);
+}
+
+async function loadConfig() { $("cfg").textContent = JSON.stringify(await api("/api/config"), null, 2); }
+
+const loaders = { usage: loadUsage, keys: loadKeys, requests: loadRequests, config: loadConfig };
+let tab = "usage";
+async function load() {
+  $("err").textContent = "";
+  try { await loaders[tab](); } catch (e) { $("err").textContent = e.message; }
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button, section").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); tab = b.dataset.tab; $(tab).classList.add("on"); load();
+});
+$("since").onchange = $("group").onchange = load;
+load();
+</script>
+</body>
+</html>

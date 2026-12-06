@@ -1,6 +1,6 @@
 # 0006. YAML for topology, SQLite for runtime state, one immutable snapshot
 
-- Status: Proposed
+- Status: Accepted (2026-12-06, owner accepted the recommendation)
 - Date: 2026-12-06
 - Learn: [05 Config and snapshots](../../learn/05-config-and-snapshots.md)
 

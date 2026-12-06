@@ -1,6 +1,6 @@
 # 0012. Scope cuts for v1
 
-- Status: Proposed
+- Status: Accepted (2026-12-06, owner accepted the recommendation)
 - Date: 2026-12-06
 
 ## Context
@@ -21,7 +21,7 @@ bring it back.
 | Organizations and teams | One operator | Someone else gets access |
 | Multiple instances, Redis | One server | Availability needs a second instance |
 | Translating the Responses API | It is stateful; translation means storing conversations | Passthrough is not enough |
-| Anthropic-compatible unified edge | A second edge format doubles the test surface | Claude-native tools must reach other providers |
+| Anthropic-compatible unified edge | A second edge format doubles the test surface | Claude-native tools must reach other providers (built after v1: ADR-0019) |
 | Exact-match cache | Useful mainly for tests and evals | Repeated identical prompts show up in the log |
 | Semantic cache | "Similar" prompts can have different answers | Probably never |
 | Plugins, WASM, guardrails, PII redaction | No third parties write plugins; no untrusted input classes yet | A concrete need appears |

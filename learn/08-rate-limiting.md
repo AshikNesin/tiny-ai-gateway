@@ -1,6 +1,6 @@
 # 08. Rate limiting: token buckets, GCRA, reserve-then-settle
 
-*Status: planned. Built in M8 (`internal/ratelimit`).*
+*Status: built (`internal/limits`).*
 
 ## The problem
 
@@ -128,7 +128,15 @@ For one operator, these are fine. They are written down in
 
 ## In this codebase
 
-- `internal/ratelimit`: GCRA, reservations, concurrency counters.
+- `internal/limits/limits.go`: `GCRA` (one atomic number per bucket, updated
+  with compare-and-swap), `KeyState` (requests, tokens, in-flight count and
+  spend per key), `EstimateTokens`.
+- `internal/server/call.go`, `admit`: the order of checks (budget,
+  concurrency, requests, tokens) and undoing earlier steps when a later one
+  refuses. `finish` settles the token reservation with the real count.
+- A simplification: the burst `B` is always the whole per-minute limit, so a
+  key may spend its minute at once and then refills smoothly. One less knob;
+  revisit if a client needs smoother pacing.
 - Buckets live in a registry keyed by key id, outside the config snapshot
   (chapter 05).
 - Decision: [ADR-0010](../docs/adr/0010-rate-limiting.md).
@@ -137,8 +145,11 @@ For one operator, these are fine. They are written down in
 
 Work the table by hand for a limit of 120 per minute with burst 5. What is
 `T`? What is `window`? Send 6 requests at t = 0: which is refused, and what is
-its retry-after? Then write the function and a table-driven test with those
-numbers before reading anyone else's implementation.
+its retry-after? Then read `TestGCRA` in `internal/limits/limits_test.go` and
+add a case with your numbers (remember the code's burst is the full limit).
+
+With the lab: create a key with `-rpm 3` and send five quick requests. The
+fourth gets `429` with a `Retry-After` header.
 
 ## Check yourself
 

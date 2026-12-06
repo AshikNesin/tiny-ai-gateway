@@ -1,0 +1,314 @@
+// Command tiny-ai-gateway runs the gateway and manages its keys.
+//
+//	tiny-ai-gateway serve                 run the gateway
+//	tiny-ai-gateway check                 validate gateway.yaml and exit
+//	tiny-ai-gateway keys create -name ci  create a virtual key
+//	tiny-ai-gateway keys list
+//	tiny-ai-gateway keys revoke <id>
+//
+// Every flag can also be set with an environment variable: -config is
+// TINYGW_CONFIG, -db is TINYGW_DB, and so on. See learn/01-http-and-proxies.md.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"slices"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/ashiknesin/tiny-ai-gateway/db"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/server"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/upstream"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
+)
+
+// version is set at build time: -ldflags "-X main.version=v0.1.0".
+var version = "dev"
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	args := os.Args[1:]
+	cmd := "serve"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd, args = args[0], args[1:]
+	}
+	var err error
+	switch cmd {
+	case "serve":
+		err = serve(args)
+	case "check":
+		err = check(args)
+	case "keys":
+		err = keys(args)
+	case "version":
+		fmt.Println(version)
+	default:
+		err = fmt.Errorf("unknown command %q (serve, check, keys, version)", cmd)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+// env returns the environment value for a flag, or def.
+func env(name, def string) string {
+	if v := os.Getenv("TINYGW_" + name); v != "" {
+		return v
+	}
+	return def
+}
+
+type common struct {
+	config, db *string
+}
+
+func commonFlags(fs *flag.FlagSet) common {
+	return common{
+		config: fs.String("config", env("CONFIG", "gateway.yaml"), "config file (TINYGW_CONFIG)"),
+		db:     fs.String("db", env("DB", "data/gateway.db"), "SQLite database (TINYGW_DB)"),
+	}
+}
+
+func openDB(path string) (*db.DB, error) {
+	if i := strings.LastIndex(path, "/"); i > 0 {
+		if err := os.MkdirAll(path[:i], 0o700); err != nil {
+			return nil, err
+		}
+	}
+	return db.Open(path)
+}
+
+func serve(args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	c := commonFlags(fs)
+	addr := fs.String("addr", env("ADDR", ":8080"), "public listen address (TINYGW_ADDR)")
+	adminAddr := fs.String("admin-addr", env("ADMIN_ADDR", "127.0.0.1:8081"), "admin listen address (TINYGW_ADMIN_ADDR)")
+	logRequests := fs.Bool("log-requests", env("LOG_REQUESTS", "true") == "true", "print one JSON line per request (TINYGW_LOG_REQUESTS)")
+	fs.Parse(args)
+	token := os.Getenv("TINYGW_ADMIN_TOKEN")
+
+	d, err := openDB(*c.db)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	pool := upstream.NewPool()
+	st, err := server.NewState(*c.config, d, pool)
+	if err != nil {
+		return err
+	}
+	lim := limits.NewRegistry()
+	recOpts := usage.Options{DB: d, Limits: lim}
+	if *logRequests {
+		recOpts.Log = os.Stdout
+	}
+	rec := usage.New(recOpts)
+	if err := rec.LoadSpend(usage.Month(time.Now())); err != nil {
+		return err
+	}
+	s := server.New(server.Options{State: st, DB: d, Limits: lim, Health: &reliability.Registry{}, Recorder: rec,
+		AdminToken: token, Version: version})
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	bg, cancelBG := context.WithCancel(context.Background())
+	go rec.Run(bg)
+	go st.Watch(ctx)
+	go prune(ctx, d, st)
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	go func() {
+		for range hup {
+			if err := st.ReloadFile(); err != nil {
+				slog.Error("reload on SIGHUP failed; keeping the previous config", "err", err)
+			} else {
+				slog.Info("config reloaded on SIGHUP")
+			}
+		}
+	}()
+
+	// No WriteTimeout: it would cut long streams. Per-write deadlines are
+	// set while streaming instead (learn/03-streaming-and-sse.md).
+	data := &http.Server{Addr: *addr, Handler: s.DataHandler(), ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
+	admin := &http.Server{Addr: *adminAddr, Handler: s.AdminHandler(), ReadHeaderTimeout: 10 * time.Second}
+	errc := make(chan error, 2)
+	go func() { errc <- data.ListenAndServe() }()
+	go func() { errc <- admin.ListenAndServe() }()
+	if token == "" {
+		slog.Warn("TINYGW_ADMIN_TOKEN is not set: the admin API only answers loopback clients")
+	}
+	slog.Info("tiny-ai-gateway started", "version", version, "addr", *addr, "admin", *adminAddr, "config", *c.config)
+
+	select {
+	case err := <-errc:
+		stop()
+		cancelBG()
+		return err
+	case <-ctx.Done():
+	}
+	slog.Info("shutting down: waiting for requests in progress (up to 60s)")
+	sctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	data.Shutdown(sctx)
+	admin.Shutdown(sctx)
+	cancelBG() // the recorder drains its queue, then returns
+	rec.Wait()
+	slog.Info("stopped")
+	return nil
+}
+
+// prune deletes request rows older than the retention period, daily.
+func prune(ctx context.Context, d *db.DB, st *server.State) {
+	t := time.NewTicker(24 * time.Hour)
+	defer t.Stop()
+	for {
+		days := st.Load().Defaults.RetentionDays
+		if n, err := d.PruneRequests(time.Now().AddDate(0, 0, -days)); err != nil {
+			slog.Error("prune requests", "err", err)
+		} else if n > 0 {
+			slog.Info("pruned old requests", "rows", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func check(args []string) error {
+	fs := flag.NewFlagSet("check", flag.ExitOnError)
+	c := commonFlags(fs)
+	fs.Parse(args)
+	f := &config.File{}
+	if b, err := os.ReadFile(*c.config); err == nil {
+		if f, err = config.Parse(b); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	} else {
+		fmt.Println("no", *c.config, "- using providers from environment variables only")
+	}
+	s, err := config.Build(f, nil, nil)
+	if err != nil {
+		return err
+	}
+	names := make([]string, 0, len(s.Providers))
+	for n := range s.Providers {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	fmt.Printf("ok: providers %v, %d models, %d routes\n", names, len(s.ModelNames), len(s.RouteNames))
+	return nil
+}
+
+func keys(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: keys create|list|revoke")
+	}
+	sub, args := args[0], args[1:]
+	fs := flag.NewFlagSet("keys "+sub, flag.ExitOnError)
+	c := commonFlags(fs)
+	switch sub {
+	case "create":
+		name := fs.String("name", "", "a label for the key (required)")
+		models := fs.String("models", "", "comma-separated models or routes the key may use (empty = all)")
+		rpm := fs.Int64("rpm", 0, "requests per minute (0 = gateway default)")
+		tpm := fs.Int64("tpm", 0, "tokens per minute (0 = gateway default)")
+		conc := fs.Int64("concurrency", 0, "concurrent requests (0 = gateway default)")
+		budget := fs.Float64("budget", 0, "USD per calendar month (0 = no budget)")
+		days := fs.Int("expires-days", 0, "expire after this many days (0 = never)")
+		fs.Parse(args)
+		d, err := openDB(*c.db)
+		if err != nil {
+			return err
+		}
+		defer d.Close()
+		in := server.CreateKeyRequest{Name: *name, ExpiresInDays: *days}
+		if *models != "" {
+			for _, m := range strings.Split(*models, ",") {
+				in.Models = append(in.Models, strings.TrimSpace(m))
+			}
+		}
+		in.RPM, in.TPM, in.MaxConcurrency = nonZero(*rpm), nonZero(*tpm), nonZero(*conc)
+		if *budget > 0 {
+			in.BudgetUSDMonth = budget
+		}
+		full, rec, err := server.CreateKey(d, in)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Created key %s (%s). Store it now; it cannot be shown again:\n\n  %s\n\n", rec.ID, rec.Name, full)
+		return nil
+	case "list":
+		asJSON := fs.Bool("json", false, "print JSON")
+		fs.Parse(args)
+		d, err := openDB(*c.db)
+		if err != nil {
+			return err
+		}
+		defer d.Close()
+		ks, err := d.ListKeys()
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return json.NewEncoder(os.Stdout).Encode(ks)
+		}
+		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tNAME\tMODELS\tCREATED\tSTATUS")
+		for _, k := range ks {
+			status := "active"
+			if k.RevokedAt != nil {
+				status = "revoked"
+			} else if k.ExpiresAt != nil && time.Now().After(*k.ExpiresAt) {
+				status = "expired"
+			}
+			m := strings.Join(k.Models, ",")
+			if m == "" {
+				m = "all"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, m, k.CreatedAt.Format("2006-01-02"), status)
+		}
+		return tw.Flush()
+	case "revoke":
+		fs.Parse(args)
+		if fs.NArg() != 1 {
+			return errors.New("usage: keys revoke <id>")
+		}
+		d, err := openDB(*c.db)
+		if err != nil {
+			return err
+		}
+		defer d.Close()
+		if err := d.RevokeKey(fs.Arg(0)); err != nil {
+			return err
+		}
+		fmt.Println("revoked", fs.Arg(0), "(a running gateway notices within about a second)")
+		return nil
+	}
+	return fmt.Errorf("unknown keys command %q", sub)
+}
+
+func nonZero(v int64) *int64 {
+	if v == 0 {
+		return nil
+	}
+	return &v
+}

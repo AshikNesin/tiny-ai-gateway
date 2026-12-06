@@ -92,3 +92,133 @@ interfaces and parsers by hand).
 Then M0: `cmd/mockllm` and the benchmark harness, with learn chapter 11
 updated from *planned* to *built* and the first measured baseline recorded
 here.
+
+## 2026-12-06: the whole gateway, built
+
+**Asked:** "Go with your recommendation. Start building this entire app." Then,
+midway: make it as simple to use as Cloudflare's AI Gateway, but "don't copy
+all of it" and "don't over-engineer it".
+
+**Done:** every milestone M0 to M11.
+
+- `cmd/mockllm` speaks OpenAI, Anthropic and Gemini and can fail on cue;
+  `cmd/loadgen` sends open-loop load.
+- SQLite with numbered migrations; keys, request log and monthly spend in
+  hand-written SQL (ADR-0016).
+- Config as an immutable snapshot behind `atomic.Pointer`, reloaded on file
+  change, SIGHUP, or a change to the keys table.
+- Passthrough `/{provider}/*` with a usage tap; unified
+  `/v1/chat/completions` and `/v1/embeddings` with OpenAI, Anthropic and
+  Gemini adapters.
+- Retries with a commit point, retry budget, jittered backoff, a circuit
+  breaker, 429 and auth cooldowns, weighted picking and fallbacks.
+- Per-key limits: GCRA for RPM and TPM, a concurrency counter, monthly
+  budgets in nano-dollars.
+- Watchdog timeouts, an SSRF guard on the dialer, body size limits.
+- Usage recorder off the request path: bounded queues, one writer goroutine
+  for SQLite and one for the stdout log. Prometheus metrics and a one-file
+  admin page (ADR-0017) on the private admin port.
+
+**The Cloudflare-style change (ADR-0018):** a built-in catalog of four
+providers (OpenAI, Anthropic, Gemini, OpenRouter), each turned on by its usual
+environment variable, so the gateway runs with no config file. URLs are
+`/{provider}/...` and unified requests can say `provider/model`. Left out on
+purpose: caching, bring-your-own-key, dashboards, a long provider list.
+Virtual keys stay required.
+
+**Bugs found by tests and by running the learn/ experiments:**
+
+- The mock wrote SSE bytes before its headers, so bodies came back as
+  text/plain.
+- A stalled stream returned 502; it is a timeout, so now 504.
+- A client cancelling a passthrough stream was logged as truncated; now 499.
+- Raw OpenAI streams got a second finish chunk from the encoder.
+- Output tokens were over-estimated when a provider sent no usage.
+- Writing the request log line could block the request path, against
+  ADR-0011; it now has its own queue and goroutine.
+- A request that needed images or tools on a route with no capable model
+  failed late; it is now a clear 400.
+
+**Measured** (mock upstream, same machine, open-loop): about 0.3 ms added at
+p50; p99 total 1.65 ms through the unified route against 1.28 ms direct; 28 MB
+RSS at 500 requests per second.
+
+**Learned:**
+
+- Running the experiments in each chapter found more real bugs than the unit
+  tests did. Docs that tell the reader to run something are tests too.
+- "Simple to point at" was mostly about defaults, not features: env vars that
+  already exist, URLs that mirror the provider's own.
+
+**Next:**
+
+- Golden-file tests against recorded real provider traffic, and a check that
+  the official SDKs work unchanged.
+- An Anthropic-shaped unified edge, so Claude Code can use `provider/model`
+  for non-Anthropic models.
+- A maintained price table, so cost works without prices in the config.
+
+## 2026-12-06 (later): the Anthropic-format endpoint
+
+**Asked:** "Add the Anthropic-compatible endpoint for provider/model", so that
+Claude Code can use models from any provider.
+
+**Done:** `POST /v1/messages` (ADR-0019), with these behaviours:
+
+- Anthropic Messages in and out, any provider behind it.
+- The same model names as the OpenAI route. A bare name (Claude Code's
+  defaults) means `anthropic/<name>`.
+- Behind an Anthropic model, the body is forwarded untouched apart from the
+  model name, and `anthropic-beta` is passed on, so prompt caching and
+  thinking keep working.
+- Behind other providers it is translated through the canonical schema, and
+  a new encoder writes Messages events back.
+- Errors come back in Anthropic's error shape.
+
+To support this:
+
+- The OpenAI adapter gained a translating mode: it builds a body from the
+  canonical request and decodes every chunk.
+- The canonical schema gained `Format`, `Beta` and an SSE event `Name` for
+  forwarded events.
+
+**Checked against real clients, not only unit tests:**
+
+- The official Anthropic Python SDK's stream accumulator: text, tool calls,
+  forwarded and translated, streaming and not.
+- Claude Code itself (`claude -p`), pointed at the gateway with the mock
+  behind it: a plain answer through translation, a plain answer forwarded
+  to Anthropic under a bare name, and a tool call whose error result went
+  back through translation.
+
+**Found by doing that:**
+
+- Claude Code sends a `system`-role message inside `messages`, which the
+  Messages API allows. The parser rejected it with a 400; it now accepts it.
+  No unit test would have caught this, because I would have written the
+  test from my own idea of the format.
+- The mock streamed OpenAI tool arguments as `0`, `1`, `2`, which is not
+  JSON. The SDK parses arguments as they arrive and refused it. The mock now
+  streams `{"n":` ... `}` like a real provider.
+- The mock's Anthropic `message_start` left out `"content": []`, which real
+  Anthropic always sends and the SDK relies on. Fixed in the mock.
+- In this cloud container, a child `claude` inherits the session's own
+  sign-in variables and ignores `ANTHROPIC_API_KEY`. That is a test-setup
+  matter (run it with `env -i`), not a gateway bug, and does not happen on a
+  normal machine.
+
+**Learned:**
+
+- "Translate only when the formats differ" is the rule that keeps a
+  gateway honest. Forwarding is cheaper, and it loses nothing.
+- Anthropic's stream is a little state machine (open, fill, close a block).
+  Holding the stop reason and usage until the very end is what makes it
+  work for providers that send them in a different order.
+
+**Next:**
+
+- `count_tokens` is not served: clients that call it get a 404 and carry on.
+- Reasoning from non-Anthropic models is dropped on this route, on purpose
+  (no valid signature).
+- The golden-file and SDK conformance tests from the previous entry are
+  still to do. The SDK checks above were run by hand and are not in CI.

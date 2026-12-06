@@ -1,0 +1,193 @@
+// Package config parses gateway.yaml, validates it, and compiles it with the
+// keys from SQLite into an immutable Snapshot.
+//
+// Loading has three phases: parse (YAML to File), validate (do the pieces
+// fit?), compile (lookup-ready maps and pointers). The Snapshot is never
+// modified after Build returns; a reload builds a new one and swaps a
+// pointer. See learn/05-config-and-snapshots.md and ADR-0006.
+package config
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// File is gateway.yaml as written.
+type File struct {
+	Providers   []ProviderFile       `yaml:"providers"`
+	Models      []ModelFile          `yaml:"models"`
+	Routes      map[string]RouteFile `yaml:"routes"`
+	Passthrough map[string]string    `yaml:"passthrough"` // "openai" -> provider name
+	Defaults    DefaultsFile         `yaml:"defaults"`
+	// AutoProviders adds every built-in provider whose API key variable is
+	// set (see catalog.go). Default true.
+	AutoProviders *bool `yaml:"auto_providers"`
+}
+
+// ProviderFile is one upstream API.
+type ProviderFile struct {
+	Name         string       `yaml:"name"`
+	Kind         string       `yaml:"kind"` // openai_compatible | anthropic | gemini
+	BaseURL      string       `yaml:"base_url"`
+	Keys         []KeyRefFile `yaml:"keys"`
+	AllowPrivate bool         `yaml:"allow_private"`
+	Timeouts     TimeoutsFile `yaml:"timeouts"`
+	Quirks       QuirksFile   `yaml:"quirks"`
+}
+
+// KeyRefFile is a provider key reference, written either as a bare string
+// ("env:OPENAI_API_KEY") or as {ref, weight}.
+type KeyRefFile struct {
+	Ref    string `yaml:"ref"`
+	Weight int    `yaml:"weight"`
+}
+
+// UnmarshalYAML accepts both the string and the mapping form.
+func (k *KeyRefFile) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode {
+		k.Ref, k.Weight = n.Value, 1
+		return nil
+	}
+	type plain KeyRefFile
+	return n.Decode((*plain)(k))
+}
+
+// QuirksFile lists known differences of OpenAI-compatible providers.
+type QuirksFile struct {
+	NoStreamOptions bool `yaml:"no_stream_options"` // rejects stream_options
+}
+
+// TimeoutsFile holds the three stream timeouts (learn/03-streaming-and-sse.md). Zero = default.
+type TimeoutsFile struct {
+	Connect Duration `yaml:"connect"`
+	Headers Duration `yaml:"headers"`
+	Idle    Duration `yaml:"idle"`
+	Total   Duration `yaml:"total"`
+}
+
+// ModelFile is one model a client can name.
+type ModelFile struct {
+	Name             string         `yaml:"name"`
+	Provider         string         `yaml:"provider"`
+	UpstreamModel    string         `yaml:"upstream_model"`
+	Caps             CapsFile       `yaml:"caps"`
+	Price            PriceFile      `yaml:"price"`
+	Timeouts         TimeoutsFile   `yaml:"timeouts"`
+	ReasoningBudgets map[string]int `yaml:"reasoning_budgets"` // effort -> thinking tokens
+	DefaultMaxTokens int            `yaml:"default_max_tokens"`
+}
+
+// CapsFile declares what a model can do. Unset means "assume yes"; only an
+// explicit false removes the model from candidates.
+type CapsFile struct {
+	Tools     *bool `yaml:"tools"`
+	Vision    *bool `yaml:"vision"`
+	Reasoning *bool `yaml:"reasoning"`
+	Embedding bool  `yaml:"embedding"`
+}
+
+// PriceFile is USD per million tokens. Cached and cache-write prices
+// default to the input price.
+type PriceFile struct {
+	InputPerMTok       float64  `yaml:"input_per_mtok"`
+	OutputPerMTok      float64  `yaml:"output_per_mtok"`
+	CachedInputPerMTok *float64 `yaml:"cached_input_per_mtok"`
+	CacheWritePerMTok  *float64 `yaml:"cache_write_per_mtok"`
+}
+
+// RouteFile maps an alias to weighted deployments.
+type RouteFile struct {
+	Deployments []RouteTargetFile `yaml:"deployments"`
+	Retry       RetryFile         `yaml:"retry"`
+	Fallback    []string          `yaml:"fallback"`
+	FallbackOn  []string          `yaml:"fallback_on"`
+}
+
+// RouteTargetFile is one weighted model in a route.
+type RouteTargetFile struct {
+	Model  string `yaml:"model"`
+	Weight int    `yaml:"weight"`
+}
+
+// RetryFile tunes retries for a route.
+type RetryFile struct {
+	MaxAttempts int      `yaml:"max_attempts"`
+	BackoffBase Duration `yaml:"backoff_base"`
+	BackoffMax  Duration `yaml:"backoff_max"`
+}
+
+// DefaultsFile holds gateway-wide defaults.
+type DefaultsFile struct {
+	KeyLimits            LimitsFile   `yaml:"key_limits"`
+	RequestRetentionDays int          `yaml:"request_retention_days"`
+	RetryBudgetRatio     float64      `yaml:"retry_budget_ratio"`
+	MaxInflightBodyBytes ByteSize     `yaml:"max_inflight_body_bytes"`
+	Timeouts             TimeoutsFile `yaml:"timeouts"`
+}
+
+// LimitsFile is the default per-key limits. Zero means unlimited.
+type LimitsFile struct {
+	RPM          int64    `yaml:"rpm"`
+	TPM          int64    `yaml:"tpm"`
+	Concurrency  int64    `yaml:"concurrency"`
+	MaxBodyBytes ByteSize `yaml:"max_body_bytes"`
+}
+
+// Parse decodes YAML, rejecting unknown fields so typos are errors.
+func Parse(b []byte) (*File, error) {
+	var f File
+	dec := yaml.NewDecoder(strings.NewReader(string(b)))
+	dec.KnownFields(true)
+	if err := dec.Decode(&f); err != nil {
+		return nil, fmt.Errorf("parse gateway.yaml: %w", err)
+	}
+	return &f, nil
+}
+
+// Duration is a time.Duration written as "30s" in YAML.
+type Duration time.Duration
+
+func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
+	v, err := time.ParseDuration(n.Value)
+	if err != nil {
+		return fmt.Errorf("line %d: %w", n.Line, err)
+	}
+	*d = Duration(v)
+	return nil
+}
+
+// ByteSize is a size written as "25MB", "512KB" or a plain number of bytes.
+type ByteSize int64
+
+func (b *ByteSize) UnmarshalYAML(n *yaml.Node) error {
+	v, err := ParseByteSize(n.Value)
+	if err != nil {
+		return fmt.Errorf("line %d: %w", n.Line, err)
+	}
+	*b = ByteSize(v)
+	return nil
+}
+
+// ParseByteSize parses "25MB", "512KB", "1GB" or "1048576" (powers of 1024).
+func ParseByteSize(s string) (int64, error) {
+	s = strings.TrimSpace(strings.ToUpper(s))
+	mult := int64(1)
+	for _, u := range []struct {
+		suffix string
+		m      int64
+	}{{"GB", 1 << 30}, {"MB", 1 << 20}, {"KB", 1 << 10}, {"B", 1}} {
+		if strings.HasSuffix(s, u.suffix) {
+			s, mult = strings.TrimSpace(strings.TrimSuffix(s, u.suffix)), u.m
+			break
+		}
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("bad size %q", s)
+	}
+	return n * mult, nil
+}

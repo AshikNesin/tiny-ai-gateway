@@ -1,6 +1,6 @@
 # 06. Auth and virtual keys
 
-*Status: planned. Built in M2 (`internal/auth`, `cmd/gateway keys`).*
+*Status: built (`internal/auth`, `tiny-ai-gateway keys`).*
 
 ## The problem
 
@@ -116,8 +116,13 @@ SQLite, prints the key, and asks the running gateway to rebuild its snapshot.
 
 ## In this codebase
 
-- `internal/auth`: parse, hash, compare. `cmd/gateway`: the `keys` subcommand.
-- `db/migrations`: the `api_keys` table.
+- `internal/auth/auth.go`: `Generate` (with rejection sampling for unbiased
+  base62), `Parse`, `Check` (constant-time compare, with a dummy hash for
+  unknown ids), `FromRequest` (the three header styles plus Gemini's `?key=`).
+- `cmd/tiny-ai-gateway/main.go`: `keys create | list | revoke`.
+- `internal/server/admin.go`: the same over HTTP, for the admin page.
+- `db/keys.go` and `db/migrations/001-base.sql`: the `api_keys` table. Only
+  the SHA-256 of the secret is stored.
 - Decision: [ADR-0007](../docs/adr/0007-virtual-keys.md).
 
 ## Try it
@@ -128,8 +133,14 @@ printf 'my-secret' | sha256sum            # hash it
 printf 'my-secreT' | sha256sum            # one letter changed: a completely different hash
 ```
 
-After M2: create a key, use it, revoke it, and time how long until it stops
-working.
+With the lab running: create a key, use it, then revoke it and time how long
+until it stops working (about a second: the keys table is polled).
+
+```bash
+./bin/tiny-ai-gateway keys list -db /tmp/lab.db
+./bin/tiny-ai-gateway keys revoke -db /tmp/lab.db <id>
+sqlite3 /tmp/lab.db 'select id, hex(secret_hash) from api_keys'   # no secrets here
+```
 
 ## Check yourself
 

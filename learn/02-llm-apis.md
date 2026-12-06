@@ -1,6 +1,6 @@
 # 02. LLM APIs
 
-*Status: planned. Used from M1; adapters in M4 and M6.*
+*Status: built (`internal/provider`).*
 
 ## The problem
 
@@ -107,9 +107,11 @@ current documentation and record real responses as fixtures (chapter 13).
 
 ## In this codebase
 
-- `internal/provider/openaicompat`, `anthropic`, `gemini`: one package per
-  dialect.
+- `internal/provider/openai.go`, `anthropic.go`, `gemini.go`: one file per
+  dialect, each implementing the `Adapter` interface in `provider.go`.
 - `internal/schema`: the common shape they all convert to and from.
+- `internal/mockllm`: a fake server that speaks all three dialects. Reading
+  it is a compact tour of the three wire formats.
 - Decision: [ADR-0004](../docs/adr/0004-canonical-schema.md).
 
 ## Try it
@@ -117,6 +119,14 @@ current documentation and record real responses as fixtures (chapter 13).
 Send the same one-line question to two providers with `curl -N` and
 `"stream": true`, and save both outputs. Put them side by side and find:
 where the text is, where the usage is, and how each says "I am finished".
+
+No keys? The mock speaks all three formats:
+
+```bash
+curl -N localhost:9999/v1/messages -d '{"model":"mock_tokens3","stream":true}'
+curl -N "localhost:9999/v1beta/models/mock_tokens3:streamGenerateContent?alt=sse" -d '{}'
+curl -N localhost:9999/v1/chat/completions -d '{"model":"mock_tokens3","stream":true}'
+```
 
 ## Check yourself
 

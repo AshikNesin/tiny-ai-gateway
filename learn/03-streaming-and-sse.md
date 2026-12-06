@@ -1,6 +1,6 @@
 # 03. Streaming and SSE
 
-*Status: planned. Built in M0 (mock), M3 (`internal/sse`), M5 (translation).*
+*Status: built (`internal/sse`, `internal/upstream`, `internal/edge`).*
 
 ## The problem
 
@@ -128,22 +128,35 @@ success.
 
 ## In this codebase
 
-- `cmd/mockllm` (M0): a fake provider that streams SSE with adjustable delays,
-  stalls and truncation.
-- `internal/sse` (M3): the incremental reader and a writer. Fuzzed.
-- `internal/edge/openai` (M5): turns canonical events into OpenAI chunks.
+- `internal/sse/reader.go`: the incremental reader. `reader_test.go` has the
+  one-byte-at-a-time test and `FuzzChunking`.
+- `internal/upstream/watch.go`: the three timeouts (headers, idle, total),
+  each cancelling the request with its own cause.
+- `internal/edge/response.go`: `StreamEncoder` turns canonical events into
+  OpenAI chunks; it builds the constant start of each chunk once.
+- `internal/server/unified.go`, `tryChat`: the commit point. Nothing is
+  written to the client until the first event arrives, so failures before
+  it can be retried.
+- `internal/mockllm`: streams with adjustable delays, stalls and truncation.
 - Decision: [ADR-0008](../docs/adr/0008-streaming-loop-and-sse-parser.md).
 
 ## Try it
 
-1. Save a real stream to a file: `curl -N ... > stream.txt`. Open it. Find the
-   blank lines that separate events.
-2. When `internal/sse` exists, write a test that feeds the file to the parser
-   one byte at a time, then all at once, and checks the events are identical.
-   That single property catches most streaming bugs.
-3. With `mockllm` and the gateway running, start a stream with `curl -N` and
-   press Ctrl-C. Check the mock's log: the upstream request should end within
-   milliseconds.
+Using the lab from [chapter 00](00-start-here.md#try-it):
+
+1. Watch a stream arrive: `curl -N localhost:8080/v1/chat/completions -H
+   "Authorization: Bearer $TINYGW_KEY" -d
+   '{"model":"mock/mock_tokens20_tps5","stream":true,"messages":[{"role":"user","content":"hi"}]}'`.
+   One `data:` line every 200 ms. The gateway did not wait for the end.
+2. Run the same with `mock_tokens100_tps5` and press Ctrl-C after a second.
+   The request log line (on the gateway's stdout) shows `client_cancelled:
+   true` and a `total_ms` of about a second: the upstream request was
+   cancelled, not left running.
+3. Try `mock/mock_stall3_tokens10`: three tokens, then silence. After the idle
+   timeout (90 s by default; set `timeouts: {idle: 2s}` on the provider to
+   wait less) the stream ends with an error event.
+4. Run `go test -run TestReader -v ./internal/sse`. Read the one-byte-reads
+   case and convince yourself it covers every way TCP can split a stream.
 
 ## Check yourself
 

@@ -1,6 +1,6 @@
 # 04. Translation: passthrough, unified mode and the canonical schema
 
-*Status: planned. Passthrough in M2 (`internal/passthrough`); unified from M4.*
+*Status: built (`internal/server/passthrough.go`, `internal/provider`, `internal/edge`).*
 
 ## The problem
 
@@ -33,9 +33,10 @@ bytes are in one provider's dialect.
 
 ### Mode 2: unified
 
-In unified mode the client always speaks OpenAI Chat Completions to
-`/v1/chat/completions`, and the gateway translates to whichever provider the
-model lives on.
+In unified mode the client speaks one of two formats, OpenAI Chat
+Completions to `/v1/chat/completions` or Anthropic Messages to
+`/v1/messages`, and the gateway translates to whichever provider the model
+lives on. The second format is explained in its own section below.
 
 ### Why a canonical schema
 
@@ -48,9 +49,9 @@ Suppose there are 2 client formats and 4 provider formats.
 
 ```
 client formats        canonical         provider formats
-  OpenAI   ──decode──▶           ──adapter──▶ OpenAI-compatible
-                      ChatRequest ──adapter──▶ Anthropic
-  (later)  ──decode──▶           ──adapter──▶ Gemini
+  OpenAI    ──decode──▶           ──adapter──▶ OpenAI-compatible
+                       ChatRequest ──adapter──▶ Anthropic
+  Anthropic ──decode──▶           ──adapter──▶ Gemini
 ```
 
 That internal shape is the **canonical schema**. Ours follows OpenAI Chat
@@ -108,6 +109,92 @@ per capability:
 
 The rule behind all three: **never silently change what was asked.**
 
+### A second client format: Anthropic Messages
+
+**The problem.** Claude Code and the Anthropic SDKs speak Anthropic
+Messages, not OpenAI. Through passthrough they reach Anthropic models only.
+To use another provider's model from Claude Code, the gateway must accept
+Messages and answer in Messages, whatever is behind it.
+
+**The idea, part 1: a second edge.** The canonical schema is in the middle,
+so a new client format costs one decoder (Messages JSON to `ChatRequest`)
+and one encoder (canonical events to Messages events). The adapters do not
+change, which is the payoff the "Why a canonical schema" arithmetic
+promised.
+
+**The idea, part 2: do not translate what does not need it.** When the
+model behind `/v1/messages` is an Anthropic model, client and provider speak
+the same format. Translating to canonical and back would lose things the
+canonical schema has no place for: `cache_control` (prompt caching),
+signed thinking blocks, beta features. So the gateway forwards the body
+untouched, with only `model` changed, and passes the provider's events
+straight back. The OpenAI route has always done the same for OpenAI
+upstreams. The rule: **translate only when the formats differ.**
+
+**What a Messages stream looks like.** OpenAI sends a flat list of chunks,
+each holding a small `delta`. Anthropic sends named events that build the
+answer as a list of **content blocks** (a text block, a tool-use block, a
+thinking block), each opened, filled and closed:
+
+```
+event: message_start         {"message":{"id":..,"content":[],"usage":{..}}}
+event: content_block_start   {"index":0,"content_block":{"type":"text","text":""}}
+event: content_block_delta   {"index":0,"delta":{"type":"text_delta","text":"Hel"}}
+event: content_block_delta   {"index":0,"delta":{"type":"text_delta","text":"lo"}}
+event: content_block_stop    {"index":0}
+event: message_delta         {"delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}
+event: message_stop          {}
+```
+
+The encoder is therefore a small state machine: it remembers which block is
+open, closes it when a different kind of content starts, and holds the stop
+reason and usage until the end, because providers send those two in
+different orders.
+
+**What cannot be translated.** Reasoning from a non-Anthropic model is
+dropped. Anthropic marks its thinking blocks with a signature, and a thinking
+block without a valid one is rejected if the conversation later goes to an
+Anthropic model. Thinking settings, server tools (web search runs on
+Anthropic's side), document blocks and `metadata` are dropped too, and
+listed in `X-Gateway-Dropped-Params`.
+
+**One convenience.** On `/v1/messages`, a bare model name like
+`claude-sonnet-4-5` that is not a route or a configured model means
+`anthropic/claude-sonnet-4-5`. Claude Code's built-in names then work with
+no setting.
+
+**Worked example: an OpenAI stream to Messages events.** Claude Code asks
+`openai/gpt-x` to call a tool. OpenAI streams:
+
+```
+data: {"choices":[{"delta":{"content":"Let me check."}}]}
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"Read","arguments":""}}]}}]}
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\":"}}]}}]}
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"a.go\"}"}}]}}]}
+data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}
+data: {"choices":[],"usage":{"prompt_tokens":900,"completion_tokens":20}}
+data: [DONE]
+```
+
+The OpenAI adapter turns that into canonical events: `EvText "Let me
+check."`, `EvToolStart 0 call_1 Read`, `EvToolArgs {"path":`,
+`EvToolArgs "a.go"}`, `EvFinish tool_calls`, `EvUsage 900/20`. The Messages
+encoder writes:
+
+| Canonical event | Messages events written |
+| --- | --- |
+| first event | `message_start` |
+| `EvText` | `content_block_start` index 0 (text), `content_block_delta` text |
+| `EvToolStart` | `content_block_stop` 0, `content_block_start` index 1 (tool_use, id, name) |
+| `EvToolArgs` x2 | two `content_block_delta` index 1 (`input_json_delta`) |
+| `EvFinish`, `EvUsage` | nothing yet: remembered |
+| end of stream | `content_block_stop` 1, `message_delta` (stop_reason `tool_use`, usage), `message_stop` |
+
+Claude Code runs the tool and sends the result back as a `tool_result`
+block inside a user turn. The decoder turns that block into a canonical
+`tool` message, placed before the rest of the user's turn, because OpenAI
+wants tool results right after the call.
+
 ## A worked example
 
 Client sends OpenAI-shaped JSON with a system message, to route `smart`, which
@@ -126,17 +213,78 @@ was involved, except from the `x-gateway-provider` header.
 
 ## In this codebase
 
-- `internal/passthrough` (M2), `internal/schema` and `internal/provider/*`
-  (M4 on), `internal/edge/openai` (M4, M5).
+- Passthrough: `internal/server/passthrough.go`. `peek` reads two fields,
+  `forwardHeaders` is the allowlist, `copyResponse` streams bytes through
+  unchanged while `provider.UsageTap` reads usage from the same bytes.
+- Unified: `internal/edge/request.go` (OpenAI JSON to `schema.ChatRequest`),
+  `internal/provider/*.go` (canonical to each wire format and back),
+  `internal/edge/response.go` (canonical events to OpenAI chunks).
+- The Anthropic format: `internal/edge/anthropic.go` has
+  `ParseMessagesRequest`, `EncodeMessagesResponse` and
+  `MessagesStreamEncoder`. `internal/server/unified.go` serves both formats
+  from one function, `unifiedChat`.
+- When client and provider share a format, the body is forwarded with only
+  `model` changed (and `stream_options` for OpenAI), so unknown fields keep
+  working: see `forward` in `provider/anthropic.go` and `Chat` in
+  `provider/openai.go`. `provider.Format` says which format a provider kind
+  speaks.
+- Parameters a provider cannot honour are listed in the
+  `X-Gateway-Dropped-Params` response header, never silently lost.
 - Decisions: [ADR-0004](../docs/adr/0004-canonical-schema.md),
-  [ADR-0005](../docs/adr/0005-passthrough-first.md).
+  [ADR-0005](../docs/adr/0005-passthrough-first.md),
+  [ADR-0018](../docs/adr/0018-simple-to-point-at.md),
+  [ADR-0019](../docs/adr/0019-anthropic-format-endpoint.md).
 
 ## Try it
 
-After M2: set `ANTHROPIC_BASE_URL` to the gateway's `/anthropic` path and a
-`tgw_` key as the API key, then use Claude Code normally. Read the gateway's
-request log. Everything should work, including features the gateway has no
-code for.
+Point Claude Code at the gateway and use it normally:
+
+```bash
+export ANTHROPIC_BASE_URL=http://localhost:8080/anthropic
+export ANTHROPIC_API_KEY=tgw_...        # a virtual key, not your Anthropic key
+claude
+```
+
+Read the gateway's request log: every call is there with tokens and cost, and
+features the gateway has no code for still work, because passthrough does not
+translate.
+
+Then try unified mode with a translated provider and look at the headers:
+
+```bash
+curl -si localhost:8080/v1/chat/completions -H "Authorization: Bearer $TINYGW_KEY" \
+  -d '{"model":"anthropic/claude-haiku-4-5","seed":1,"messages":[{"role":"user","content":"hi"}]}' | head -20
+```
+
+`X-Gateway-Dropped-Params: seed` tells you Anthropic has no `seed`.
+
+Now point Claude Code at the gateway's root instead of `/anthropic`, and pick
+a model from another provider:
+
+```bash
+export ANTHROPIC_BASE_URL=http://localhost:8080
+export ANTHROPIC_API_KEY=tgw_...
+claude --model openai/gpt-5-mini
+```
+
+Claude Code warns that it does not know the model name: it is guessing the
+context window, which is its own setting. In the request log, `route` is
+`openai/gpt-5-mini` and `provider` is `openai`. Run `claude` with no
+`--model` and the same log shows `anthropic/<its default model>`: bare names
+go to Anthropic, forwarded untouched.
+
+To watch the event translation without a real provider, use the lab setup
+from chapter 00 and a mock model:
+
+```bash
+curl -N localhost:8080/v1/messages -H "x-api-key: $TINYGW_KEY" \
+  -d '{"model":"mock/mock_tool_tokens3","max_tokens":50,"stream":true,
+       "messages":[{"role":"user","content":"hi"}]}'
+```
+
+Find the block that opens with `content_block_start` and holds the
+`input_json_delta`s. Then send the same request to `/v1/chat/completions`
+(with `messages` only) to see the chunks it was made from.
 
 ## Check yourself
 
@@ -149,6 +297,10 @@ code for.
    someone stores that slice for later?
 5. A client sends `logit_bias` to a model that ignores it. What should the
    gateway do, and how does the client find out?
+6. Why does `/v1/messages` forward the body to Anthropic models instead of
+   translating it, and what would break if it translated?
+7. An OpenAI model streams reasoning text. Why does the Messages encoder drop
+   it instead of writing a thinking block?
 
 ## Go deeper
 

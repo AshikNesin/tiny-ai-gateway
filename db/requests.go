@@ -1,0 +1,184 @@
+package db
+
+import (
+	"database/sql"
+	"strings"
+	"time"
+)
+
+// RequestRow is one row of the request log.
+type RequestRow struct {
+	ID               string  `json:"id"`
+	TS               string  `json:"ts"`
+	KeyID            string  `json:"key_id"`
+	Mode             string  `json:"mode"`
+	Route            string  `json:"route"`
+	Provider         string  `json:"provider"`
+	UpstreamModel    string  `json:"upstream_model"`
+	Path             string  `json:"path"`
+	Stream           bool    `json:"stream"`
+	Status           int     `json:"status"`
+	Attempts         int     `json:"attempts"`
+	TTFTms           *int64  `json:"ttft_ms"`
+	TotalMs          int64   `json:"total_ms"`
+	InputTokens      int     `json:"input_tokens"`
+	OutputTokens     int     `json:"output_tokens"`
+	CachedTokens     int     `json:"cached_tokens"`
+	CacheWriteTokens int     `json:"cache_write_tokens"`
+	ReasoningTokens  int     `json:"reasoning_tokens"`
+	CostUSD          float64 `json:"cost_usd"`
+	UsageEstimated   bool    `json:"usage_estimated"`
+	ErrorType        string  `json:"error_type"`
+	ErrorMessage     string  `json:"error_message"`
+	ClientCancelled  bool    `json:"client_cancelled"`
+	StreamTruncated  bool    `json:"stream_truncated"`
+}
+
+const requestCols = `id, ts, key_id, mode, route, provider, upstream_model, path, stream, status, attempts,
+	ttft_ms, total_ms, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens,
+	cost_usd, usage_estimated, error_type, error_message, client_cancelled, stream_truncated`
+
+// SpendRow is one key's total for one month.
+type SpendRow struct {
+	KeyID        string  `json:"key_id"`
+	Month        string  `json:"month"`
+	CostUSD      float64 `json:"cost_usd"`
+	InputTokens  int64   `json:"input_tokens"`
+	OutputTokens int64   `json:"output_tokens"`
+	Requests     int64   `json:"requests"`
+}
+
+// WriteBatch inserts request rows and replaces spend totals in one
+// transaction. One transaction per batch is what makes SQLite fast here:
+// the cost of a write is mostly the commit.
+func (d *DB) WriteBatch(reqs []RequestRow, spend []SpendRow) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if len(reqs) > 0 {
+		stmt, err := tx.Prepare(`INSERT OR IGNORE INTO requests (` + requestCols + `)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+		if err != nil {
+			return err
+		}
+		for _, r := range reqs {
+			if _, err := stmt.Exec(r.ID, r.TS, r.KeyID, r.Mode, r.Route, r.Provider, r.UpstreamModel, r.Path,
+				r.Stream, r.Status, r.Attempts, r.TTFTms, r.TotalMs, r.InputTokens, r.OutputTokens,
+				r.CachedTokens, r.CacheWriteTokens, r.ReasoningTokens, r.CostUSD, r.UsageEstimated,
+				r.ErrorType, r.ErrorMessage, r.ClientCancelled, r.StreamTruncated); err != nil {
+				stmt.Close()
+				return err
+			}
+		}
+		stmt.Close()
+	}
+	for _, s := range spend {
+		if _, err := tx.Exec(`INSERT INTO spend (key_id, month, cost_usd, input_tokens, output_tokens, requests)
+			VALUES (?,?,?,?,?,?) ON CONFLICT (key_id, month) DO UPDATE SET cost_usd = excluded.cost_usd,
+			input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens, requests = excluded.requests`,
+			s.KeyID, s.Month, s.CostUSD, s.InputTokens, s.OutputTokens, s.Requests); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// LoadSpend returns every key's totals for month.
+func (d *DB) LoadSpend(month string) ([]SpendRow, error) {
+	rows, err := d.Query(`SELECT key_id, month, cost_usd, input_tokens, output_tokens, requests FROM spend WHERE month = ?`, month)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SpendRow
+	for rows.Next() {
+		var s SpendRow
+		if err := rows.Scan(&s.KeyID, &s.Month, &s.CostUSD, &s.InputTokens, &s.OutputTokens, &s.Requests); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// RecentRequests returns the newest rows, optionally for one key.
+func (d *DB) RecentRequests(limit int, keyID string) ([]RequestRow, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	q := `SELECT ` + requestCols + ` FROM requests`
+	args := []any{}
+	if keyID != "" {
+		q += ` WHERE key_id = ?`
+		args = append(args, keyID)
+	}
+	q += ` ORDER BY ts DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := d.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RequestRow
+	for rows.Next() {
+		var r RequestRow
+		var ttft sql.NullInt64
+		if err := rows.Scan(&r.ID, &r.TS, &r.KeyID, &r.Mode, &r.Route, &r.Provider, &r.UpstreamModel, &r.Path,
+			&r.Stream, &r.Status, &r.Attempts, &ttft, &r.TotalMs, &r.InputTokens, &r.OutputTokens,
+			&r.CachedTokens, &r.CacheWriteTokens, &r.ReasoningTokens, &r.CostUSD, &r.UsageEstimated,
+			&r.ErrorType, &r.ErrorMessage, &r.ClientCancelled, &r.StreamTruncated); err != nil {
+			return nil, err
+		}
+		if ttft.Valid {
+			r.TTFTms = &ttft.Int64
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// UsageGroup is one line of a usage summary.
+type UsageGroup struct {
+	Group        string  `json:"group"`
+	Requests     int64   `json:"requests"`
+	Errors       int64   `json:"errors"`
+	InputTokens  int64   `json:"input_tokens"`
+	OutputTokens int64   `json:"output_tokens"`
+	CostUSD      float64 `json:"cost_usd"`
+	AvgTTFTms    float64 `json:"avg_ttft_ms"`
+}
+
+// UsageSummary groups requests since a time by key, model or provider.
+func (d *DB) UsageSummary(since time.Time, groupBy string) ([]UsageGroup, error) {
+	col := map[string]string{"key": "key_id", "model": "upstream_model", "provider": "provider", "route": "route", "day": "substr(ts,1,10)"}[strings.ToLower(groupBy)]
+	if col == "" {
+		col = "key_id"
+	}
+	rows, err := d.Query(`SELECT `+col+`, COUNT(*), SUM(status >= 400), SUM(input_tokens), SUM(output_tokens),
+		SUM(cost_usd), COALESCE(AVG(ttft_ms), 0) FROM requests WHERE ts >= ? GROUP BY 1 ORDER BY 6 DESC`,
+		since.UTC().Format(TimeFormat))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UsageGroup
+	for rows.Next() {
+		var g UsageGroup
+		if err := rows.Scan(&g.Group, &g.Requests, &g.Errors, &g.InputTokens, &g.OutputTokens, &g.CostUSD, &g.AvgTTFTms); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+// PruneRequests deletes request rows older than before.
+func (d *DB) PruneRequests(before time.Time) (int64, error) {
+	res, err := d.Exec(`DELETE FROM requests WHERE ts < ?`, before.UTC().Format(TimeFormat))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}

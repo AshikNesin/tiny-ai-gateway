@@ -46,3 +46,11 @@ edge encoder and decoder.
 
 A second edge format (Anthropic-compatible) is added and the canonical types
 turn out to lose information that edge needs.
+
+## Later note (2026-12-06)
+
+The second edge format arrived (ADR-0019). The canonical types needed three
+small fields (`Format`, `Beta`, and an event `Name` for forwarded events)
+and no change of shape. What they lose, Anthropic-only features such as
+cache control and signed thinking, is avoided by forwarding the client's
+body untouched whenever the provider speaks the client's format.

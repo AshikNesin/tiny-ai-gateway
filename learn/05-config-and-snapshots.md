@@ -1,6 +1,6 @@
 # 05. Config and snapshots
 
-*Status: planned. Built in M2 (`internal/config`).*
+*Status: built (`internal/config`, `internal/server/state.go`).*
 
 ## The problem
 
@@ -111,20 +111,33 @@ type that prints as `***`, so logging a config by accident leaks nothing.
 
 ## In this codebase
 
-- `internal/config`: the three phases, `Snapshot`, reload on SIGHUP.
-- `internal/secret`: the `Secret` type and the `env:` and `file:` resolvers.
-- Decision: [ADR-0006](../docs/adr/0006-config-and-snapshot.md).
+- `internal/config/file.go`: parse. `snapshot.go`: validate and compile into
+  `Snapshot`. Every error is collected, so one run shows them all.
+- `internal/config/catalog.go`: the four built-in providers, enabled by their
+  API key variable (ADR-0018). `resolve.go`: `provider/model` names.
+- `internal/server/state.go`: the `atomic.Pointer[Snapshot]`, reload on file
+  change (mtime polled every 2 s), on SIGHUP, and when the keys table changes
+  (polled every second).
+- `internal/limits`, `internal/reliability`: the registries that outlive a
+  snapshot.
+- `internal/secret`: the `Secret` type and the `env:`, `file:`, `value:`
+  references.
+- Decisions: [ADR-0006](../docs/adr/0006-config-and-snapshot.md),
+  [ADR-0018](../docs/adr/0018-simple-to-point-at.md).
 
 ## Try it
 
-After M2:
+Using the lab from [chapter 00](00-start-here.md#try-it):
 
-1. Start a long stream through the gateway. While it runs, edit the route in
-   `gateway.yaml` and send SIGHUP. The running stream finishes on the old
-   route; the next request uses the new one.
-2. Put a syntax error in `gateway.yaml` and send SIGHUP. The gateway logs the
-   error and keeps serving.
-3. Use up a key's rate limit, reload, and confirm the limit is still used up.
+1. Start a slow stream (`mock/mock_tokens50_tps5`). While it runs, add a model
+   to `/tmp/lab.yaml`. Within two seconds the log says `config reloaded`; the
+   running stream is unaffected, and the new model name works on the next
+   request.
+2. Put a syntax error in the file. The log shows the error and the gateway
+   keeps serving with the previous config. `./bin/tiny-ai-gateway check
+   -config /tmp/lab.yaml` shows the same error without a running gateway.
+3. Create a key with `-rpm 2`, use it twice, edit the file to force a reload,
+   and use it again: still refused. The bucket lives outside the snapshot.
 
 ## Check yourself
 

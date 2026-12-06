@@ -1,6 +1,6 @@
 # 13. Testing
 
-*Status: planned. Grows with every milestone from M3.*
+*Status: built. Golden-file and SDK conformance suites are still to come.*
 
 ## The problem
 
@@ -96,17 +96,23 @@ the table from the worked example in the chapter before writing the code.
 
 | Test | Where |
 | --- | --- |
-| Golden | `internal/provider/*/testdata/` |
-| Fuzz | `internal/sse` |
-| Conformance | `test/conformance` |
-| Chaos | `cmd/mockllm` plus Go integration tests |
-| Load, soak | `test/load` |
+| Unit tests per package | `internal/*/..._test.go`, `db/db_test.go` |
+| Fuzz: the chunking property | `FuzzChunking` in `internal/sse/reader_test.go` |
+| Adapter translation, both directions | `internal/provider/provider_test.go` |
+| End to end: real server, real HTTP, mock provider | `internal/server/server_test.go` |
+| Chaos: 503, 429, stalls, cut streams, client cancels | the same file, using `internal/mockllm` |
+| Load | `cmd/loadgen` against `cmd/mockllm` |
+| Not yet: golden files from recorded provider traffic, official SDK suites | |
 
 ## Try it
 
-After M3: run `go test -fuzz=FuzzSSE ./internal/sse` for ten minutes. If it
-finds a failing input, Go saves it as a file under `testdata/fuzz`. That file
-is now a permanent regression test.
+Run `go test -fuzz=FuzzChunking ./internal/sse` for ten minutes. If it finds
+a failing input, Go saves it under `testdata/fuzz`, and that file becomes a
+permanent regression test.
+
+Then run `go test -race ./...`. The race detector finds two goroutines
+touching the same memory without coordination, the bug a gateway is most
+likely to have.
 
 ## Check yourself
 

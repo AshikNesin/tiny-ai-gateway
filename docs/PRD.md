@@ -119,14 +119,14 @@ Priority: **P0** must ship in v1. **P1** should ship in v1. **P2** is after v1.
 | ID | Requirement | Priority |
 | --- | --- | --- |
 | F1 | Passthrough routes `/openai/*`, `/anthropic/*`, `/gemini/*` forward native requests with only the auth swapped | P0 |
-| F2 | `/p/{provider}/*` passthrough for any configured OpenAI-compatible provider (OpenRouter, Groq, Ollama and so on) | P0 |
+| F2 | `/{provider}/*` passthrough for any configured provider (OpenRouter, Ollama and so on); built-in providers enabled by their API key variable (ADR-0018) | P0 |
 | F3 | Unified `POST /v1/chat/completions`, streaming and non-streaming, to OpenAI-compatible, Anthropic and Gemini upstreams | P0 |
 | F4 | Unified mode supports tool calling, images, JSON mode and reasoning tokens, normalized where providers allow | P0 |
 | F5 | `GET /v1/models` lists the models and aliases the calling key may use | P0 |
 | F6 | `POST /v1/embeddings` for OpenAI-compatible upstreams | P1 |
 | F7 | Streams are flushed per event and a client disconnect cancels the upstream call | P0 |
 | F8 | Unified-route errors use the OpenAI error shape; mid-stream failures arrive as an in-stream error event | P0 |
-| F9 | Anthropic-compatible unified edge (`/v1/messages` to any provider) | P2 |
+| F9 | Anthropic-compatible unified edge (`/v1/messages` to any provider) | P2, built (ADR-0019) |
 | F10 | Bedrock, Vertex AI and Azure OpenAI adapters | P2 |
 
 ### Routing and reliability
@@ -214,6 +214,10 @@ Milestone details are in [DESIGN.md](DESIGN.md#16-build-plan).
 
 Each has a default that the design assumes until decided otherwise.
 
+**Decided 2026-12-06:** the owner accepted every default below, asked Claude
+to write the code, and asked that the gateway be as simple to point at as a
+hosted gateway without copying one (ADR-0018).
+
 1. Which providers and tools matter on day one? *Assumed: Anthropic, OpenAI,
    Gemini and OpenRouter, with Claude Code and the OpenAI SDK as clients.*
 2. Is the gateway reachable from the public internet? *Assumed: yes, behind a
@@ -224,7 +228,8 @@ Each has a default that the design assumes until decided otherwise.
    live in SQLite and be edited in the UI, as release-hub does? *Assumed: the
    split (ADR-0006).*
 5. Should Claude-native tools reach non-Anthropic models? *Assumed: not in v1;
-   it needs an Anthropic-compatible unified edge (F9).*
+   it needs an Anthropic-compatible unified edge (F9). Built after v1 at the
+   owner's request (ADR-0019).*
 6. Who writes the core code? *The research suggests writing interfaces and
    parsers by hand and using AI for review, tests and fixtures. The docs work
    either way.*

@@ -1,15 +1,10 @@
 # build output
-/tiny-ai-gateway
-/gateway
-/mockllm
 /bin/
-# local state
-*.sqlite3
-*.sqlite3-shm
-*.sqlite3-wal
+
+# local state: config with your settings, the SQLite database, secrets
 gateway.yaml
+data/
+*.db
+*.db-shm
+*.db-wal
 .env
-# ui
-web/node_modules/
-web/dist/*
-!web/dist/.gitkeep

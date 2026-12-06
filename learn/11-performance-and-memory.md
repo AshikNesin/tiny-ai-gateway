@@ -1,6 +1,6 @@
 # 11. Performance and memory
 
-*Status: planned. Harness in M0; tuning pass in M11.*
+*Status: built; first measurements recorded below.*
 
 ## The problem
 
@@ -140,15 +140,37 @@ measurement.
 
 ## In this codebase
 
-- `cmd/mockllm` and `test/load` (M0): the harness comes first, on purpose.
-- `internal/upstream`: pool settings.
+- `internal/mockllm` and `cmd/loadgen`: the harness. loadgen is open-loop:
+  it sends at a fixed rate whether or not earlier requests have finished.
+- `internal/upstream/client.go`: pool settings.
+- `internal/edge/response.go`: the chunk encoder appends into one reused
+  buffer (`BenchmarkEncodeText`: about 45 ns and zero allocations per chunk).
+- No `sync.Pool` yet: measurements did not show a need for it.
+- First numbers, 2026-12-06, 4 vCPU container, 500 requests per second of
+  50-token streams against the mock:
+
+  | | p50 time to first byte | p99 total | RSS |
+  | --- | --- | --- | --- |
+  | Direct to mock | 0.22 ms | 1.28 ms | |
+  | Through the gateway, unified | 0.53 ms | 1.65 ms | 28 MB |
+  | Through the gateway, passthrough | 0.55 ms | 2.09 ms | |
+
+  So the gateway adds about 0.3 ms per request.
 - Decision: [ADR-0002](../docs/adr/0002-go-and-net-http.md).
 
 ## Try it
 
-After M0: point `oha` at `mockllm` directly at 1,000 requests per second and
-record p50 and p99. That is your baseline; every later number is compared with
-it. After M1: run it through the gateway and subtract.
+With the lab running:
+
+```bash
+./bin/loadgen -url http://127.0.0.1:9999 -model mock_tokens50 -rate 500 -duration 10s   # baseline
+./bin/loadgen -model mock/mock_tokens50 -rate 500 -duration 10s                           # through the gateway
+ps -o rss= -C tiny-ai-gateway                                                               # memory, in KB
+```
+
+Subtract the first from the second. Then raise `-rate` until p99 bends, and
+take a CPU profile while it does:
+`go tool pprof http://localhost:8081/debug/pprof/profile?seconds=10`.
 
 ## Check yourself
 

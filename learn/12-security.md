@@ -1,6 +1,6 @@
 # 12. Security
 
-*Status: planned. Basics in M2; hardening in M11.*
+*Status: built (`internal/upstream`, `internal/secret`, `internal/server`).*
 
 ## The problem
 
@@ -114,19 +114,26 @@ speaks plain HTTP on a private interface.
 
 ## In this codebase
 
-- `internal/upstream`: the guarded dialer.
-- `internal/secret`: the `Secret` type.
-- `internal/server`: limits and the header allowlists.
+- `internal/upstream/client.go`: the guarded dialer (`blockPrivate` runs on
+  the resolved IP, so DNS tricks are caught), no redirects, no proxy from the
+  environment.
+- `internal/secret`: the `Secret` type prints `***` in logs, JSON and `%v`.
+- `internal/server/call.go`: per-key body limits and a gateway-wide limit on
+  body bytes held in memory.
+- `internal/server/passthrough.go`: the request header allowlist.
+- `internal/server/admin.go`: the admin token, or loopback only without one.
 
 ## Try it
 
-After M11:
-
-1. Configure a provider with `base_url: http://169.254.169.254/`. The gateway
-   should refuse to connect, with a clear log line.
-2. Send a 100 MB body. Expect `413` and flat memory.
-3. `grep` the gateway's logs for a provider key after a day of traffic. Expect
-   nothing.
+1. Add a provider with `base_url: https://169.254.169.254/` and send a
+   request to it. The gateway refuses to connect: `upstream address is not
+   public`. With `http://` it refuses to even load the config.
+2. Send a 100 MB body:
+   `head -c 100000000 /dev/zero | curl -s -o /dev/null -w '%{http_code}\n'
+   -H "Authorization: Bearer $TINYGW_KEY" --data-binary @- localhost:8080/v1/chat/completions`.
+   Expect `413`, and no jump in RSS.
+3. After a day of traffic, `grep` the gateway's logs and database for your
+   provider key. Expect nothing.
 
 ## Check yourself
 
