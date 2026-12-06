@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -50,23 +51,33 @@ func (st *State) Store(s *config.Snapshot) { st.snap.Store(s) }
 func (st *State) ReloadFile() error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	info, err := os.Stat(st.path)
-	if err != nil {
-		return err
-	}
-	b, err := os.ReadFile(st.path)
-	if err != nil {
-		return err
-	}
-	f, err := config.Parse(b)
+	f, mod, err := readConfig(st.path)
 	if err != nil {
 		return err
 	}
 	if err := st.rebuild(f); err != nil {
 		return err
 	}
-	st.file, st.fileMod = f, info.ModTime()
+	st.file, st.fileMod = f, mod
 	return nil
+}
+
+// readConfig parses the config file. A missing file is an empty config:
+// providers then come from their environment variables alone.
+func readConfig(path string) (*config.File, time.Time, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return &config.File{}, time.Time{}, nil
+	}
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	f, err := config.Parse(b)
+	return f, info.ModTime(), err
 }
 
 // ReloadKeys rebuilds from the last good file with fresh keys.
@@ -119,15 +130,18 @@ func (st *State) Watch(ctx context.Context) {
 				}
 			}
 		case <-file.C:
-			info, err := os.Stat(st.path)
+			var mod time.Time // zero when the file does not exist
+			if info, err := os.Stat(st.path); err == nil {
+				mod = info.ModTime()
+			}
 			st.mu.Lock()
-			changed := err == nil && !info.ModTime().Equal(st.fileMod)
+			changed := !mod.Equal(st.fileMod)
 			st.mu.Unlock()
 			if changed {
 				if err := st.ReloadFile(); err != nil {
 					slog.Error("config reload failed; keeping the previous config", "err", err)
 					st.mu.Lock()
-					st.fileMod = info.ModTime() // do not retry until it changes again
+					st.fileMod = mod // do not retry until it changes again
 					st.mu.Unlock()
 				} else {
 					slog.Info("config reloaded", "path", st.path)

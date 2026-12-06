@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -194,19 +195,26 @@ func check(args []string) error {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
 	c := commonFlags(fs)
 	fs.Parse(args)
-	b, err := os.ReadFile(*c.config)
-	if err != nil {
+	f := &config.File{}
+	if b, err := os.ReadFile(*c.config); err == nil {
+		if f, err = config.Parse(b); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
-	}
-	f, err := config.Parse(b)
-	if err != nil {
-		return err
+	} else {
+		fmt.Println("no", *c.config, "- using providers from environment variables only")
 	}
 	s, err := config.Build(f, nil, nil)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("ok: %d providers, %d models, %d routes\n", len(s.Providers), len(s.ModelNames), len(s.RouteNames))
+	names := make([]string, 0, len(s.Providers))
+	for n := range s.Providers {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	fmt.Printf("ok: providers %v, %d models, %d routes\n", names, len(s.ModelNames), len(s.RouteNames))
 	return nil
 }
 
