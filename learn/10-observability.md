@@ -1,0 +1,134 @@
+# 10. Observability
+
+*Status: planned. Logs in M3, metrics in M9 (`internal/telemetry`).*
+
+## The problem
+
+When something is wrong, you need to answer two kinds of question. "What
+happened to *this* request?" and "How is the system doing *overall*?". And the
+machinery that answers them must never become the reason requests fail.
+
+## The idea
+
+### Three signals
+
+| Signal | What it is | Answers | Cost |
+| --- | --- | --- | --- |
+| **Logs** | One record per event, with details | "What happened to request X?" | Grows with traffic |
+| **Metrics** | Numbers added up over time: counters and histograms | "What is the error rate? The p99 TTFT?" | Fixed, small |
+| **Traces** | A timeline of one request across steps or services | "Where did the time go?" | Grows with traffic |
+
+For a single service, a good log record already contains a small trace:
+`ttft_ms`, `total_ms`, `attempts`. So this gateway starts with logs and
+metrics, and leaves traces for later.
+
+### The log record
+
+One JSON line per request, with a fixed set of fields:
+
+```json
+{"ts":"2026-12-06T10:07:00.123Z","request_id":"req_01J...","key_id":"7Hk2ab9Q",
+ "mode":"unified","route":"smart","provider":"anthropic","upstream_model":"claude-sonnet-5-5",
+ "stream":true,"status":200,"attempts":2,"ttft_ms":455,"total_ms":8120,
+ "tokens":{"input":1834,"output":612,"cached_input":1024,"reasoning":0},
+ "cost_usd":0.0147,"client_cancelled":false,"stream_truncated":false,"error_type":null}
+```
+
+What is deliberately absent: prompts, responses, and any key. Headers are
+logged from an **allowlist** (only named safe ones), not a denylist. A
+denylist fails open: the day a provider adds a new secret header, it leaks.
+
+### Metrics and the cardinality trap
+
+A metric with labels is really many time series, one per combination of label
+values. `gateway_requests_total{provider, model, status_class}` with 4
+providers, 20 models and 5 status classes is at most 400 series. Fine.
+
+Add `key_id` as a label and the count multiplies by the number of keys, and
+keeps growing as keys are created. Memory in the gateway and in the metrics
+store grows without bound. This is the **cardinality** problem.
+
+Rule: metric labels come only from small, fixed sets (provider, model, route,
+status class). Anything per key or per request belongs in the log, where a row
+is a row.
+
+### Histograms and percentiles
+
+An average hides the bad cases. If 99 requests take 10 ms and one takes 2 s,
+the average is 30 ms and tells you nothing. A **percentile** does: p99 = 2 s
+means 1 request in 100 is that slow or slower. Latency metrics are stored as
+**histograms** (counts per bucket of duration), from which percentiles are
+computed.
+
+The gateway's key latency numbers:
+
+- **TTFT**, time to first token: from request in to first content byte out.
+  This is what a user feels.
+- **Overhead**: time the gateway itself added, not the provider.
+
+### Never block the request
+
+Suppose the handler writes its log line to stdout, and stdout is a pipe to a
+log collector that has stalled. The write blocks. The handler blocks. Soon
+every request is stuck behind a logging problem.
+
+The fix is a pattern used throughout this gateway:
+
+```go
+select {
+case queue <- record:   // room in the queue: hand it over
+default:                // queue full: do not wait
+    dropped.Add(1)
+}
+```
+
+- The queue is a **bounded** channel. Bounded means it has a fixed capacity,
+  so it cannot eat all memory.
+- `select` with `default` is a **non-blocking send**: if the channel is full,
+  the `default` branch runs immediately.
+- A background goroutine drains the queue in batches.
+
+Under normal load nothing is dropped. Under a stalled sink, requests continue
+and some records are lost. The drop counter is itself a metric, so the loss is
+visible. Losing a few log lines is better than losing requests.
+
+The three choices, side by side:
+
+| Design | Stalled sink causes |
+| --- | --- |
+| Write inline | Requests stall |
+| Unbounded queue | Memory grows until the process is killed; everything is lost |
+| Bounded queue, drop on full | Some records lost, counted; requests unaffected |
+
+### Fail open
+
+"Fail open" means: when a supporting system breaks, keep doing the main job.
+Logging, metrics and the usage writer all fail open. The main job is
+forwarding LLM requests.
+
+## In this codebase
+
+- `internal/telemetry`: slog setup, the bounded queue, metrics.
+- Metrics and the profiler are served only on the admin port
+  ([ADR-0014](../docs/adr/0014-two-listeners.md)).
+- Decision: [ADR-0011](../docs/adr/0011-non-blocking-observability.md).
+
+## Try it
+
+After M3: run the gateway with stdout piped to a program that never reads
+(`./tiny-ai-gateway | sleep 100000`). Send traffic. Requests must keep
+succeeding, and `gateway_log_dropped_total` must rise.
+
+## Check yourself
+
+1. Which signal answers "what happened to request X?" and which answers "what
+   is the error rate?"
+2. Why are headers logged by allowlist?
+3. What is cardinality, and why is `key_id` a bad metric label?
+4. Why report p99 instead of the average?
+5. What do "bounded" and "non-blocking" each prevent?
+6. What does "fail open" mean for the logger?
+
+## Go deeper
+
+Research document, section 14.

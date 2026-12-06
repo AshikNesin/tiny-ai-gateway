@@ -1,0 +1,66 @@
+# Glossary
+
+Every term used in this repository, defined once. Add a term the first time it
+appears in a chapter.
+
+| Term | Meaning | Chapter |
+| --- | --- | --- |
+| Adapter | The package that converts between the canonical schema and one provider's wire format | 04 |
+| ADR | Architecture decision record: one file per decision, with the alternatives rejected | docs/adr |
+| Alias | See route | 07 |
+| Authentication | Proving who a caller is | 06 |
+| Authorization | Deciding what an identified caller may do | 06 |
+| Backoff | Waiting between retries, longer each time | 07 |
+| Backpressure | A slow consumer slowing the producer, instead of the middle storing everything | 03 |
+| Borrowed slice | A slice pointing into someone else's buffer, valid only for a short, stated time | 04 |
+| Bounded | Having a fixed maximum size | 10 |
+| Budget | A cap on dollars spent by a key in a month | 08 |
+| Canonical schema | The single internal shape all requests and responses are converted to and from | 04 |
+| Cardinality | The number of distinct time series a metric creates across its label values | 10 |
+| Circuit breaker | A switch that stops sending traffic to a deployment that keeps failing | 07 |
+| Commit point | The moment the first response byte goes to the client; no retries after it | 07 |
+| Compare-and-swap | Store a new value only if the old one is unchanged since you read it | 08 |
+| Connection pool | Open connections kept for reuse | 01 |
+| Control plane | The parts that decide what the data plane should do: config, keys, UI | 00 |
+| Cooldown | Parking a deployment after a 429 until its `Retry-After` time | 07 |
+| Coordinated omission | A load-testing flaw where the tool sends less when the server slows, hiding the slowness | 11 |
+| Data plane | The code path every request runs through | 00 |
+| Deployment | One concrete target: provider, upstream model and key | 07 |
+| DNS rebinding | A hostname that resolves to a safe address when checked and an internal one when used | 12 |
+| Edge | The client-facing side of the gateway; an edge encoder writes one client format | 04 |
+| Fail open | Keep doing the main job when a supporting system breaks | 10 |
+| Fallback | Moving a request to a different route after its route is exhausted | 07 |
+| Flush | Forcing buffered response bytes onto the network now | 03 |
+| Fuzzing | Testing with huge numbers of machine-generated inputs | 13 |
+| Gateway | A reverse proxy that understands LLM traffic | 00 |
+| GC | Garbage collector: the Go runtime's automatic memory reclamation | 11 |
+| GCRA | Generic cell rate algorithm: a token bucket stored as one timestamp | 08 |
+| Golden file | A stored expected output that a test compares against exactly | 13 |
+| Goroutine | A lightweight thread managed by the Go runtime | 01 |
+| Hash | A one-way fingerprint of some bytes | 06 |
+| Hop-by-hop header | A header about one connection, not the message; never forwarded | 01 |
+| HTTP/2 multiplexing | Many independent request streams over one connection | 01 |
+| Immutable | Never modified after it is built | 05 |
+| Jitter | Randomness added to retry delays so clients do not retry in step | 07 |
+| Mock (`mockllm`) | A fake provider with controllable timing and failures | 11 |
+| p50, p99 | The latency that 50% or 99% of requests are at or below | 10 |
+| Passthrough | Forwarding a provider-native request with only auth replaced | 04 |
+| Provider | A company or server that runs models: OpenAI, Anthropic, Ollama | 02 |
+| Reserve-then-settle | Charge an estimate at admission; correct it when the real usage is known | 08 |
+| Retry budget | A cap on retries as a share of normal traffic | 07 |
+| Reverse proxy | A server that accepts requests on behalf of another and forwards them | 00 |
+| Route | The model name a client asks for; maps to one or more deployments | 07 |
+| RSS | Resident set size: the memory the operating system charges to a process | 11 |
+| Snapshot | The complete, immutable, compiled configuration requests read | 05 |
+| SSE | Server-Sent Events: a line-based text format for streaming over HTTP | 03 |
+| SSRF | Server-side request forgery: making a server send requests an attacker chooses | 12 |
+| TAT | Theoretical arrival time: the single timestamp GCRA stores | 08 |
+| Token | A piece of text as a model counts it; the unit of billing | 09 |
+| Token bucket | A rate limiter: tokens drip in at a steady rate; requests take them out | 08 |
+| TPM, RPM | Tokens per minute, requests per minute | 08 |
+| Truncation | An upstream stream ending without its final event | 03 |
+| TTFT | Time to first token | 10 |
+| Unified mode | Clients speak the OpenAI format; the gateway translates to any provider | 04 |
+| Upstream | The provider side of the gateway | 01 |
+| Virtual key | A gateway-issued key that maps to permissions and limits | 06 |
+| WAL | Write-ahead log: SQLite's mode where readers are not blocked by the writer | 09 |

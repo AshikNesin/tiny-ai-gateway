@@ -1,0 +1,46 @@
+# Agent Instructions
+
+tiny-ai-gateway: a self-hosted AI gateway in Go (standard-library `net/http`,
+SQLite). The owner wants to understand every part of it from first principles,
+so documentation is part of the work, not an afterthought.
+
+## Read first
+
+- `docs/PRD.md`: what and why. `docs/DESIGN.md`: how.
+- `docs/adr/`: one file per decision. Do not contradict an accepted ADR
+  silently: write a new ADR that supersedes it.
+- `learn/`: the course that explains each concept. `learn/journal.md` is the
+  log of every working session.
+
+## Definition of done (ADR-0015)
+
+A change is finished only when all of these are true:
+
+1. Code and tests pass (`make test`, once the Makefile exists).
+2. Every new concept the change introduces is explained in a `learn/` chapter:
+   the problem, the idea, a worked example, where it lives in the code, and an
+   experiment the owner can run.
+3. Every decision with a real alternative has an ADR in `docs/adr/`.
+4. `learn/journal.md` has a dated entry: what was done, why, what was learned,
+   what is next.
+5. `docs/DESIGN.md` still matches the code.
+
+## Code rules
+
+- Follow release-hub's conventions: `http.ServeMux` with method patterns, one
+  route table, an `Options` struct injected into `New`, flags with environment
+  overrides (`TINYGW_*`), `modernc.org/sqlite`, numbered migrations in
+  `db/migrations/NNN-name.sql`, sqlc for queries.
+- Standard library first (ADR-0013). Adding a dependency needs an ADR.
+- `internal/schema` imports nothing else from this module.
+- Nothing on the request path may block on logging, metrics or SQLite
+  (ADR-0011). Every buffer, queue and body has a size limit.
+- Never log provider keys, virtual key secrets, prompts or responses.
+- Prefer small, readable code over clever code. The owner reads every line.
+
+## Working style
+
+- The owner may write core pieces (interfaces, parsers) by hand. When asked to
+  review, review; do not rewrite.
+- Explain in plain words. Define a term the first time it appears and add it
+  to `learn/glossary.md`.

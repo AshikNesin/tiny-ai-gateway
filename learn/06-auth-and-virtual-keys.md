@@ -1,0 +1,146 @@
+# 06. Auth and virtual keys
+
+*Status: planned. Built in M2 (`internal/auth`, `cmd/gateway keys`).*
+
+## The problem
+
+Apps must prove who they are on every request, without holding a real
+provider key. The check runs on every request, so it must cost almost nothing.
+And if someone copies the database, the keys in it must be useless to them.
+
+## The idea
+
+### A virtual key
+
+A **virtual key** is a key the gateway issues. It means nothing to any
+provider. The gateway maps it to a record: a name, which models it may use,
+its limits and budget. Then the gateway attaches the real provider key to the
+outbound request.
+
+Format:
+
+```
+tgw_7Hk2ab9Q_3vX9...43 characters...kL2
+└┬┘ └──┬───┘ └────────────┬────────────┘
+prefix key id           secret
+```
+
+- **Prefix** `tgw_`: makes a leaked key recognisable to secret scanners and to
+  you.
+- **Key id**: 8 characters, public. It appears in logs and the UI. It is the
+  lookup handle.
+- **Secret**: 32 bytes from the operating system's random source
+  (`crypto/rand`), written in base62. This is the part that proves identity.
+
+### Store a hash, not the key
+
+A **hash function** turns any input into a fixed-size fingerprint, and cannot
+be run backwards. The gateway stores `SHA-256(secret)` and nothing else.
+
+- To check a request: hash the presented secret and compare with the stored
+  hash.
+- If the database leaks: the attacker has fingerprints. To use one they would
+  need an input that hashes to it, which for SHA-256 means guessing the
+  secret.
+
+### Why not bcrypt?
+
+You may know that passwords should be hashed with a *slow* function such as
+bcrypt or Argon2. Why not here?
+
+Slow hashes defend against **guessing**. Human passwords come from a small
+space: an attacker with the hash can try billions of likely passwords. Making
+each try cost 100 ms makes that impractical.
+
+Our secret is 32 random bytes: 2^256 possibilities. Trying them all is
+impossible at any speed. So slowness protects nothing, and it would add
+milliseconds to *every request*. A fast hash is the right tool when the secret
+is long and random.
+
+### Why constant-time comparison
+
+Comparing two byte strings with `==` usually stops at the first difference.
+That means a comparison that matches the first 10 bytes takes slightly longer
+than one that matches none. In principle an attacker who measures response
+times very precisely could learn the hash one byte at a time.
+
+`subtle.ConstantTimeCompare` always looks at every byte, so the time says
+nothing. It costs nothing extra, so we use it.
+
+### The check, start to finish
+
+```go
+// "Authorization: Bearer tgw_7Hk2ab9Q_3vX9...kL2"
+id, secret, ok := parse(token)            // split on "_"
+rec, found := snap.Keys[id]               // map lookup in the snapshot
+sum := sha256.Sum256([]byte(secret))
+if !ok || !found || subtle.ConstantTimeCompare(sum[:], rec.Hash) != 1 {
+    // 401
+}
+if rec.Revoked || rec.Expired(now) { /* 401 */ }
+```
+
+No database, no network, one hash. Tens of nanoseconds to a microsecond.
+
+One subtlety: do the hash and compare even when the key id is unknown (against
+a dummy hash), so "unknown id" and "wrong secret" take the same time.
+
+### Authentication and authorization
+
+Two different questions:
+
+- **Authentication**: who are you? Answered by the key check above.
+- **Authorization**: are you allowed to do this? Answered by the record: is
+  this model in the key's allowlist, is the key under budget?
+
+Unknown or bad key: `401`. Known key, forbidden model: `403`.
+
+### The other direction: provider keys
+
+The gateway also holds real provider keys. Rules:
+
+- They come from environment variables or files, never from `gateway.yaml`.
+- In memory they are a `Secret` type that prints as `***`.
+- The client's own `Authorization` header is never forwarded upstream. It is
+  removed and replaced.
+
+### Creating a key
+
+```bash
+tiny-ai-gateway keys create --name blog-summarizer --models smart,fast --budget 20
+# prints the full key once; it cannot be shown again
+```
+
+The command generates the id and secret, stores the hash and settings in
+SQLite, prints the key, and asks the running gateway to rebuild its snapshot.
+
+## In this codebase
+
+- `internal/auth`: parse, hash, compare. `cmd/gateway`: the `keys` subcommand.
+- `db/migrations`: the `api_keys` table.
+- Decision: [ADR-0007](../docs/adr/0007-virtual-keys.md).
+
+## Try it
+
+```bash
+head -c 32 /dev/urandom | base64          # what a 256-bit secret looks like
+printf 'my-secret' | sha256sum            # hash it
+printf 'my-secreT' | sha256sum            # one letter changed: a completely different hash
+```
+
+After M2: create a key, use it, revoke it, and time how long until it stops
+working.
+
+## Check yourself
+
+1. What are the three parts of a virtual key and what is each for?
+2. Why is a fast hash safe here when it would not be for a password?
+3. What could plain `==` leak, and to whom?
+4. A key is valid but asks for a model outside its allowlist. Which status
+   code, and why not 401?
+5. After the database is stolen, what can the thief do with the `api_keys`
+   table?
+
+## Go deeper
+
+Research document, section 12.
