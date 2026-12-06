@@ -157,3 +157,68 @@ RSS at 500 requests per second.
 - An Anthropic-shaped unified edge, so Claude Code can use `provider/model`
   for non-Anthropic models.
 - A maintained price table, so cost works without prices in the config.
+
+## 2026-12-06 (later): the Anthropic-format endpoint
+
+**Asked:** "Add the Anthropic-compatible endpoint for provider/model", so that
+Claude Code can use models from any provider.
+
+**Done:** `POST /v1/messages` (ADR-0019), with these behaviours:
+
+- Anthropic Messages in and out, any provider behind it.
+- The same model names as the OpenAI route. A bare name (Claude Code's
+  defaults) means `anthropic/<name>`.
+- Behind an Anthropic model, the body is forwarded untouched apart from the
+  model name, and `anthropic-beta` is passed on, so prompt caching and
+  thinking keep working.
+- Behind other providers it is translated through the canonical schema, and
+  a new encoder writes Messages events back.
+- Errors come back in Anthropic's error shape.
+
+To support this:
+
+- The OpenAI adapter gained a translating mode: it builds a body from the
+  canonical request and decodes every chunk.
+- The canonical schema gained `Format`, `Beta` and an SSE event `Name` for
+  forwarded events.
+
+**Checked against real clients, not only unit tests:**
+
+- The official Anthropic Python SDK's stream accumulator: text, tool calls,
+  forwarded and translated, streaming and not.
+- Claude Code itself (`claude -p`), pointed at the gateway with the mock
+  behind it: a plain answer through translation, a plain answer forwarded
+  to Anthropic under a bare name, and a tool call whose error result went
+  back through translation.
+
+**Found by doing that:**
+
+- Claude Code sends a `system`-role message inside `messages`, which the
+  Messages API allows. The parser rejected it with a 400; it now accepts it.
+  No unit test would have caught this, because I would have written the
+  test from my own idea of the format.
+- The mock streamed OpenAI tool arguments as `0`, `1`, `2`, which is not
+  JSON. The SDK parses arguments as they arrive and refused it. The mock now
+  streams `{"n":` ... `}` like a real provider.
+- The mock's Anthropic `message_start` left out `"content": []`, which real
+  Anthropic always sends and the SDK relies on. Fixed in the mock.
+- In this cloud container, a child `claude` inherits the session's own
+  sign-in variables and ignores `ANTHROPIC_API_KEY`. That is a test-setup
+  matter (run it with `env -i`), not a gateway bug, and does not happen on a
+  normal machine.
+
+**Learned:**
+
+- "Translate only when the formats differ" is the rule that keeps a
+  gateway honest. Forwarding is cheaper, and it loses nothing.
+- Anthropic's stream is a little state machine (open, fill, close a block).
+  Holding the stop reason and usage until the very end is what makes it
+  work for providers that send them in a different order.
+
+**Next:**
+
+- `count_tokens` is not served: clients that call it get a 404 and carry on.
+- Reasoning from non-Anthropic models is dropped on this route, on purpose
+  (no valid signature).
+- The golden-file and SDK conformance tests from the previous entry are
+  still to do. The SDK checks above were run by hand and are not in CI.

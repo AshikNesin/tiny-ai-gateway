@@ -157,6 +157,7 @@ forwarded as received, and a tap on the response extracts usage.
 | Route | Port | Purpose |
 | --- | --- | --- |
 | `POST /v1/chat/completions` | data | Unified mode. OpenAI-shaped request, any provider, streaming or not. |
+| `POST /v1/messages` | data | Unified mode in Anthropic's format (ADR-0019), for Claude Code and the Anthropic SDKs. Any provider; Anthropic models get the body forwarded unchanged. Errors use Anthropic's error shape. |
 | `POST /v1/embeddings` | data | Unified embeddings for OpenAI-compatible upstreams. |
 | `GET /v1/models` | data | Models and aliases the calling key may use. |
 | `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). `openai`, `anthropic` and `gemini` also work as aliases for the first configured provider of that kind. |
@@ -168,7 +169,9 @@ forwarded as received, and a tap on the response extracts usage.
 
 The unified API accepts three kinds of model name: a route from
 `gateway.yaml`, a model from `gateway.yaml`, or `provider/model` (for example
-`anthropic/claude-sonnet-4-5`), which needs no configuration.
+`anthropic/claude-sonnet-4-5`), which needs no configuration. On
+`/v1/messages` only, a bare name that matches none of these means
+`anthropic/<name>`, so Claude Code's default model names work.
 
 For passthrough, the client's path is appended to the provider's base URL.
 When the base URL already ends with the path's first segment
@@ -223,10 +226,13 @@ The real types are in `internal/schema/schema.go`. In outline:
 
 - `ChatRequest`: model, messages, tools, tool choice, sampling parameters,
   `Stream`, `IncludeUsage`, `ReasoningEffort`, plus `Fields` (the top-level
-  keys the client sent, to report dropped ones) and `Raw` (the original body,
-  forwarded almost unchanged to OpenAI-compatible upstreams).
+  keys the client sent, to report dropped ones), `Format` (the client's
+  format: OpenAI or Anthropic), `Raw` (the original body, forwarded almost
+  unchanged when the provider speaks the client's format) and `Beta` (the
+  client's `anthropic-beta` header).
 - `Message`: role, `Parts` (text or image), `ToolCalls`, `ToolCallID`.
-- `StreamEvent`: one of `EvRaw` (an upstream chunk already in OpenAI format),
+- `StreamEvent`: one of `EvRaw` (an upstream event already in the client's
+  format, with its SSE event `Name` if it has one),
   `EvText`, `EvReasoning`, `EvToolStart`, `EvToolArgs`, `EvUsage`,
   `EvFinish`, `EvError`. `Data` is borrowed from the decoder and valid until
   the next call.
@@ -259,9 +265,22 @@ type Decoder interface {
 ```
 
 Capabilities live in config (`caps:` per model), not in the adapter. The edge
-encoder (`internal/edge`) is separate: it consumes `StreamEvent`s and writes
-OpenAI chunks. An Anthropic-shaped edge later is a second encoder over the
-same events.
+(`internal/edge`) is separate: it parses the client's format into the
+canonical request and consumes `StreamEvent`s to write the client's format
+back. There are two: OpenAI chunks (`response.go`) and Anthropic Messages
+events (`anthropic.go`, ADR-0019).
+
+Each request carries its client format. When the provider speaks the same
+one, adapters forward the body and events as they are (`EvRaw`) instead of
+translating: OpenAI to OpenAI-compatible, Anthropic to Anthropic. Every
+other pair goes through the canonical schema.
+
+| Client format | Provider | What happens |
+| --- | --- | --- |
+| OpenAI | OpenAI-compatible | Forwarded; model swapped, `include_usage` added |
+| OpenAI | Anthropic, Gemini | Translated both ways |
+| Anthropic | Anthropic | Forwarded; model swapped, `anthropic-beta` passed on |
+| Anthropic | OpenAI-compatible, Gemini | Translated both ways; reasoning and Anthropic-only fields dropped and listed |
 
 | Adapter | File | Covers |
 | --- | --- | --- |
@@ -686,7 +705,8 @@ default, after v1 unless needed sooner.
   returns 503 instead of letting memory climb. `ReadHeaderTimeout`,
   `IdleTimeout`, `MaxHeaderBytes` are set on both servers.
 - **Error bodies.** On unified routes, upstream errors are rewritten into the
-  OpenAI shape with the provider's message (cut to 500 characters). In
+  client's error shape (OpenAI's, or Anthropic's on `/v1/messages`) with the
+  provider's message (cut to 500 characters). In
   passthrough, the provider's error body is returned unchanged.
 - **Transport.** TLS is terminated by a reverse proxy in front. The admin port
   binds to `127.0.0.1` by default.
@@ -705,7 +725,7 @@ tiny-ai-gateway/
     config/            parse, validate, compile to Snapshot; built-in catalog; provider/model resolution
     auth/              virtual key generation, parsing, constant-time check
     schema/            canonical types; imports nothing else in this module
-    edge/              OpenAI request parsing; response and SSE chunk encoding
+    edge/              client formats: OpenAI and Anthropic Messages parsing and encoding
     provider/          Adapter interface; openai.go, anthropic.go, gemini.go; tap.go (passthrough usage)
     sse/               incremental SSE reader and writer (fuzzed)
     upstream/          per-provider clients, SSRF-safe dialer, header/idle/total timeouts
@@ -774,8 +794,8 @@ The first real-traffic step is passthrough: point Claude Code and the OpenAI
 SDK at the gateway, then move apps to the unified API.
 
 After v1, in rough order: exact-match cache, an Anthropic-compatible unified
-edge, Bedrock, Vertex and Azure adapters, plugin hooks, and an MCP server like
-release-hub's.
+edge (built: ADR-0019), Bedrock, Vertex and Azure adapters, plugin hooks, and
+an MCP server like release-hub's.
 
 ## 17. Testing
 
@@ -885,6 +905,6 @@ ones are settled:
 4. **Admin auth.** A static admin token; the page sends it as a bearer token.
    A session login is not needed for one operator.
 
-Still open: an Anthropic-compatible unified edge (so Claude Code can use
-non-Anthropic models), golden and SDK conformance tests, and a price table
-for `provider/model` names.
+Still open: golden and SDK conformance tests in CI, and a price table for
+`provider/model` names. (The Anthropic-compatible unified edge is built:
+ADR-0019.)

@@ -28,14 +28,20 @@ is turned on. In another terminal, make a virtual key for an app:
 ```
 
 A running gateway notices the new key within a second. Then point a client at
-the gateway, with the virtual key in place of the
-provider key:
+the gateway, with the virtual key in place of the provider key:
 
 | Client | Setting |
 | --- | --- |
-| Claude Code, Anthropic SDK | base URL `http://localhost:8080/anthropic` |
-| OpenAI SDK | base URL `http://localhost:8080/openai/v1` |
-| Any provider, OpenAI shape | `POST /v1/chat/completions` with `"model": "anthropic/<model>"` |
+| Claude Code, Anthropic SDK | base URL `http://localhost:8080` (Claude Code: `ANTHROPIC_BASE_URL`, key in `ANTHROPIC_API_KEY`) |
+| OpenAI SDK | base URL `http://localhost:8080/v1` |
+
+Both reach every provider: name the model `provider/model`, for example
+`claude --model openai/<model>` or `"model": "anthropic/<model>"` in an
+OpenAI SDK call. In Claude Code, bare names such as its defaults go to
+Anthropic unchanged; on the OpenAI route a bare name must be a route or
+model from your config file. To talk to one provider's own API with nothing
+translated, use its passthrough prefix instead: `http://localhost:8080/anthropic`,
+`http://localhost:8080/openai/v1`.
 
 A config file (see [gateway.example.yaml](gateway.example.yaml)) adds
 aliases, fallbacks, prices and limits. The admin page and API listen on
@@ -57,8 +63,9 @@ aliases, fallbacks, prices and limits. The admin page and API listen on
 - Go, standard-library `net/http`, no web framework.
 - One process, one SQLite file. No Redis, no Postgres.
 - Passthrough routes (`/{provider}/*`: `/anthropic`, `/openai`, `/gemini`,
-  `/openrouter`) for native SDKs, and a unified OpenAI-compatible route
-  (`/v1/chat/completions`) that takes `provider/model` names.
+  `/openrouter`) for native SDKs, and unified routes that take
+  `provider/model` names and reach any provider: OpenAI-shaped
+  (`/v1/chat/completions`) and Anthropic-shaped (`/v1/messages`).
 - Virtual keys with model allowlists, rate limits and monthly budgets.
 - Usage and cost for every request.
 - Code conventions borrowed from

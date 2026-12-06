@@ -29,15 +29,40 @@ func writeOpenAIError(w http.ResponseWriter, status int, typ, msg string) {
 	w.Write(edge.ErrorBody(status, typ, msg))
 }
 
+// writeError sends an error body in the client's format.
+func (c *call) writeError(w http.ResponseWriter, status int, typ, msg string) {
+	if c.format == schema.FormatAnthropic {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		w.Write(edge.MessagesErrorBody(status, msg))
+		return
+	}
+	writeOpenAIError(w, status, typ, msg)
+}
+
 func (c *call) writeRejection(w http.ResponseWriter, rj *rejection) {
 	setRetryAfter(w, rj.retryAfter)
 	c.fail(rj.typ, rj.message)
-	writeOpenAIError(w, rj.status, rj.typ, rj.message)
+	c.writeError(w, rj.status, rj.typ, rj.message)
 	c.finish(rj.status)
 }
 
+// handleChat is POST /v1/chat/completions: OpenAI format in and out.
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
+	s.unifiedChat(w, r, schema.FormatOpenAI)
+}
+
+// handleMessages is POST /v1/messages: Anthropic format in and out
+// (ADR-0019), with any provider behind it.
+func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
+	s.unifiedChat(w, r, schema.FormatAnthropic)
+}
+
+// unifiedChat serves both chat formats. Only parsing, error bodies and
+// response encoding differ; routing, limits and retries are shared.
+func (s *Server) unifiedChat(w http.ResponseWriter, r *http.Request, format string) {
 	c := s.newCall(r, "unified")
+	c.format = format
 	w.Header().Set("X-Gateway-Request-Id", c.row.ID)
 	if rj := c.authenticate(r, false); rj != nil {
 		c.writeRejection(w, rj)
@@ -48,19 +73,34 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		c.writeRejection(w, rj)
 		return
 	}
-	req, err := edge.ParseChatRequest(body)
+	var req *schema.ChatRequest
+	var err error
+	if format == schema.FormatAnthropic {
+		req, err = edge.ParseMessagesRequest(body)
+	} else {
+		req, err = edge.ParseChatRequest(body)
+	}
 	if err != nil {
 		c.writeRejection(w, reject(http.StatusBadRequest, "invalid_request_error", err.Error()))
 		return
 	}
-	c.row.Route, c.row.Stream = req.Model, req.Stream
-	routes := c.snap.Chain(req.Model)
+	req.Beta = r.Header.Get("anthropic-beta")
+	name := req.Model
+	routes := c.snap.Chain(name)
+	if routes == nil && format == schema.FormatAnthropic && !strings.Contains(name, "/") {
+		// A bare name on the Anthropic route is an Anthropic model, so
+		// Claude Code's own model names work without any setting.
+		if rs := c.snap.Chain("anthropic/" + name); rs != nil {
+			name, routes = "anthropic/"+name, rs
+		}
+	}
+	c.row.Route, c.row.Stream = name, req.Stream
 	if routes == nil {
-		c.writeRejection(w, reject(http.StatusNotFound, "model_not_found", "unknown model "+req.Model))
+		c.writeRejection(w, reject(http.StatusNotFound, "model_not_found", "unknown model "+name))
 		return
 	}
-	if !c.key.Allows(req.Model) {
-		c.writeRejection(w, reject(http.StatusForbidden, "permission_error", "this key may not use "+req.Model))
+	if !c.key.Allows(name) {
+		c.writeRejection(w, reject(http.StatusForbidden, "permission_error", "this key may not use "+name))
 		return
 	}
 	if rj := c.admit(len(body), req.MaxTokens); rj != nil {
@@ -93,7 +133,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusBadGateway
 		}
 		setRetryAfter(w, uerr.RetryAfter)
-		writeOpenAIError(w, status, uerr.Class.String(), uerr.Message)
+		c.writeError(w, status, uerr.Class.String(), uerr.Message)
 		c.finish(status)
 		return
 	}
@@ -150,8 +190,13 @@ func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, re
 		}
 		h.Success()
 		c.setUsage(out.Usage)
-		body := out.Raw
-		if body == nil {
+		var body []byte
+		switch {
+		case out.Raw != nil && provider.Format(m.Provider.Kind) == req.Format:
+			body = out.Raw // the provider already speaks the client's format
+		case req.Format == schema.FormatAnthropic:
+			body = edge.EncodeMessagesResponse(out, req.Model)
+		default:
 			body = edge.EncodeChatResponse(out, req.Model, req.IncludeReasoning)
 		}
 		hdr.Set("Content-Type", "application/json")
@@ -175,7 +220,10 @@ func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, re
 	hdr.Set("X-Accel-Buffering", "no") // tell nginx not to buffer
 	w.WriteHeader(http.StatusOK)
 	rc := http.NewResponseController(w)
-	enc := edge.NewStreamEncoder(req.Model, req.IncludeUsage, req.IncludeReasoning)
+	var enc streamEncoder = edge.NewStreamEncoder(req.Model, req.IncludeUsage, req.IncludeReasoning)
+	if req.Format == schema.FormatAnthropic {
+		enc = edge.NewMessagesStreamEncoder(req.Model)
+	}
 	buf := make([]byte, 0, 4096)
 	ev := first
 	for {
@@ -223,8 +271,14 @@ func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, re
 		}
 	}
 	h.Success()
-	writeChunk(rc, w, []byte(edge.Done))
+	writeChunk(rc, w, enc.End(buf[:0]))
 	return true, nil
+}
+
+// streamEncoder writes canonical events in one client format.
+type streamEncoder interface {
+	Encode(dst []byte, ev schema.StreamEvent) []byte
+	End(dst []byte) []byte // what closes a stream that ended well
 }
 
 // writeChunk writes and flushes with a deadline, so a client that stops

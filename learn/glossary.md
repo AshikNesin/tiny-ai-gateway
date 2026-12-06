@@ -19,9 +19,11 @@ appears in a chapter.
 | Canonical schema | The single internal shape all requests and responses are converted to and from | 04 |
 | Cardinality | The number of distinct time series a metric creates across its label values | 10 |
 | Circuit breaker | A switch that stops sending traffic to a deployment that keeps failing | 07 |
+| Client format | The wire format a client speaks on the unified API: OpenAI Chat Completions or Anthropic Messages | 04 |
 | Commit point | The moment the first response byte goes to the client; no retries after it | 07 |
 | Compare-and-swap | Store a new value only if the old one is unchanged since you read it | 08 |
 | Connection pool | Open connections kept for reuse | 01 |
+| Content block | One piece of an Anthropic message (text, tool use, thinking), streamed as start, deltas and stop events | 04 |
 | Control plane | The parts that decide what the data plane should do: config, keys, UI | 00 |
 | Cooldown | Parking a deployment after a 429 until its `Retry-After` time | 07 |
 | Coordinated omission | A load-testing flaw where the tool sends less when the server slows, hiding the slowness | 11 |

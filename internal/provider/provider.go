@@ -57,6 +57,19 @@ func For(kind string) Adapter {
 	return OpenAI{}
 }
 
+// Format returns the wire format a provider kind speaks, in the terms of
+// schema.ChatRequest.Format. When it matches the client's format, bodies
+// and events are forwarded instead of translated.
+func Format(kind string) string {
+	switch kind {
+	case config.KindAnthropic:
+		return schema.FormatAnthropic
+	case config.KindGemini:
+		return "gemini" // no client speaks it on the unified API
+	}
+	return schema.FormatOpenAI
+}
+
 // ErrUnsupported is returned when a provider cannot do what was asked.
 var ErrUnsupported = errors.New("not supported by this provider")
 

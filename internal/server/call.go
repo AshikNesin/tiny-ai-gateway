@@ -25,7 +25,10 @@ type call struct {
 	start time.Time
 	row   db.RequestRow
 	key   *config.Key
-	ks    *limits.KeyState
+	// format is the client's wire format on the unified API; it decides
+	// the shape of error bodies. Empty means OpenAI.
+	format string
+	ks     *limits.KeyState
 
 	reserved   int64 // tokens reserved against TPM
 	concurrent bool  // holds a concurrency slot

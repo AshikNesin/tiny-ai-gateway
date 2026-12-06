@@ -15,7 +15,10 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/sse"
 )
 
-// Anthropic translates to and from the Messages API.
+// Anthropic translates to and from the Messages API. A client that already
+// speaks Messages (POST /v1/messages) has its body forwarded with only the
+// model name changed, so prompt caching, thinking and beta features work
+// exactly as they do against Anthropic directly.
 type Anthropic struct{}
 
 // AnthropicVersion is the API version header the gateway speaks.
@@ -92,6 +95,9 @@ type aRequest struct {
 // block inside a user turn; tool arguments are a JSON object, not a string;
 // max_tokens is required.
 func (a Anthropic) Chat(ctx context.Context, m *config.Model, key secret.Secret, req *schema.ChatRequest) (*http.Request, []string, error) {
+	if req.Format == schema.FormatAnthropic {
+		return a.forward(ctx, m, key, req)
+	}
 	if req.N > 1 {
 		return nil, nil, fmt.Errorf("%w: n > 1", ErrUnsupported)
 	}
@@ -188,6 +194,28 @@ func (a Anthropic) Chat(ctx context.Context, m *config.Model, key secret.Secret,
 	}
 	a.Authorize(r.Header, key)
 	return r, dropped(req.Fields, anthropicSupported), nil
+}
+
+// forward sends an Anthropic-format body as it is, with the model swapped.
+func (a Anthropic) forward(ctx context.Context, m *config.Model, key secret.Secret, req *schema.ChatRequest) (*http.Request, []string, error) {
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal(req.Raw, &body); err != nil {
+		return nil, nil, err
+	}
+	body["model"], _ = json.Marshal(m.Upstream)
+	b, err := json.Marshal(body)
+	if err != nil {
+		return nil, nil, err
+	}
+	r, err := newRequest(ctx, m.Provider.BaseURL+"/v1/messages", b)
+	if err != nil {
+		return nil, nil, err
+	}
+	a.Authorize(r.Header, key)
+	if req.Beta != "" {
+		r.Header.Set("anthropic-beta", req.Beta)
+	}
+	return r, nil, nil
 }
 
 func imageSource(u string) *aSource {
@@ -288,7 +316,7 @@ func (Anthropic) ParseChat(body []byte) (*schema.ChatResponse, error) {
 	if err := json.Unmarshal(body, &in); err != nil {
 		return nil, err
 	}
-	r := &schema.ChatResponse{ID: in.ID, Model: in.Model, Usage: in.Usage.canonical()}
+	r := &schema.ChatResponse{ID: in.ID, Model: in.Model, Usage: in.Usage.canonical(), Raw: body}
 	var text, reasoning strings.Builder
 	for _, c := range in.Content {
 		switch c.Type {
@@ -305,9 +333,12 @@ func (Anthropic) ParseChat(body []byte) (*schema.ChatResponse, error) {
 	return r, nil
 }
 
-// Stream decodes Messages SSE events.
+// Stream decodes Messages SSE events. For a client that speaks Messages,
+// every event is also passed through as it is (EvRaw); the decoded events
+// are then used only for usage and the end of the stream.
 func (Anthropic) Stream(body io.Reader, req *schema.ChatRequest) Decoder {
-	return &anthropicDecoder{r: sse.NewReader(body, sse.DefaultMaxLine), toolOrdinal: map[int]int{}}
+	return &anthropicDecoder{r: sse.NewReader(body, sse.DefaultMaxLine), toolOrdinal: map[int]int{},
+		raw: req.Format == schema.FormatAnthropic}
 }
 
 type anthropicDecoder struct {
@@ -318,6 +349,7 @@ type anthropicDecoder struct {
 	toolOrdinal map[int]int // content block index -> tool call number
 	tools       int
 	done        bool
+	raw         bool // forward events as they are
 	buf         []byte
 }
 
@@ -366,19 +398,23 @@ func (d *anthropicDecoder) Next() (schema.StreamEvent, error) {
 		if err := json.Unmarshal(raw.Data, &ev); err != nil {
 			continue
 		}
+		if d.raw && ev.Type != "error" {
+			d.buf = append(d.buf[:0], raw.Data...) // keep: the queue outlives this read
+			d.q.push(schema.StreamEvent{Kind: schema.EvRaw, Data: d.buf, Name: ev.Type})
+		}
 		switch ev.Type {
 		case "message_start":
 			if ev.Message != nil {
 				d.usage = ev.Message.Usage
 			}
 		case "content_block_start":
-			if ev.ContentBlock != nil && ev.ContentBlock.Type == "tool_use" {
+			if ev.ContentBlock != nil && ev.ContentBlock.Type == "tool_use" && !d.raw {
 				d.toolOrdinal[ev.Index] = d.tools
 				d.q.push(schema.StreamEvent{Kind: schema.EvToolStart, ToolIndex: d.tools, ToolID: ev.ContentBlock.ID, ToolName: ev.ContentBlock.Name})
 				d.tools++
 			}
 		case "content_block_delta":
-			if ev.Delta == nil {
+			if ev.Delta == nil || d.raw {
 				continue
 			}
 			switch ev.Delta.Type {

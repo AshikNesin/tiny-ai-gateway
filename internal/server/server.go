@@ -65,8 +65,10 @@ func (s *Server) DataHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
 
-	// Unified API: OpenAI-shaped, any provider behind it.
+	// Unified API: any provider behind it, in OpenAI's format or in
+	// Anthropic's (ADR-0019).
 	mux.HandleFunc("POST /v1/chat/completions", s.handleChat)
+	mux.HandleFunc("POST /v1/messages", s.handleMessages)
 	mux.HandleFunc("POST /v1/embeddings", s.handleEmbeddings)
 	mux.HandleFunc("GET /v1/models", s.handleModels)
 

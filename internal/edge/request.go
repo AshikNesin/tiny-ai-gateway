@@ -1,6 +1,7 @@
-// Package edge speaks the client-facing format of the unified API, which
-// is OpenAI Chat Completions (ADR-0004). It parses requests into the
-// canonical schema and encodes canonical responses and stream events back.
+// Package edge speaks the client-facing formats of the unified API: OpenAI
+// Chat Completions (ADR-0004, this file and response.go) and Anthropic
+// Messages (ADR-0019, anthropic.go). It parses requests into the canonical
+// schema and encodes canonical responses and stream events back.
 // See learn/04-translation.md.
 package edge
 
@@ -91,7 +92,7 @@ func ParseChatRequest(body []byte) (*schema.ChatRequest, error) {
 		return nil, invalid("messages must not be empty")
 	}
 	r := &schema.ChatRequest{
-		Model: in.Model, ToolChoice: in.ToolChoice, MaxTokens: in.MaxCompletionTokens,
+		Format: schema.FormatOpenAI, Model: in.Model, ToolChoice: in.ToolChoice, MaxTokens: in.MaxCompletionTokens,
 		Temperature: in.Temperature, TopP: in.TopP, Stream: in.Stream,
 		ResponseFormat: in.ResponseFormat, ReasoningEffort: in.ReasoningEffort,
 		IncludeReasoning: in.IncludeReasoning, Raw: body, N: 1,

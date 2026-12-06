@@ -91,6 +91,7 @@ type Server struct {
 	mu       sync.Mutex
 	lastAuth string
 	lastBody []byte
+	lastHdr  http.Header
 	mux      *http.ServeMux
 }
 
@@ -114,6 +115,13 @@ func (s *Server) LastAuth() string {
 	return s.lastAuth
 }
 
+// LastHeader returns a header of the last request.
+func (s *Server) LastHeader(name string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastHdr.Get(name)
+}
+
 // LastBody returns the body of the last request.
 func (s *Server) LastBody() []byte {
 	s.mu.Lock()
@@ -133,7 +141,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 32<<20))
 	r.Body = io.NopCloser(strings.NewReader(string(body)))
 	s.mu.Lock()
-	s.lastAuth, s.lastBody = auth, body
+	s.lastAuth, s.lastBody, s.lastHdr = auth, body, r.Header.Clone()
 	s.mu.Unlock()
 	s.mux.ServeHTTP(w, r)
 }
@@ -277,7 +285,9 @@ func (s *Server) openAIChat(w http.ResponseWriter, r *http.Request) {
 	}
 	ok := stream(w, r, o, func(i int) bool {
 		if o.Tool {
-			sse(w, "", chunk(map[string]any{"tool_calls": []any{map[string]any{"index": 0, "function": map[string]any{"arguments": strconv.Itoa(i)}}}}, nil))
+			// Arguments arrive as pieces of one JSON object: {"n":12...}
+			args := map[bool]string{true: `{"n":`, false: strconv.Itoa(i)}[i == 0]
+			sse(w, "", chunk(map[string]any{"tool_calls": []any{map[string]any{"index": 0, "function": map[string]any{"arguments": args}}}}, nil))
 		} else {
 			sse(w, "", chunk(map[string]any{"content": word(i)}, nil))
 		}
@@ -285,6 +295,9 @@ func (s *Server) openAIChat(w http.ResponseWriter, r *http.Request) {
 	}, func() { sse(w, "", map[string]any{"error": map[string]any{"message": "mock in-stream error"}}) })
 	if !ok {
 		return
+	}
+	if o.Tool {
+		sse(w, "", chunk(map[string]any{"tool_calls": []any{map[string]any{"index": 0, "function": map[string]any{"arguments": "}"}}}}, nil))
 	}
 	sse(w, "", chunk(map[string]any{}, finish))
 	if in.StreamOptions != nil && in.StreamOptions.IncludeUsage {
@@ -352,7 +365,8 @@ func (s *Server) anthropic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	startSSE(w)
-	sse(w, "message_start", map[string]any{"type": "message_start", "message": map[string]any{"id": "msg_mock", "model": in.Model,
+	sse(w, "message_start", map[string]any{"type": "message_start", "message": map[string]any{"id": "msg_mock", "type": "message",
+		"role": "assistant", "model": in.Model, "content": []any{}, "stop_reason": nil, "stop_sequence": nil,
 		"usage": map[string]any{"input_tokens": input, "output_tokens": 1}}})
 	block := map[string]any{"type": "text", "text": ""}
 	if o.Tool {

@@ -1,8 +1,10 @@
 // Package schema holds the canonical request, response and stream types
 // that every edge format and every provider adapter converts to and from.
 //
-// The shape follows OpenAI Chat Completions (ADR-0004). This package
-// imports nothing else from the module: everything depends on it.
+// The shape follows OpenAI Chat Completions (ADR-0004). Clients may speak
+// OpenAI Chat Completions or Anthropic Messages (ADR-0019); both are
+// parsed into these types. This package imports nothing else from the
+// module: everything depends on it.
 // See learn/04-translation.md.
 package schema
 
@@ -75,8 +77,17 @@ type Tool struct {
 	Parameters  json.RawMessage // JSON Schema
 }
 
+// Client formats: the wire format a unified request arrived in, and the
+// format its answer must go back in.
+const (
+	FormatOpenAI    = "openai"    // POST /v1/chat/completions
+	FormatAnthropic = "anthropic" // POST /v1/messages
+)
+
 // ChatRequest is the canonical chat request.
 type ChatRequest struct {
+	// Format is the client's wire format (FormatOpenAI or FormatAnthropic).
+	Format           string
 	Model            string
 	Messages         []Message
 	Tools            []Tool
@@ -95,9 +106,12 @@ type ChatRequest struct {
 	// Fields lists the top-level JSON keys the client sent, so the gateway
 	// can report parameters a provider cannot honor.
 	Fields []string
-	// Raw is the original body, forwarded as-is to OpenAI-compatible
-	// upstreams after the model name is swapped.
+	// Raw is the original body. When the provider speaks the same format
+	// as the client, it is forwarded as-is after the model name is swapped.
 	Raw []byte
+	// Beta is the client's anthropic-beta header, passed on when an
+	// Anthropic-format body is forwarded to Anthropic.
+	Beta string
 	// HasImages is set when any message carries an image part.
 	HasImages bool
 }
@@ -145,8 +159,8 @@ type ChatResponse struct {
 	ToolCalls []ToolCall
 	Finish    string
 	Usage     Usage
-	// Raw is set by adapters whose upstream already speaks the edge format;
-	// the edge then forwards it unchanged.
+	// Raw is the provider's own body. The server forwards it unchanged
+	// when the client speaks the provider's format.
 	Raw []byte
 }
 
@@ -154,7 +168,7 @@ type ChatResponse struct {
 type EventKind uint8
 
 const (
-	EvRaw       EventKind = iota // Data is an upstream chunk already in edge format
+	EvRaw       EventKind = iota // Data is an upstream event already in the client's format
 	EvText                       // Data is a text fragment
 	EvReasoning                  // Data is a reasoning fragment
 	EvToolStart                  // a new tool call: ToolIndex, ToolID, ToolName
@@ -178,6 +192,9 @@ type StreamEvent struct {
 	// RawHasUsage is set on EvRaw when that chunk carries the usage the
 	// client asked for, so the edge must not add another usage chunk.
 	RawHasUsage bool
+	// Name is the SSE event name of an EvRaw event ("message_start", ...),
+	// empty for formats that send data lines only.
+	Name string
 }
 
 // ErrClass groups failures by what the gateway should do about them.

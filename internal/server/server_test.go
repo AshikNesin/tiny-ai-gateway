@@ -31,14 +31,14 @@ type gw struct {
 	st    *State
 }
 
-// config template: %[1]s is the mock's URL.
+// config template: %[1]s is the mock's URL, %[2]s extra provider lines.
 const testConfig = `
 auto_providers: false
 providers:
   - {name: oai, kind: openai_compatible, base_url: "%[1]s/v1", allow_private: true, keys: ["value:sk-oai"],
      timeouts: {headers: 2s, idle: 300ms, total: 10s}}
   - {name: ant, kind: anthropic, base_url: "%[1]s", allow_private: true, keys: ["value:sk-ant-1", "value:sk-ant-2"]}
-  - {name: gem, kind: gemini, base_url: "%[1]s", allow_private: true, keys: ["value:gk"]}
+  - {name: gem, kind: gemini, base_url: "%[1]s", allow_private: true, keys: ["value:gk"]}%[2]s
 models:
   - {name: fast, provider: oai, upstream_model: mock_tokens5, price: {input_per_mtok: 1, output_per_mtok: 2}}
   - {name: claude, provider: ant, upstream_model: mock_tokens4}
@@ -61,14 +61,16 @@ defaults:
   key_limits: {rpm: 1000}
 `
 
-func newGateway(t *testing.T) *gw {
+// newGateway starts a gateway in front of a fresh mock. extraProviders
+// are added to the providers list of testConfig.
+func newGateway(t *testing.T, extraProviders ...string) *gw {
 	t.Helper()
 	mock := mockllm.New()
 	ms := httptest.NewServer(mock)
 	t.Cleanup(ms.Close)
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "gateway.yaml")
-	os.WriteFile(cfg, []byte(fmt.Sprintf(testConfig, ms.URL)), 0o600)
+	os.WriteFile(cfg, []byte(fmt.Sprintf(strings.Replace(testConfig, "%[2]s", strings.Join(extraProviders, ""), 1), ms.URL)), 0o600)
 	d, err := db.Open(filepath.Join(dir, "gw.db"))
 	if err != nil {
 		t.Fatal(err)

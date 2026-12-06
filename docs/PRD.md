@@ -126,7 +126,7 @@ Priority: **P0** must ship in v1. **P1** should ship in v1. **P2** is after v1.
 | F6 | `POST /v1/embeddings` for OpenAI-compatible upstreams | P1 |
 | F7 | Streams are flushed per event and a client disconnect cancels the upstream call | P0 |
 | F8 | Unified-route errors use the OpenAI error shape; mid-stream failures arrive as an in-stream error event | P0 |
-| F9 | Anthropic-compatible unified edge (`/v1/messages` to any provider) | P2 |
+| F9 | Anthropic-compatible unified edge (`/v1/messages` to any provider) | P2, built (ADR-0019) |
 | F10 | Bedrock, Vertex AI and Azure OpenAI adapters | P2 |
 
 ### Routing and reliability
@@ -228,7 +228,8 @@ hosted gateway without copying one (ADR-0018).
    live in SQLite and be edited in the UI, as release-hub does? *Assumed: the
    split (ADR-0006).*
 5. Should Claude-native tools reach non-Anthropic models? *Assumed: not in v1;
-   it needs an Anthropic-compatible unified edge (F9).*
+   it needs an Anthropic-compatible unified edge (F9). Built after v1 at the
+   owner's request (ADR-0019).*
 6. Who writes the core code? *The research suggests writing interfaces and
    parsers by hand and using AI for review, tests and fixtures. The docs work
    either way.*

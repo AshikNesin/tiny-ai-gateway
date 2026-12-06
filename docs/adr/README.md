@@ -33,6 +33,7 @@ Rules:
 | [0016](0016-hand-written-sql.md) | Hand-written SQL instead of sqlc | Accepted |
 | [0017](0017-vanilla-admin-page.md) | A single-file admin page in plain JavaScript | Accepted |
 | [0018](0018-simple-to-point-at.md) | Provider keys from the environment, provider in the URL or the model name | Accepted |
+| [0019](0019-anthropic-format-endpoint.md) | Serve the unified API in Anthropic's format too, forwarding when the provider is Anthropic | Accepted |
 
 0006 and 0012 were "Proposed" until the owner accepted the recommended
 answers to the PRD's open questions on 2026-12-06.
