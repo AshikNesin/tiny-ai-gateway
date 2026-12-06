@@ -15,6 +15,7 @@ appears in a chapter.
 | Borrowed slice | A slice pointing into someone else's buffer, valid only for a short, stated time | 04 |
 | Bounded | Having a fixed maximum size | 10 |
 | Budget | A cap on dollars spent by a key in a month | 08 |
+| Built-in catalog | The four providers the gateway knows without a config file, each turned on by its key's environment variable | 00 |
 | Canonical schema | The single internal shape all requests and responses are converted to and from | 04 |
 | Cardinality | The number of distinct time series a metric creates across its label values | 10 |
 | Circuit breaker | A switch that stops sending traffic to a deployment that keeps failing | 07 |
@@ -37,15 +38,18 @@ appears in a chapter.
 | GCRA | Generic cell rate algorithm: a token bucket stored as one timestamp | 08 |
 | Golden file | A stored expected output that a test compares against exactly | 13 |
 | Goroutine | A lightweight thread managed by the Go runtime | 01 |
+| Half-open | The breaker state after its open period: one probe request is let through to test the deployment | 07 |
 | Hash | A one-way fingerprint of some bytes | 06 |
 | Hop-by-hop header | A header about one connection, not the message; never forwarded | 01 |
 | HTTP/2 multiplexing | Many independent request streams over one connection | 01 |
 | Immutable | Never modified after it is built | 05 |
 | Jitter | Randomness added to retry delays so clients do not retry in step | 07 |
 | Mock (`mockllm`) | A fake provider with controllable timing and failures | 11 |
+| Open-loop load | Load sent on a fixed schedule whatever the server's speed, which avoids coordinated omission | 11 |
 | p50, p99 | The latency that 50% or 99% of requests are at or below | 10 |
 | Passthrough | Forwarding a provider-native request with only auth replaced | 04 |
 | Provider | A company or server that runs models: OpenAI, Anthropic, Ollama | 02 |
+| `provider/model` | A model name that picks a provider and its upstream model directly, without a route in the config | 07 |
 | Reserve-then-settle | Charge an estimate at admission; correct it when the real usage is known | 08 |
 | Retry budget | A cap on retries as a share of normal traffic | 07 |
 | Reverse proxy | A server that accepts requests on behalf of another and forwards them | 00 |
@@ -55,12 +59,14 @@ appears in a chapter.
 | SSE | Server-Sent Events: a line-based text format for streaming over HTTP | 03 |
 | SSRF | Server-side request forgery: making a server send requests an attacker chooses | 12 |
 | TAT | Theoretical arrival time: the single timestamp GCRA stores | 08 |
-| Token | A piece of text as a model counts it; the unit of billing | 09 |
 | Token bucket | A rate limiter: tokens drip in at a steady rate; requests take them out | 08 |
+| Token | A piece of text as a model counts it; the unit of billing | 09 |
 | TPM, RPM | Tokens per minute, requests per minute | 08 |
 | Truncation | An upstream stream ending without its final event | 03 |
 | TTFT | Time to first token | 10 |
 | Unified mode | Clients speak the OpenAI format; the gateway translates to any provider | 04 |
 | Upstream | The provider side of the gateway | 01 |
+| Usage tap | Code that reads token counts out of a response while copying it to the client, without changing it | 05 |
 | Virtual key | A gateway-issued key that maps to permissions and limits | 06 |
 | WAL | Write-ahead log: SQLite's mode where readers are not blocked by the writer | 09 |
+| Watchdog timeout | A timer that cancels a request when one phase (headers, an idle gap, the whole call) takes too long | 01 |

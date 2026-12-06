@@ -48,3 +48,7 @@ Unified translation follows from M4.
 
 Never as an ordering question once M2 ships. Passthrough stays as a permanent
 feature.
+
+## Later notes
+
+- 2026-12-06: `/p/{provider}/*` became `/{provider}/*` ([ADR-0018](0018-simple-to-point-at.md)). The decision itself is unchanged.

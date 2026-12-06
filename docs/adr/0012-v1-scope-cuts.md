@@ -1,6 +1,6 @@
 # 0012. Scope cuts for v1
 
-- Status: Proposed
+- Status: Accepted (2026-12-06, owner accepted the recommendation)
 - Date: 2026-12-06
 
 ## Context

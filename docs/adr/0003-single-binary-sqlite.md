@@ -47,3 +47,7 @@ process memory. Do not support Redis or Postgres in v1.
 
 A second instance is needed for availability, or the request log exceeds what
 one SQLite file handles comfortably (tens of millions of rows).
+
+## Later notes
+
+- 2026-12-06: queries are written by hand; sqlc is not used ([ADR-0016](0016-hand-written-sql.md)).

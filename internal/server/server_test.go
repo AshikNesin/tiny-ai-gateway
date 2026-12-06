@@ -49,6 +49,7 @@ models:
   - {name: latestall, provider: oai, upstream_model: mock_stall2_tokens5}
   - {name: tooly, provider: ant, upstream_model: mock_tool_tokens3}
   - {name: embed, provider: oai, upstream_model: mock-embed, caps: {embedding: true}}
+  - {name: textonly, provider: oai, upstream_model: mock_tokens1, caps: {vision: false}}
 routes:
   resilient:
     deployments: [{model: broken}]
@@ -287,6 +288,15 @@ func TestFallbackOn503And429(t *testing.T) {
 	g.post(t, "/v1/chat/completions", g.key, chatBody("ratelimited", false))
 	if n := g.mock.Requests.Load() - before; n != 1 {
 		t.Fatalf("cooldown ignored: %d upstream calls", n)
+	}
+}
+
+func TestUnsupportedCapabilityIs400(t *testing.T) {
+	g := newGateway(t)
+	resp := g.post(t, "/v1/chat/completions", g.key, `{"model":"textonly","messages":[{"role":"user","content":[
+		{"type":"image_url","image_url":{"url":"data:image/png;base64,AA"}}]}]}`)
+	if resp.StatusCode != 400 {
+		t.Fatalf("image to text-only model: %d", resp.StatusCode)
 	}
 }
 

@@ -44,3 +44,7 @@ new ADR that says what it replaces and why writing it ourselves is worse.
 A candidate dependency is small, well understood, and replaces code that
 keeps causing bugs. Known candidates: `gjson` for lazy field reads, `fsnotify`
 for file watching.
+
+## Later notes
+
+- 2026-12-06: queries are written by hand; sqlc is not used ([ADR-0016](0016-hand-written-sql.md)).

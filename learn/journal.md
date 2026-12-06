@@ -92,3 +92,68 @@ interfaces and parsers by hand).
 Then M0: `cmd/mockllm` and the benchmark harness, with learn chapter 11
 updated from *planned* to *built* and the first measured baseline recorded
 here.
+
+## 2026-12-06: the whole gateway, built
+
+**Asked:** "Go with your recommendation. Start building this entire app." Then,
+midway: make it as simple to use as Cloudflare's AI Gateway, but "don't copy
+all of it" and "don't over-engineer it".
+
+**Done:** every milestone M0 to M11.
+
+- `cmd/mockllm` speaks OpenAI, Anthropic and Gemini and can fail on cue;
+  `cmd/loadgen` sends open-loop load.
+- SQLite with numbered migrations; keys, request log and monthly spend in
+  hand-written SQL (ADR-0016).
+- Config as an immutable snapshot behind `atomic.Pointer`, reloaded on file
+  change, SIGHUP, or a change to the keys table.
+- Passthrough `/{provider}/*` with a usage tap; unified
+  `/v1/chat/completions` and `/v1/embeddings` with OpenAI, Anthropic and
+  Gemini adapters.
+- Retries with a commit point, retry budget, jittered backoff, a circuit
+  breaker, 429 and auth cooldowns, weighted picking and fallbacks.
+- Per-key limits: GCRA for RPM and TPM, a concurrency counter, monthly
+  budgets in nano-dollars.
+- Watchdog timeouts, an SSRF guard on the dialer, body size limits.
+- Usage recorder off the request path: bounded queues, one writer goroutine
+  for SQLite and one for the stdout log. Prometheus metrics and a one-file
+  admin page (ADR-0017) on the private admin port.
+
+**The Cloudflare-style change (ADR-0018):** a built-in catalog of four
+providers (OpenAI, Anthropic, Gemini, OpenRouter), each turned on by its usual
+environment variable, so the gateway runs with no config file. URLs are
+`/{provider}/...` and unified requests can say `provider/model`. Left out on
+purpose: caching, bring-your-own-key, dashboards, a long provider list.
+Virtual keys stay required.
+
+**Bugs found by tests and by running the learn/ experiments:**
+
+- The mock wrote SSE bytes before its headers, so bodies came back as
+  text/plain.
+- A stalled stream returned 502; it is a timeout, so now 504.
+- A client cancelling a passthrough stream was logged as truncated; now 499.
+- Raw OpenAI streams got a second finish chunk from the encoder.
+- Output tokens were over-estimated when a provider sent no usage.
+- Writing the request log line could block the request path, against
+  ADR-0011; it now has its own queue and goroutine.
+- A request that needed images or tools on a route with no capable model
+  failed late; it is now a clear 400.
+
+**Measured** (mock upstream, same machine, open-loop): about 0.3 ms added at
+p50; p99 total 1.65 ms through the unified route against 1.28 ms direct; 28 MB
+RSS at 500 requests per second.
+
+**Learned:**
+
+- Running the experiments in each chapter found more real bugs than the unit
+  tests did. Docs that tell the reader to run something are tests too.
+- "Simple to point at" was mostly about defaults, not features: env vars that
+  already exist, URLs that mirror the provider's own.
+
+**Next:**
+
+- Golden-file tests against recorded real provider traffic, and a check that
+  the official SDKs work unchanged.
+- An Anthropic-shaped unified edge, so Claude Code can use `provider/model`
+  for non-Anthropic models.
+- A maintained price table, so cost works without prices in the config.

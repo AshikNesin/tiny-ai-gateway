@@ -51,6 +51,12 @@ func (s *Server) run(ctx context.Context, c *call, chain []*config.Route, ok fun
 			if d == nil && n > 0 {
 				d = s.health.Pick(rt.Targets, nil, ok, now) // the only healthy one may be one already tried
 			}
+			if d == nil && ok != nil && !anySupports(rt.Targets, ok) {
+				// Not an outage: no deployment of this route can do what
+				// was asked (images to a text-only model, for example).
+				return &schema.UpstreamError{Status: http.StatusBadRequest, Class: schema.ClassBadRequest,
+					Message: "no model behind " + rt.Name + " supports this request (images, tools or embeddings)"}
+			}
 			if d == nil {
 				if last == nil || n == 0 {
 					last = &schema.UpstreamError{Status: http.StatusServiceUnavailable, Class: schema.ClassUnavailable,
@@ -85,3 +91,12 @@ func (s *Server) run(ctx context.Context, c *call, chain []*config.Route, ok fun
 }
 
 var canceled = &schema.UpstreamError{Status: 499, Class: schema.ClassCanceled, Message: "client closed request"}
+
+func anySupports(targets []*config.Deployment, ok func(*config.Deployment) bool) bool {
+	for _, d := range targets {
+		if ok(d) {
+			return true
+		}
+	}
+	return false
+}

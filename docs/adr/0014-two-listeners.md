@@ -41,3 +41,7 @@ requires authentication.
 
 Deployment friction outweighs the safety margin. Then serve the UI on the data
 port behind session auth and keep metrics and pprof private.
+
+## Later notes
+
+- 2026-12-06: the admin API is served at `/api/*` on the admin port (the port already separates it, so no `/admin` prefix), the page at `/`. The admin UI is a single HTML file ([ADR-0017](0017-vanilla-admin-page.md)).
