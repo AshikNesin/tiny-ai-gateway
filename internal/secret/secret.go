@@ -1,0 +1,71 @@
+// Package secret holds credentials in a type that refuses to print itself.
+//
+// A provider key wrapped in Secret prints as "***" through fmt, slog and
+// encoding/json, so logging a config struct by accident leaks nothing.
+// Code that really needs the value calls Reveal, which is easy to grep for.
+// See learn/05-config-and-snapshots.md.
+package secret
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+)
+
+// Secret is an opaque credential.
+type Secret struct{ v string }
+
+// New wraps a value.
+func New(v string) Secret { return Secret{v: v} }
+
+// Reveal returns the raw value. Call it only where the value leaves the
+// process for its intended destination (an outbound auth header).
+func (s Secret) Reveal() string { return s.v }
+
+// IsZero reports whether the secret is empty.
+func (s Secret) IsZero() bool { return s.v == "" }
+
+func (s Secret) String() string               { return "***" }
+func (s Secret) GoString() string             { return "secret.Secret{***}" }
+func (s Secret) MarshalJSON() ([]byte, error) { return []byte(`"***"`), nil }
+func (s Secret) MarshalText() ([]byte, error) { return []byte("***"), nil }
+
+// ErrBadRef is returned for a reference in an unknown form.
+var ErrBadRef = errors.New("secret: reference must start with env:, file: or value:")
+
+// Resolve turns a reference from gateway.yaml into a Secret.
+//
+//	env:NAME      the environment variable NAME (must be set and non-empty)
+//	file:/path    the file's contents, trailing whitespace trimmed
+//	value:TEXT    TEXT itself; for local development and tests only
+//
+// Plain text without a prefix is refused, so a real key pasted into the
+// config file is an error instead of a silent leak into git.
+func Resolve(ref string) (Secret, error) {
+	kind, rest, ok := strings.Cut(ref, ":")
+	if !ok {
+		return Secret{}, ErrBadRef
+	}
+	switch kind {
+	case "env":
+		v := os.Getenv(rest)
+		if v == "" {
+			return Secret{}, fmt.Errorf("secret: environment variable %s is not set", rest)
+		}
+		return New(v), nil
+	case "file":
+		b, err := os.ReadFile(rest)
+		if err != nil {
+			return Secret{}, fmt.Errorf("secret: %w", err)
+		}
+		v := strings.TrimSpace(string(b))
+		if v == "" {
+			return Secret{}, fmt.Errorf("secret: file %s is empty", rest)
+		}
+		return New(v), nil
+	case "value":
+		return New(rest), nil
+	}
+	return Secret{}, ErrBadRef
+}
