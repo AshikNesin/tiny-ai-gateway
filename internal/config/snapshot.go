@@ -49,6 +49,9 @@ type Provider struct {
 	Timeouts        Timeouts
 	NoStreamOptions bool
 	Client          *http.Client // shared, owned by the upstream pool
+	// Pass is the route passthrough requests use: one target per provider
+	// key, so a failed key can be retried with the next one.
+	Pass *Route
 }
 
 // ProviderKey is one credential for a provider.
@@ -209,6 +212,11 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 		}
 		if clientFor != nil {
 			p.Client = clientFor(p)
+		}
+		p.Pass = &Route{Name: "passthrough:" + p.Name, MaxAttempts: min(len(p.Keys), 3),
+			BackoffBase: 200 * time.Millisecond, BackoffMax: 2 * time.Second, FallbackOn: map[string]bool{}}
+		for _, k := range p.Keys {
+			p.Pass.Targets = append(p.Pass.Targets, &Deployment{ID: fmt.Sprintf("%s#%d", p.Name, k.Index), Key: k, Weight: k.Weight})
 		}
 		s.Providers[p.Name] = p
 	}

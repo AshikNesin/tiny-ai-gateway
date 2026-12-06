@@ -1,0 +1,92 @@
+// Package server is the gateway's HTTP layer: the public data port (unified
+// API and passthrough) and the private admin port. One route table per
+// port, handlers as methods on Server, dependencies injected via Options.
+// See docs/DESIGN.md sections 4-6 and learn/01-http-in-go.md.
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"sync/atomic"
+	"time"
+
+	"github.com/ashiknesin/tiny-ai-gateway/db"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
+)
+
+// Options are the server's dependencies.
+type Options struct {
+	State      *State
+	DB         *db.DB
+	Limits     *limits.Registry
+	Health     *reliability.Registry
+	Recorder   *usage.Recorder
+	AdminToken string // empty = admin API only from loopback
+	Version    string
+	Now        func() time.Time
+}
+
+// Server handles both ports.
+type Server struct {
+	st      *State
+	db      *db.DB
+	lim     *limits.Registry
+	health  *reliability.Registry
+	rec     *usage.Recorder
+	budget  *reliability.Budget
+	m       *metrics
+	token   string
+	version string
+	now     func() time.Time
+
+	inflightBody atomic.Int64 // bytes of request bodies held in memory
+}
+
+// New builds a Server.
+func New(o Options) *Server {
+	s := &Server{st: o.State, db: o.DB, lim: o.Limits, health: o.Health, rec: o.Recorder,
+		budget: reliability.NewBudget(), token: o.AdminToken, version: o.Version, now: o.Now}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	if s.health == nil {
+		s.health = &reliability.Registry{}
+	}
+	s.m = newMetrics(s)
+	return s
+}
+
+// DataHandler is the public port's route table.
+func (s *Server) DataHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", s.handleHealth)
+
+	// Unified API: OpenAI-shaped, any provider behind it.
+	mux.HandleFunc("POST /v1/chat/completions", s.handleChat)
+	mux.HandleFunc("POST /v1/embeddings", s.handleEmbeddings)
+	mux.HandleFunc("GET /v1/models", s.handleModels)
+
+	// Passthrough: the provider's own API, with the key swapped.
+	mux.HandleFunc("/openai/{path...}", s.handlePassthrough("openai"))
+	mux.HandleFunc("/anthropic/{path...}", s.handlePassthrough("anthropic"))
+	mux.HandleFunc("/gemini/{path...}", s.handlePassthrough("gemini"))
+	mux.HandleFunc("/p/{provider}/{path...}", s.handlePassthrough(""))
+	return mux
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	io.WriteString(w, `{"status":"ok"}`)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+var errBodyTooLarge = errors.New("request body too large")

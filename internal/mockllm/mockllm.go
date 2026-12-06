@@ -169,10 +169,15 @@ func fail(w http.ResponseWriter, o Options, body func(status int) string) bool {
 
 // stream drives token pacing and the failure modes shared by every format.
 // emit writes token i; it returns false to stop.
-func stream(w http.ResponseWriter, r *http.Request, o Options, emit func(i int) bool, inStreamError func()) (completed bool) {
+// startSSE sends the stream's headers. Call it before writing any event.
+func startSSE(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(200)
+	w.(http.Flusher).Flush()
+}
+
+func stream(w http.ResponseWriter, r *http.Request, o Options, emit func(i int) bool, inStreamError func()) (completed bool) {
 	f := w.(http.Flusher)
 	f.Flush()
 	if o.TTFT > 0 {
@@ -195,8 +200,8 @@ func stream(w http.ResponseWriter, r *http.Request, o Options, emit func(i int) 
 			f.Flush()
 			return false
 		}
-		if !emit(i) {
-			return false
+		if r.Context().Err() != nil || !emit(i) {
+			return false // the client went away: stop generating
 		}
 		f.Flush()
 		if gap > 0 {
@@ -261,6 +266,7 @@ func (s *Server) openAIChat(w http.ResponseWriter, r *http.Request) {
 			"choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": finish}}, "usage": usage})
 		return
 	}
+	startSSE(w)
 	chunk := func(delta any, finish any) map[string]any {
 		return map[string]any{"id": "chatcmpl-mock", "object": "chat.completion.chunk", "created": 0, "model": in.Model,
 			"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}}}
@@ -345,6 +351,7 @@ func (s *Server) anthropic(w http.ResponseWriter, r *http.Request) {
 			"content": content, "stop_reason": stop, "usage": map[string]any{"input_tokens": input, "output_tokens": o.Tokens}})
 		return
 	}
+	startSSE(w)
 	sse(w, "message_start", map[string]any{"type": "message_start", "message": map[string]any{"id": "msg_mock", "model": in.Model,
 		"usage": map[string]any{"input_tokens": input, "output_tokens": 1}}})
 	block := map[string]any{"type": "text", "text": ""}
@@ -404,6 +411,7 @@ func (s *Server) gemini(w http.ResponseWriter, r *http.Request) {
 		if o.Tool {
 			o.Tokens = 1
 		}
+		startSSE(w)
 		ok := stream(w, r, o, func(i int) bool {
 			c := map[string]any{"content": map[string]any{"role": "model", "parts": []any{part(i)}}}
 			if i == o.Tokens-1 {

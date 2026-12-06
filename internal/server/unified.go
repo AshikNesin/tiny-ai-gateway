@@ -1,0 +1,400 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/edge"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/provider"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/schema"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/upstream"
+)
+
+const (
+	maxResponseBytes = 32 << 20 // a complete (non-stream) answer
+	maxErrorBytes    = 64 << 10
+	writeTimeout     = 30 * time.Second // per write to the client
+)
+
+// writeOpenAIError sends the OpenAI error envelope.
+func writeOpenAIError(w http.ResponseWriter, status int, typ, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	w.Write(edge.ErrorBody(status, typ, msg))
+}
+
+func (c *call) writeRejection(w http.ResponseWriter, rj *rejection) {
+	setRetryAfter(w, rj.retryAfter)
+	c.fail(rj.typ, rj.message)
+	writeOpenAIError(w, rj.status, rj.typ, rj.message)
+	c.finish(rj.status)
+}
+
+// chain resolves a route name and its fallbacks.
+func chain(snap *config.Snapshot, name string) []*config.Route {
+	r := snap.Routes[name]
+	if r == nil {
+		return nil
+	}
+	out := []*config.Route{r}
+	for _, fb := range r.Fallback {
+		if f := snap.Routes[fb]; f != nil {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
+	c := s.newCall(r, "unified")
+	w.Header().Set("X-Gateway-Request-Id", c.row.ID)
+	if rj := c.authenticate(r, false); rj != nil {
+		c.writeRejection(w, rj)
+		return
+	}
+	body, rj := c.readBody(r)
+	if rj != nil {
+		c.writeRejection(w, rj)
+		return
+	}
+	req, err := edge.ParseChatRequest(body)
+	if err != nil {
+		c.writeRejection(w, reject(http.StatusBadRequest, "invalid_request_error", err.Error()))
+		return
+	}
+	c.row.Route, c.row.Stream = req.Model, req.Stream
+	routes := chain(c.snap, req.Model)
+	if routes == nil {
+		c.writeRejection(w, reject(http.StatusNotFound, "model_not_found", "unknown model "+req.Model))
+		return
+	}
+	if !c.key.Allows(req.Model) {
+		c.writeRejection(w, reject(http.StatusForbidden, "permission_error", "this key may not use "+req.Model))
+		return
+	}
+	if rj := c.admit(len(body), req.MaxTokens); rj != nil {
+		c.writeRejection(w, rj)
+		return
+	}
+
+	// A deployment must support what the request uses.
+	ok := func(d *config.Deployment) bool {
+		caps := d.Model.Caps
+		return !caps.Embedding && (!req.HasImages || caps.Vision) && (len(req.Tools) == 0 || caps.Tools)
+	}
+	try := func(ctx context.Context, d *config.Deployment, h *reliability.Health) (bool, *schema.UpstreamError) {
+		return s.tryChat(ctx, w, c, req, d, h)
+	}
+	uerr := s.run(r.Context(), c, routes, ok, try)
+	if uerr == nil {
+		c.finish(http.StatusOK)
+		return
+	}
+	c.fail(uerr.Class.String(), uerr.Message)
+	if uerr.Class == schema.ClassCanceled {
+		c.row.ClientCancelled = true
+		c.finish(499)
+		return
+	}
+	if c.firstByte.IsZero() && !c.row.StreamTruncated { // nothing sent yet: a clean error response
+		status := uerr.Status
+		if status < 400 {
+			status = http.StatusBadGateway
+		}
+		setRetryAfter(w, uerr.RetryAfter)
+		writeOpenAIError(w, status, uerr.Class.String(), uerr.Message)
+		c.finish(status)
+		return
+	}
+	c.finish(http.StatusOK) // the stream started with 200; the error went in-band
+}
+
+// tryChat makes one attempt. Until the first event arrives nothing is
+// written to the client, so a failure here can still be retried.
+func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, req *schema.ChatRequest, d *config.Deployment, h *reliability.Health) (bool, *schema.UpstreamError) {
+	m := d.Model
+	c.row.Provider, c.row.UpstreamModel, c.price = m.Provider.Name, m.Upstream, &m.Price
+	ad := provider.For(m.Provider.Kind)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	upReq, dropped, err := ad.Chat(ctx, m, d.Key.Secret, req)
+	if err != nil {
+		h.Release()
+		if errors.Is(err, provider.ErrUnsupported) {
+			return false, &schema.UpstreamError{Status: 400, Class: schema.ClassBadRequest, Message: err.Error()}
+		}
+		return false, &schema.UpstreamError{Status: 500, Class: schema.ClassUnknown, Message: "build upstream request: " + err.Error()}
+	}
+	resp, err := upstream.Do(ctx, m.Provider.Client, upReq, m.Timeouts)
+	if err != nil {
+		return false, transportError(ctx, err, h, s.now())
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
+		ue := ad.ParseError(resp.StatusCode, resp.Header, b)
+		h.Failure(s.now(), ue.Class, ue.RetryAfter)
+		return false, ue
+	}
+	hdr := w.Header()
+	hdr.Set("X-Gateway-Provider", m.Provider.Name)
+	hdr.Set("X-Gateway-Model", m.Upstream)
+	if len(dropped) > 0 {
+		hdr.Set("X-Gateway-Dropped-Params", strings.Join(dropped, ","))
+	}
+
+	if !req.Stream {
+		b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+		if err != nil {
+			return false, transportError(ctx, err, h, s.now())
+		}
+		if len(b) > maxResponseBytes {
+			h.Release()
+			return false, &schema.UpstreamError{Status: 502, Class: schema.ClassBadRequest, Message: "upstream response too large"}
+		}
+		out, err := ad.ParseChat(b)
+		if err != nil {
+			h.Failure(s.now(), schema.ClassUnavailable, 0)
+			return false, &schema.UpstreamError{Status: 502, Class: schema.ClassUnavailable, Message: "unreadable upstream response"}
+		}
+		h.Success()
+		c.setUsage(out.Usage)
+		body := out.Raw
+		if body == nil {
+			body = edge.EncodeChatResponse(out, req.Model, req.IncludeReasoning)
+		}
+		hdr.Set("Content-Type", "application/json")
+		c.firstByte = s.now()
+		w.WriteHeader(http.StatusOK)
+		w.Write(body)
+		return true, nil
+	}
+
+	dec := ad.Stream(resp.Body, req)
+	first, err := dec.Next()
+	if err != nil || first.Kind == schema.EvError {
+		ue := streamError(ctx, err, first)
+		h.Failure(s.now(), ue.Class, ue.RetryAfter)
+		return false, ue
+	}
+
+	// Commit: from here on the client has seen a 200 and events.
+	hdr.Set("Content-Type", "text/event-stream")
+	hdr.Set("Cache-Control", "no-cache")
+	hdr.Set("X-Accel-Buffering", "no") // tell nginx not to buffer
+	w.WriteHeader(http.StatusOK)
+	rc := http.NewResponseController(w)
+	enc := edge.NewStreamEncoder(req.Model, req.IncludeUsage, req.IncludeReasoning)
+	buf := make([]byte, 0, 4096)
+	ev := first
+	for {
+		switch ev.Kind {
+		case schema.EvUsage:
+			c.setUsage(ev.Usage)
+		case schema.EvRaw, schema.EvText, schema.EvReasoning, schema.EvToolArgs:
+			c.outBytes += len(ev.Data)
+		}
+		if c.firstByte.IsZero() && ev.Kind != schema.EvUsage {
+			c.firstByte = s.now()
+		}
+		buf = enc.Encode(buf[:0], ev)
+		if ev.Kind == schema.EvError {
+			c.row.StreamTruncated = true
+			h.Failure(s.now(), ev.Err.Class, 0)
+			writeChunk(rc, w, buf)
+			return true, ev.Err
+		}
+		if len(buf) > 0 {
+			if err := writeChunk(rc, w, buf); err != nil {
+				// The client went away. Returning cancels the upstream
+				// request, so the provider stops generating (and billing).
+				h.Success()
+				return true, canceled
+			}
+		}
+		ev, err = dec.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			ue := streamError(ctx, err, ev)
+			if ue.Class == schema.ClassCanceled {
+				h.Release()
+				return true, ue
+			}
+			c.row.StreamTruncated = true
+			h.Failure(s.now(), ue.Class, 0)
+			buf = enc.Encode(buf[:0], schema.StreamEvent{Kind: schema.EvError, Err: ue})
+			writeChunk(rc, w, buf)
+			return true, ue
+		}
+	}
+	h.Success()
+	writeChunk(rc, w, []byte(edge.Done))
+	return true, nil
+}
+
+// writeChunk writes and flushes with a deadline, so a client that stops
+// reading cannot hold the goroutine and upstream connection forever.
+func writeChunk(rc *http.ResponseController, w http.ResponseWriter, b []byte) error {
+	rc.SetWriteDeadline(time.Now().Add(writeTimeout))
+	if _, err := w.Write(b); err != nil {
+		return err
+	}
+	return rc.Flush()
+}
+
+// transportError classifies a failure to get a response.
+func transportError(ctx context.Context, err error, h *reliability.Health, now time.Time) *schema.UpstreamError {
+	if ctx.Err() != nil && upstream.Classify(err) != schema.ClassTimeout {
+		h.Release()
+		return canceled
+	}
+	class := upstream.Classify(err)
+	h.Failure(now, class, 0)
+	status := http.StatusBadGateway
+	if class == schema.ClassTimeout {
+		status = http.StatusGatewayTimeout
+	}
+	return &schema.UpstreamError{Status: status, Class: class, Message: err.Error()}
+}
+
+// streamError turns a decoder error or in-band error event into an
+// UpstreamError.
+func streamError(ctx context.Context, err error, ev schema.StreamEvent) *schema.UpstreamError {
+	var ue *schema.UpstreamError
+	switch {
+	case err == nil && ev.Err != nil:
+		return ev.Err
+	case errors.As(err, &ue):
+		return ue
+	case ctx.Err() != nil && upstream.Classify(err) != schema.ClassTimeout:
+		return canceled
+	}
+	class := upstream.Classify(err)
+	status := http.StatusBadGateway
+	switch class {
+	case schema.ClassUnavailable, schema.ClassUnknown:
+		class = schema.ClassTruncated
+	case schema.ClassTimeout:
+		status = http.StatusGatewayTimeout
+	}
+	return &schema.UpstreamError{Status: status, Class: class, Message: err.Error()}
+}
+
+func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
+	c := s.newCall(r, "unified")
+	w.Header().Set("X-Gateway-Request-Id", c.row.ID)
+	if rj := c.authenticate(r, false); rj != nil {
+		c.writeRejection(w, rj)
+		return
+	}
+	body, rj := c.readBody(r)
+	if rj != nil {
+		c.writeRejection(w, rj)
+		return
+	}
+	in := struct {
+		Model string `json:"model"`
+	}{}
+	if err := jsonUnmarshal(body, &in); err != nil || in.Model == "" {
+		c.writeRejection(w, reject(http.StatusBadRequest, "invalid_request_error", "body must be JSON with a model"))
+		return
+	}
+	name := in.Model
+	c.row.Route = name
+	routes := chain(c.snap, name)
+	if routes == nil {
+		c.writeRejection(w, reject(http.StatusNotFound, "model_not_found", "unknown model "+name))
+		return
+	}
+	if !c.key.Allows(name) {
+		c.writeRejection(w, reject(http.StatusForbidden, "permission_error", "this key may not use "+name))
+		return
+	}
+	if rj := c.admit(len(body), nil); rj != nil {
+		c.writeRejection(w, rj)
+		return
+	}
+	try := func(ctx context.Context, d *config.Deployment, h *reliability.Health) (bool, *schema.UpstreamError) {
+		m := d.Model
+		c.row.Provider, c.row.UpstreamModel, c.price = m.Provider.Name, m.Upstream, &m.Price
+		ad := provider.For(m.Provider.Kind)
+		upReq, err := ad.Embeddings(ctx, m, d.Key.Secret, body)
+		if err != nil {
+			h.Release()
+			return false, &schema.UpstreamError{Status: 400, Class: schema.ClassBadRequest, Message: err.Error()}
+		}
+		resp, err := upstream.Do(ctx, m.Provider.Client, upReq, m.Timeouts)
+		if err != nil {
+			return false, transportError(ctx, err, h, s.now())
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+		if err != nil {
+			return false, transportError(ctx, err, h, s.now())
+		}
+		if resp.StatusCode >= 300 {
+			ue := ad.ParseError(resp.StatusCode, resp.Header, b)
+			h.Failure(s.now(), ue.Class, ue.RetryAfter)
+			return false, ue
+		}
+		out, u, err := ad.ParseEmbeddings(b, name, len(body))
+		if err != nil {
+			h.Failure(s.now(), schema.ClassUnavailable, 0)
+			return false, &schema.UpstreamError{Status: 502, Class: schema.ClassUnavailable, Message: "unreadable upstream response"}
+		}
+		h.Success()
+		c.setUsage(u)
+		c.firstByte = s.now()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Gateway-Provider", m.Provider.Name)
+		w.Write(out)
+		return true, nil
+	}
+	uerr := s.run(r.Context(), c, routes, nil, try)
+	if uerr == nil {
+		c.finish(http.StatusOK)
+		return
+	}
+	c.fail(uerr.Class.String(), uerr.Message)
+	if uerr.Class == schema.ClassCanceled {
+		c.row.ClientCancelled = true
+		c.finish(499)
+		return
+	}
+	status := max(uerr.Status, 400)
+	writeOpenAIError(w, status, uerr.Class.String(), uerr.Message)
+	c.finish(status)
+}
+
+// handleModels lists the routes and models this key may use.
+func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
+	snap := s.st.Load()
+	k, err := authCheck(snap, r, s.now())
+	if err != nil {
+		writeOpenAIError(w, http.StatusUnauthorized, "authentication_error", err.Error())
+		return
+	}
+	type model struct {
+		ID      string `json:"id"`
+		Object  string `json:"object"`
+		Created int64  `json:"created"`
+		OwnedBy string `json:"owned_by"`
+	}
+	data := []model{}
+	for _, names := range [][]string{snap.RouteNames, snap.ModelNames} {
+		for _, n := range names {
+			if k.Allows(n) {
+				data = append(data, model{ID: n, Object: "model", Created: snap.BuiltAt.Unix(), OwnedBy: "tiny-ai-gateway"})
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
+}
