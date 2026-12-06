@@ -21,7 +21,7 @@ const (
 	KindGemini    = "gemini"
 )
 
-// Default timeouts (learn/03): headers, idle gap, total.
+// Default timeouts (learn/03-streaming-and-sse.md): headers, idle gap, total.
 var defaultTimeouts = Timeouts{Connect: 10 * time.Second, Headers: 60 * time.Second, Idle: 90 * time.Second, Total: 10 * time.Minute}
 
 // Snapshot is the complete compiled configuration. Never modify it after

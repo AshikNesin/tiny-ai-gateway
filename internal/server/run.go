@@ -15,7 +15,7 @@ import (
 // gateway can no longer retry.
 type tryFunc func(ctx context.Context, d *config.Deployment, h *reliability.Health) (committed bool, err *schema.UpstreamError)
 
-// run is the retry and fallback loop (learn/09).
+// run is the retry and fallback loop (learn/07-reliability.md).
 //
 // It walks the chain of routes: the requested one, then its fallbacks.
 // Inside a route it retries retryable failures on another deployment (or

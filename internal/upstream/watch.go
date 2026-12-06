@@ -103,7 +103,7 @@ func (b *watchedBody) Close() error {
 	return err
 }
 
-// Classify maps a transport error to an error class (learn/09).
+// Classify maps a transport error to an error class (learn/07-reliability.md).
 func Classify(err error) schema.ErrClass {
 	switch {
 	case err == nil:

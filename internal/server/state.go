@@ -17,7 +17,7 @@ import (
 
 // State holds the live configuration snapshot and rebuilds it when
 // gateway.yaml or the keys table change. Requests call Load, which is one
-// atomic read; they never wait for a reload. See learn/05.
+// atomic read; they never wait for a reload. See learn/05-config-and-snapshots.md.
 type State struct {
 	path string
 	db   *db.DB

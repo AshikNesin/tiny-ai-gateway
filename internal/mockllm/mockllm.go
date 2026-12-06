@@ -14,7 +14,7 @@
 //	mock_slowheaders500              wait 500ms before response headers
 //	mock_tool                        answer with a tool call
 //
-// See learn/12-testing-and-benchmarks.md.
+// See learn/13-testing.md.
 package mockllm
 
 import (

@@ -3,8 +3,8 @@
 // A virtual key looks like tgw_<id>_<secret>. The id (8 chars) is public and
 // is used to find the key; the secret (43 base62 chars, about 256 bits) is
 // never stored, only its SHA-256 hash. Verification hashes the presented
-// secret and compares in constant time. See learn/06-virtual-keys.md and
-// ADR-0008.
+// secret and compares in constant time. See learn/06-auth-and-virtual-keys.md and
+// ADR-0007.
 package auth
 
 import (

@@ -1,7 +1,7 @@
 // Package server is the gateway's HTTP layer: the public data port (unified
 // API and passthrough) and the private admin port. One route table per
 // port, handlers as methods on Server, dependencies injected via Options.
-// See docs/DESIGN.md sections 4-6 and learn/01-http-in-go.md.
+// See docs/DESIGN.md sections 4-6 and learn/01-http-and-proxies.md.
 package server
 
 import (

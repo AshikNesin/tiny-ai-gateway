@@ -61,7 +61,7 @@ type QuirksFile struct {
 	NoStreamOptions bool `yaml:"no_stream_options"` // rejects stream_options
 }
 
-// TimeoutsFile holds the three stream timeouts (learn/03). Zero = default.
+// TimeoutsFile holds the three stream timeouts (learn/03-streaming-and-sse.md). Zero = default.
 type TimeoutsFile struct {
 	Connect Duration `yaml:"connect"`
 	Headers Duration `yaml:"headers"`

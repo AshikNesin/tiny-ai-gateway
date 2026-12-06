@@ -3,9 +3,11 @@ package usage
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"math"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,7 +32,7 @@ func TestRecorder(t *testing.T) {
 		t.Fatal(err)
 	}
 	lim := limits.NewRegistry()
-	var log bytes.Buffer
+	var log syncBuffer
 	r := New(Options{DB: d, Limits: lim, Log: &log, QueueSize: 2, Interval: 10 * time.Millisecond})
 	if err := r.LoadSpend(Month(time.Now())); err != nil {
 		t.Fatal(err)
@@ -39,7 +41,7 @@ func TestRecorder(t *testing.T) {
 	for i := range 3 {
 		r.Submit(db.RequestRow{ID: string(rune('a' + i)), TS: db.Now(), KeyID: "k", InputTokens: 10, Status: 200})
 	}
-	if r.Dropped() != 1 {
+	if r.Dropped() != 1 || r.LogDropped() != 1 {
 		t.Fatalf("dropped = %d, want 1", r.Dropped())
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -50,7 +52,57 @@ func TestRecorder(t *testing.T) {
 	if len(rows) != 1 || rows[0].Requests != 2 || rows[0].CostUSD != 0.25 || rows[0].InputTokens != 20 {
 		t.Fatalf("spend = %+v", rows)
 	}
-	if strings.Count(log.String(), "\n") != 3 {
-		t.Fatal("log lines")
+	if n := strings.Count(log.String(), "\n"); n != 2 {
+		t.Fatalf("log lines = %d, want 2 (queue of 2)", n)
 	}
+}
+
+// blockedWriter never returns, like stdout piped into a process that does
+// not read.
+type blockedWriter struct{}
+
+func (blockedWriter) Write(p []byte) (int, error) { select {} }
+
+func TestBlockedLogNeverBlocksSubmit(t *testing.T) {
+	d, _ := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	r := New(Options{DB: d, Limits: limits.NewRegistry(), Log: blockedWriter{}, QueueSize: 10, Interval: time.Millisecond})
+	ctx, cancel := context.WithCancel(context.Background())
+	go r.Run(ctx)
+	done := make(chan struct{})
+	go func() {
+		for i := range 1000 {
+			r.Submit(db.RequestRow{ID: fmt.Sprint(i), TS: db.Now(), KeyID: "k"})
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Submit blocked on a stalled log writer")
+	}
+	if r.LogDropped() == 0 {
+		t.Fatal("expected dropped log lines")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if r.Written() == 0 {
+		t.Fatal("database writes stalled behind the log")
+	}
+	cancel()
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
 }

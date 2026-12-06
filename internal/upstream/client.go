@@ -1,8 +1,8 @@
 // Package upstream owns the HTTP clients that talk to providers: one
 // connection pool per provider, a dialer that refuses private addresses
 // (SSRF protection), and a watchdog that enforces the header, idle and total
-// timeouts of a streaming request. See learn/03-timeouts-and-cancellation.md
-// and learn/04-connection-pooling.md.
+// timeouts of a streaming request. See learn/03-streaming-and-sse.md
+// and learn/11-performance-and-memory.md.
 package upstream
 
 import (

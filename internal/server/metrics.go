@@ -7,7 +7,7 @@ import (
 
 // metrics are exposed on the admin port at /metrics. Labels only take
 // values from the config (route, provider) or small fixed sets, so the
-// number of series stays bounded. See learn/11-observability.md.
+// number of series stays bounded. See learn/10-observability.md.
 type metrics struct {
 	reg      *prometheus.Registry
 	requests *prometheus.CounterVec
@@ -42,6 +42,8 @@ func newMetrics(s *Server) *metrics {
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "tinygw_usage_dropped_total",
 			Help: "Request log rows dropped because the write queue was full."}, func() float64 { return float64(s.rec.Dropped()) }),
+		prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "tinygw_log_dropped_total",
+			Help: "Request log lines dropped because stdout was not keeping up."}, func() float64 { return float64(s.rec.LogDropped()) }),
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "tinygw_usage_queue_length",
 			Help: "Request log rows waiting to be written."}, func() float64 { return float64(s.rec.QueueLen()) }),
 	)

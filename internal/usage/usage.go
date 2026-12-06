@@ -1,6 +1,6 @@
 // Package usage turns finished requests into cost, log lines and database
 // rows without ever blocking the request path. See
-// learn/10-usage-and-cost.md and ADR-0011.
+// learn/09-usage-and-cost.md and ADR-0011.
 package usage
 
 import (
@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -44,14 +43,19 @@ type Options struct {
 
 // Recorder receives finished requests on a bounded channel and writes them
 // in batches from one goroutine.
+//
+// Log lines have their own queue and goroutine, so a stalled stdout (a full
+// pipe, a slow log shipper) cannot hold up the database, and neither can
+// hold up a request.
 type Recorder struct {
-	o       Options
-	ch      chan db.RequestRow
-	dropped atomic.Int64
-	written atomic.Int64
-	logMu   sync.Mutex
-	totals  map[string]*db.SpendRow // writer goroutine only
-	done    chan struct{}
+	o          Options
+	ch         chan db.RequestRow
+	logCh      chan db.RequestRow
+	dropped    atomic.Int64
+	logDropped atomic.Int64
+	written    atomic.Int64
+	totals     map[string]*db.SpendRow // writer goroutine only
+	done       chan struct{}
 }
 
 // New creates a Recorder. Call Run in a goroutine.
@@ -65,7 +69,8 @@ func New(o Options) *Recorder {
 	if o.Interval <= 0 {
 		o.Interval = time.Second
 	}
-	return &Recorder{o: o, ch: make(chan db.RequestRow, o.QueueSize), totals: map[string]*db.SpendRow{}, done: make(chan struct{})}
+	return &Recorder{o: o, ch: make(chan db.RequestRow, o.QueueSize), logCh: make(chan db.RequestRow, o.QueueSize),
+		totals: map[string]*db.SpendRow{}, done: make(chan struct{})}
 }
 
 // LoadSpend seeds the in-memory totals for the current month.
@@ -87,7 +92,13 @@ func (r *Recorder) LoadSpend(month string) error {
 // Submit queues a row. It never blocks: when the queue is full the row is
 // dropped and counted. Losing a log row is better than slowing a request.
 func (r *Recorder) Submit(row db.RequestRow) bool {
-	r.writeLog(row)
+	if r.o.Log != nil {
+		select {
+		case r.logCh <- row:
+		default:
+			r.logDropped.Add(1)
+		}
+	}
 	select {
 	case r.ch <- row:
 		return true
@@ -106,22 +117,34 @@ func (r *Recorder) Written() int64 { return r.written.Load() }
 // QueueLen returns the current queue length.
 func (r *Recorder) QueueLen() int { return len(r.ch) }
 
-// writeLog prints one JSON line. The row holds metadata only: never the
-// prompt, the response, or any key secret.
-func (r *Recorder) writeLog(row db.RequestRow) {
-	if r.o.Log == nil {
-		return
+// LogDropped returns how many log lines were lost because stdout was
+// not keeping up.
+func (r *Recorder) LogDropped() int64 { return r.logDropped.Load() }
+
+// writeLogs prints one JSON line per request until the log queue is closed.
+// Rows hold metadata only: never the prompt, the response, or a key secret.
+func (r *Recorder) writeLogs(done chan<- struct{}) {
+	defer close(done)
+	for row := range r.logCh {
+		b, _ := json.Marshal(row)
+		r.o.Log.Write(append(b, '\n'))
 	}
-	b, _ := json.Marshal(row)
-	b = append(b, '\n')
-	r.logMu.Lock()
-	r.o.Log.Write(b)
-	r.logMu.Unlock()
 }
 
 // Run writes batches until ctx is done, then drains what is queued.
 func (r *Recorder) Run(ctx context.Context) {
 	defer close(r.done)
+	if r.o.Log != nil {
+		logDone := make(chan struct{})
+		go r.writeLogs(logDone)
+		defer func() {
+			close(r.logCh)
+			select { // flush what is queued, but never hang shutdown on stdout
+			case <-logDone:
+			case <-time.After(2 * time.Second):
+			}
+		}()
+	}
 	t := time.NewTicker(r.o.Interval)
 	defer t.Stop()
 	batch := make([]db.RequestRow, 0, r.o.BatchSize)

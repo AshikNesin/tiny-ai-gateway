@@ -2,7 +2,7 @@
 // percentiles. It is "open loop": requests start on schedule whether or
 // not earlier ones finished, the way real traffic arrives, so a slow
 // server cannot hide its slowness by slowing the test down
-// (learn/12-testing-and-benchmarks.md).
+// (learn/13-testing.md).
 //
 //	go run ./cmd/loadgen -url http://localhost:8080 -key tgw_... -model mock_tokens50 -rate 200 -duration 20s
 package main

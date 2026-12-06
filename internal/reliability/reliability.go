@@ -2,7 +2,7 @@
 // again: a circuit breaker and cooldown per deployment, weighted random
 // selection among healthy deployments, exponential backoff with full
 // jitter, and a retry budget that stops retries from multiplying load
-// during an outage. See learn/09-retries-and-fallbacks.md and ADR-0009.
+// during an outage. See learn/07-reliability.md and ADR-0009.
 package reliability
 
 import (

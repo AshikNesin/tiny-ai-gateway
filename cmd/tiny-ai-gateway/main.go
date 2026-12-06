@@ -7,7 +7,7 @@
 //	tiny-ai-gateway keys revoke <id>
 //
 // Every flag can also be set with an environment variable: -config is
-// TINYGW_CONFIG, -db is TINYGW_DB, and so on. See learn/01-http-in-go.md.
+// TINYGW_CONFIG, -db is TINYGW_DB, and so on. See learn/01-http-and-proxies.md.
 package main
 
 import (
@@ -142,7 +142,7 @@ func serve(args []string) error {
 	}()
 
 	// No WriteTimeout: it would cut long streams. Per-write deadlines are
-	// set while streaming instead (learn/03).
+	// set while streaming instead (learn/03-streaming-and-sse.md).
 	data := &http.Server{Addr: *addr, Handler: s.DataHandler(), ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
 	admin := &http.Server{Addr: *adminAddr, Handler: s.AdminHandler(), ReadHeaderTimeout: 10 * time.Second}
