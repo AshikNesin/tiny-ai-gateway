@@ -189,6 +189,9 @@ func TestUnifiedStreamEveryProvider(t *testing.T) {
 		if got := streamedText(t, data); got != want {
 			t.Errorf("%s: text %q, want %q", model, got, want)
 		}
+		if n := strings.Count(strings.Join(data, "\n"), `"finish_reason":"`); n != 1 {
+			t.Errorf("%s: %d finish chunks, want 1", model, n)
+		}
 		if data[len(data)-1] != "[DONE]" || !strings.Contains(data[len(data)-2], `"usage"`) {
 			t.Errorf("%s: stream end %v", model, data[len(data)-2:])
 		}

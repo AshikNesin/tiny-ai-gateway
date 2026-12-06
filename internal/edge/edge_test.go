@@ -88,3 +88,14 @@ func BenchmarkEncodeText(b *testing.B) {
 		buf = e.Encode(buf[:0], ev)
 	}
 }
+
+func TestRawStreamGetsNoSecondFinish(t *testing.T) {
+	e := NewStreamEncoder("m", true, false)
+	var b []byte
+	b = e.Encode(b, schema.StreamEvent{Kind: schema.EvRaw, Data: []byte(`{"choices":[{"delta":{},"finish_reason":"stop"}]}`)})
+	b = e.Encode(b, schema.StreamEvent{Kind: schema.EvFinish, Finish: "stop"})
+	b = e.Encode(b, schema.StreamEvent{Kind: schema.EvUsage, Usage: schema.Usage{Input: 1}})
+	if n := strings.Count(string(b), "finish_reason"); n != 1 || strings.Contains(string(b), "usage") {
+		t.Fatalf("got:\n%s", b)
+	}
+}

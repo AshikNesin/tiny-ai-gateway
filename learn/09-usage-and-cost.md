@@ -1,6 +1,6 @@
 # 09. Usage and cost
 
-*Status: planned. Built in M3 (`internal/usage`, `db/`).*
+*Status: built (`internal/usage`, `internal/provider/tap.go`, `db/`).*
 
 ## The problem
 
@@ -112,23 +112,31 @@ than 30 days. The `spend` table has one row per key per month and is kept.
 
 ## In this codebase
 
-- `internal/usage`: taps, the price table, cost, the writer.
-- `db/migrations`, `db/queries`, `db/dbgen`: schema and sqlc-generated
-  queries, as in release-hub.
+- `internal/provider/*.go`: each adapter normalizes its provider's usage
+  (Anthropic's input excludes cache reads; Gemini's output excludes thoughts).
+- `internal/provider/tap.go`: `UsageTap`, which reads usage from passthrough
+  responses of all three families without changing them.
+- `internal/usage/usage.go`: `Cost`, and the `Recorder`: a bounded queue, one
+  writer goroutine, one transaction per batch.
+- `db/requests.go`, `db/migrations/001-base.sql`: the `requests` and `spend`
+  tables. Queries are written by hand
+  ([ADR-0016](../docs/adr/0016-hand-written-sql.md)).
 - Decisions: [ADR-0003](../docs/adr/0003-single-binary-sqlite.md),
   [ADR-0011](../docs/adr/0011-non-blocking-observability.md).
 
 ## Try it
 
-After M3:
+After a day of real traffic:
 
 ```bash
-sqlite3 gateway.sqlite3 "select key_id, round(sum(cost_usd),4), sum(input_tokens), sum(output_tokens)
+sqlite3 data/gateway.db "select key_id, round(sum(cost_usd),4), sum(input_tokens), sum(output_tokens)
                          from requests where ts >= date('now','start of month') group by key_id;"
 ```
 
 Compare the month's total with the provider's own dashboard. They should
-agree closely; if they do not, find out which requests differ.
+agree closely; if they do not, find out which requests differ. A cost of 0
+means the model has no price in `gateway.yaml`; `usage_estimated = 1` means
+the provider sent no counts and the gateway estimated from bytes.
 
 ## Check yourself
 

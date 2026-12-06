@@ -18,28 +18,28 @@ Read the chapters in order the first time. Each one has the same shape:
 5. **Try it.** An experiment you can run yourself.
 6. **Check yourself.** Questions. If you cannot answer one, reread or ask.
 
-Chapters are written before the code they describe and updated when the code
-lands. A chapter marked *planned* describes the design; one marked *built*
-matches code you can read.
+Chapters were written before the code they describe and updated when the
+code landed. A chapter marked *built* matches code you can read; each one's
+"In this codebase" section names the files.
 
 ## Chapters
 
 | # | Chapter | You will be able to explain | Built in | Status |
 | --- | --- | --- | --- | --- |
-| 00 | [Start here](00-start-here.md) | What a gateway is and the path one request takes | all | planned |
-| 01 | [HTTP and proxies](01-http-and-proxies.md) | How Go serves and makes HTTP requests, and what a reverse proxy does | M1 | planned |
-| 02 | [LLM APIs](02-llm-apis.md) | How OpenAI, Anthropic and Gemini differ on the wire | M1, M4, M6 | planned |
-| 03 | [Streaming and SSE](03-streaming-and-sse.md) | How tokens stream, and how to forward them without buffering | M0, M3, M5 | planned |
-| 04 | [Translation](04-translation.md) | Passthrough versus unified mode, and why a canonical schema | M2, M4 | planned |
-| 05 | [Config and snapshots](05-config-and-snapshots.md) | How config reloads without locks or half-applied changes | M2 | planned |
-| 06 | [Auth and virtual keys](06-auth-and-virtual-keys.md) | How a key is made, stored and checked, and why SHA-256 is enough | M2 | planned |
-| 07 | [Reliability](07-reliability.md) | What to retry, when to stop, how a circuit breaker works | M7 | planned |
-| 08 | [Rate limiting](08-rate-limiting.md) | Token buckets, GCRA, and reserve-then-settle | M8 | planned |
-| 09 | [Usage and cost](09-usage-and-cost.md) | Where token counts come from and how they reach SQLite | M3 | planned |
-| 10 | [Observability](10-observability.md) | Logs, metrics, traces, and why recording must never block | M3, M9 | planned |
-| 11 | [Performance and memory](11-performance-and-memory.md) | What uses memory in a gateway and how to measure it honestly | M0, M11 | planned |
-| 12 | [Security](12-security.md) | SSRF, header handling, limits and redaction | M2, M11 | planned |
-| 13 | [Testing](13-testing.md) | Golden files, fuzzing and SDK conformance | M3 onward | planned |
+| 00 | [Start here](00-start-here.md) | What a gateway is and the path one request takes | all | built |
+| 01 | [HTTP and proxies](01-http-and-proxies.md) | How Go serves and makes HTTP requests, and what a reverse proxy does | M1 | built |
+| 02 | [LLM APIs](02-llm-apis.md) | How OpenAI, Anthropic and Gemini differ on the wire | M1, M4, M6 | built |
+| 03 | [Streaming and SSE](03-streaming-and-sse.md) | How tokens stream, and how to forward them without buffering | M0, M3, M5 | built |
+| 04 | [Translation](04-translation.md) | Passthrough versus unified mode, and why a canonical schema | M2, M4 | built |
+| 05 | [Config and snapshots](05-config-and-snapshots.md) | How config reloads without locks or half-applied changes | M2 | built |
+| 06 | [Auth and virtual keys](06-auth-and-virtual-keys.md) | How a key is made, stored and checked, and why SHA-256 is enough | M2 | built |
+| 07 | [Reliability](07-reliability.md) | What to retry, when to stop, how a circuit breaker works | M7 | built |
+| 08 | [Rate limiting](08-rate-limiting.md) | Token buckets, GCRA, and reserve-then-settle | M8 | built |
+| 09 | [Usage and cost](09-usage-and-cost.md) | Where token counts come from and how they reach SQLite | M3 | built |
+| 10 | [Observability](10-observability.md) | Logs, metrics, traces, and why recording must never block | M3, M9 | built |
+| 11 | [Performance and memory](11-performance-and-memory.md) | What uses memory in a gateway and how to measure it honestly | M0, M11 | built |
+| 12 | [Security](12-security.md) | SSRF, header handling, limits and redaction | M2, M11 | built |
+| 13 | [Testing](13-testing.md) | Golden files, fuzzing and SDK conformance | M3 onward | built |
 
 Also here:
 

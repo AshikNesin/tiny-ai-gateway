@@ -1,6 +1,6 @@
 # 10. Observability
 
-*Status: planned. Logs in M3, metrics in M9 (`internal/telemetry`).*
+*Status: built (`internal/usage`, `internal/server/metrics.go`).*
 
 ## The problem
 
@@ -108,16 +108,27 @@ forwarding LLM requests.
 
 ## In this codebase
 
-- `internal/telemetry`: slog setup, the bounded queue, metrics.
-- Metrics and the profiler are served only on the admin port
+- `internal/usage/usage.go`: the request log line and the database row are
+  both produced from a bounded queue by background goroutines. `Submit`
+  never blocks; when a queue is full the row is dropped and counted.
+- `internal/server/metrics.go`: Prometheus metrics. Labels come only from
+  the config or small fixed sets, so the number of series stays bounded.
+- Metrics, the profiler and the admin page are served only on the admin port
   ([ADR-0014](../docs/adr/0014-two-listeners.md)).
 - Decision: [ADR-0011](../docs/adr/0011-non-blocking-observability.md).
 
 ## Try it
 
-After M3: run the gateway with stdout piped to a program that never reads
-(`./tiny-ai-gateway | sleep 100000`). Send traffic. Requests must keep
-succeeding, and `gateway_log_dropped_total` must rise.
+Run the gateway with stdout piped into a process that never reads:
+
+```bash
+./bin/tiny-ai-gateway serve -config /tmp/lab.yaml -db /tmp/lab.db | sleep 100000 &
+./bin/loadgen -model mock/mock_tokens5 -rate 200 -duration 10s
+curl -s localhost:8081/metrics | grep tinygw_log_dropped_total
+```
+
+Requests keep succeeding and the drop counter rises. `TestBlockedLogNeverBlocksSubmit`
+in `internal/usage` proves the same thing in a test.
 
 ## Check yourself
 

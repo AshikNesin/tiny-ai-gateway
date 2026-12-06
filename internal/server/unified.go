@@ -182,8 +182,10 @@ func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, re
 		switch ev.Kind {
 		case schema.EvUsage:
 			c.setUsage(ev.Usage)
-		case schema.EvRaw, schema.EvText, schema.EvReasoning, schema.EvToolArgs:
-			c.outBytes += len(ev.Data)
+		case schema.EvRaw:
+			c.outEst++ // OpenAI-style servers send about one token per chunk
+		case schema.EvText, schema.EvReasoning, schema.EvToolArgs:
+			c.outEst += max(len(ev.Data)/4, 1) // about four bytes per token
 		}
 		if c.firstByte.IsZero() && ev.Kind != schema.EvUsage {
 			c.firstByte = s.now()

@@ -95,7 +95,7 @@ type StreamEncoder struct {
 	includeUsage     bool
 	includeReasoning bool
 	started          bool
-	sawTools         bool
+	raw              bool // upstream chunks are forwarded as-is
 }
 
 // NewStreamEncoder prepares an encoder for one response.
@@ -114,10 +114,15 @@ const chunkEnd = `,"finish_reason":null}]}` + "\n\n"
 // they are. Events the client did not ask for produce nothing.
 func (e *StreamEncoder) Encode(dst []byte, ev schema.StreamEvent) []byte {
 	if ev.Kind == schema.EvRaw {
-		e.started = true
+		e.started, e.raw = true, true
 		dst = append(dst, "data: "...)
 		dst = append(dst, ev.Data...)
 		return append(dst, "\n\n"...)
+	}
+	if e.raw && (ev.Kind == schema.EvFinish || ev.Kind == schema.EvUsage) {
+		// The forwarded upstream chunks already carried the finish reason
+		// and, if the client asked for it, the usage.
+		return dst
 	}
 	if !e.started && ev.Kind != schema.EvUsage && ev.Kind != schema.EvError {
 		e.started = true
@@ -142,7 +147,6 @@ func (e *StreamEncoder) Encode(dst []byte, ev schema.StreamEvent) []byte {
 		dst = append(dst, '}')
 		dst = append(dst, chunkEnd...)
 	case schema.EvToolStart:
-		e.sawTools = true
 		dst = append(dst, e.prefix...)
 		dst = append(dst, `{"tool_calls":[{"index":`...)
 		dst = strconv.AppendInt(dst, int64(ev.ToolIndex), 10)

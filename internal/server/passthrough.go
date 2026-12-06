@@ -182,6 +182,7 @@ func (s *Server) copyResponse(ctx context.Context, w http.ResponseWriter, c *cal
 		for {
 			ev, err := sr.Next()
 			if err == nil {
+				c.outEst++ // about one token per event
 				tap.Feed(ev.Data)
 				continue
 			}
@@ -198,6 +199,7 @@ func (s *Server) copyResponse(ctx context.Context, w http.ResponseWriter, c *cal
 		if _, err := io.Copy(cw, resp.Body); err != nil {
 			s.noteCopyError(ctx, c, fw, err)
 		}
+		c.outEst = cw.n / 4
 		if !cw.overflow {
 			tap.Feed(cw.head)
 		}
@@ -239,7 +241,6 @@ func (f *flushWriter) Write(p []byte) (int, error) {
 	if f.c.firstByte.IsZero() {
 		f.c.firstByte = f.now()
 	}
-	f.c.outBytes += len(p)
 	if err := writeChunk(f.rc, f.w, p); err != nil {
 		f.err = err
 		return 0, err
@@ -251,6 +252,7 @@ func (f *flushWriter) Write(p []byte) (int, error) {
 // the last 64 KiB for usage parsing.
 type captureWriter struct {
 	w        io.Writer
+	n        int // bytes written
 	head     []byte
 	overflow bool
 	ring     []byte
@@ -259,6 +261,7 @@ type captureWriter struct {
 const tailBytes = 64 << 10
 
 func (c *captureWriter) Write(p []byte) (int, error) {
+	c.n += len(p)
 	if !c.overflow {
 		if len(c.head)+len(p) <= captureBytes {
 			c.head = append(c.head, p...)

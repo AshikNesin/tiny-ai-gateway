@@ -1,6 +1,6 @@
 # 01. HTTP and proxies
 
-*Status: planned. Built in M1 (`internal/server`, `internal/upstream`).*
+*Status: built (`internal/server`, `internal/upstream`).*
 
 ## The problem
 
@@ -104,25 +104,30 @@ streams. Per-write deadlines do that job safely.
 
 ## In this codebase
 
-- `internal/server`: builds the two `http.Server`s and the route table, in
-  release-hub's style (`http.ServeMux` with patterns like
-  `"POST /v1/chat/completions"`).
-- `internal/upstream`: the shared transport, its pool settings and timeouts.
-- Decision: [ADR-0002](../docs/adr/0002-go-and-net-http.md).
+- `internal/server/server.go`: the data port's route table, in release-hub's
+  style (`http.ServeMux` with patterns like `"POST /v1/chat/completions"` and
+  `"/{provider}/{path...}"`). `admin.go` has the admin port's table.
+- `cmd/tiny-ai-gateway/main.go`: the two `http.Server`s. Note what is *not*
+  set: `WriteTimeout`, which would cut long streams.
+- `internal/upstream/client.go`: one `http.Client` per provider, with
+  `MaxIdleConnsPerHost: 256`, no proxy from the environment, no redirects.
+- `internal/upstream/watch.go`: the request timeouts (chapter 03).
+- Decisions: [ADR-0002](../docs/adr/0002-go-and-net-http.md),
+  [ADR-0014](../docs/adr/0014-two-listeners.md).
 
 ## Try it
 
-Once M0 and M1 exist: run the gateway against `mockllm`, send 200 concurrent
-requests, and count connections to the mock with `MaxIdleConnsPerHost` at 2
-and then at 256. Watch p99 latency change.
-
-Today, with nothing built:
+Using the lab from [chapter 00](00-start-here.md#try-it), send 200 requests at once and look
+at how many connections the gateway opens to the mock:
 
 ```bash
-curl -sv https://api.openai.com/v1/models -o /dev/null 2>&1 | grep -E "ALPN|HTTP/"
+./bin/loadgen -model mock/mock_tokens20_tps20 -rate 200 -duration 5s &
+sleep 2; ss -tn state established '( dport = :9999 )' | wc -l
 ```
 
-You will see the client and server agree on `h2` during the TLS handshake.
+Now set `MaxIdleConnsPerHost` to 2 in `internal/upstream/client.go`, rebuild,
+and repeat. Count the connections again and compare loadgen's p99. Every
+connection above 2 is closed after use and a new one opened next time.
 
 ## Check yourself
 

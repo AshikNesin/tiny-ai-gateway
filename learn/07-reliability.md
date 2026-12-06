@@ -1,6 +1,6 @@
 # 07. Reliability: retries, the commit point, circuit breakers
 
-*Status: planned. Built in M7 (`internal/reliability`, `internal/router`).*
+*Status: built (`internal/reliability`, `internal/server/run.go`).*
 
 ## The problem
 
@@ -136,21 +136,40 @@ for each attempt (up to max_attempts, while the retry budget allows):
 
 ## In this codebase
 
-- `internal/reliability`: backoff, retry budget, breaker, cooldowns.
-- `internal/router`: candidate selection and the fallback chain.
-- `cmd/mockllm`: can inject each failure on demand, for chaos tests.
+- `internal/reliability/reliability.go`: `Health` (breaker plus cooldown per
+  deployment), `Pick` (weighted random among healthy deployments), `Backoff`
+  (full jitter), `Budget` (retry budget, 0.2 tokens per request).
+- `internal/server/run.go`: the loop that ties them together: retries within
+  a route, fallback to the next route for the classes in `fallback_on`, and
+  no retry once a byte has reached the client.
+- `internal/schema`: `ErrClass` and `Retryable`, the failure taxonomy.
+- `internal/mockllm`: injects each failure on demand (`fail503`, `fail429`,
+  `failpct50`, `stall10`, `trunc10`, `err10`).
+- The breaker uses a small mutex rather than atomics: its state changes only
+  when a request finishes, and a mutex is easier to read correctly.
 - Decision: [ADR-0009](../docs/adr/0009-retries-and-breakers.md).
 
 ## Try it
 
-After M7, with `mockllm` set to fail 100% on one deployment of a
-two-deployment route:
+Add to the lab config:
 
-1. Send 100 requests. All should succeed. The log should show the first few
-   with `attempts: 2`, then `attempts: 1` once the breaker opens.
-2. Heal the mock. Within the cooldown, traffic should return to it.
-3. Set the mock to fail *after* sending three chunks. The client should get an
-   in-stream error, and `attempts` should be 1.
+```yaml
+models:
+  - {name: flaky, provider: mock, upstream_model: mock_failpct100}
+  - {name: good,  provider: mock, upstream_model: mock_tokens5}
+routes:
+  pair: {deployments: [{model: flaky}, {model: good}]}
+```
+
+1. Send 20 requests to `pair`. All succeed. In the request log, early ones
+   have `attempts: 2`; after five failures the breaker opens and the rest
+   have `attempts: 1`. `curl localhost:8081/api/config` shows `flaky#0` as
+   `open`.
+2. Change `flaky` to `mock_tokens5` (healed). After 30 seconds the breaker
+   lets one probe through, and traffic returns.
+3. Request `mock/mock_err3_tokens10` with streaming: three tokens, then an
+   error event in the stream, and `attempts: 1`. The client already had
+   bytes, so the gateway could not retry.
 
 ## Check yourself
 

@@ -1,6 +1,6 @@
 # 04. Translation: passthrough, unified mode and the canonical schema
 
-*Status: planned. Passthrough in M2 (`internal/passthrough`); unified from M4.*
+*Status: built (`internal/server/passthrough.go`, `internal/provider`, `internal/edge`).*
 
 ## The problem
 
@@ -126,17 +126,42 @@ was involved, except from the `x-gateway-provider` header.
 
 ## In this codebase
 
-- `internal/passthrough` (M2), `internal/schema` and `internal/provider/*`
-  (M4 on), `internal/edge/openai` (M4, M5).
+- Passthrough: `internal/server/passthrough.go`. `peek` reads two fields,
+  `forwardHeaders` is the allowlist, `copyResponse` streams bytes through
+  unchanged while `provider.UsageTap` reads usage from the same bytes.
+- Unified: `internal/edge/request.go` (OpenAI JSON to `schema.ChatRequest`),
+  `internal/provider/*.go` (canonical to each wire format and back),
+  `internal/edge/response.go` (canonical events to OpenAI chunks).
+- For OpenAI-compatible upstreams the body is forwarded with only `model`
+  and `stream_options` changed, so unknown fields keep working.
+- Parameters a provider cannot honour are listed in the
+  `X-Gateway-Dropped-Params` response header, never silently lost.
 - Decisions: [ADR-0004](../docs/adr/0004-canonical-schema.md),
-  [ADR-0005](../docs/adr/0005-passthrough-first.md).
+  [ADR-0005](../docs/adr/0005-passthrough-first.md),
+  [ADR-0018](../docs/adr/0018-simple-to-point-at.md).
 
 ## Try it
 
-After M2: set `ANTHROPIC_BASE_URL` to the gateway's `/anthropic` path and a
-`tgw_` key as the API key, then use Claude Code normally. Read the gateway's
-request log. Everything should work, including features the gateway has no
-code for.
+Point Claude Code at the gateway and use it normally:
+
+```bash
+export ANTHROPIC_BASE_URL=http://localhost:8080/anthropic
+export ANTHROPIC_API_KEY=tgw_...        # a virtual key, not your Anthropic key
+claude
+```
+
+Read the gateway's request log: every call is there with tokens and cost, and
+features the gateway has no code for still work, because passthrough does not
+translate.
+
+Then try unified mode with a translated provider and look at the headers:
+
+```bash
+curl -si localhost:8080/v1/chat/completions -H "Authorization: Bearer $TINYGW_KEY" \
+  -d '{"model":"anthropic/claude-haiku-4-5","seed":1,"messages":[{"role":"user","content":"hi"}]}' | head -20
+```
+
+`X-Gateway-Dropped-Params: seed` tells you Anthropic has no `seed`.
 
 ## Check yourself
 

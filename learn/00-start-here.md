@@ -1,6 +1,6 @@
 # 00. Start here
 
-*Status: planned. No code exists yet.*
+*Status: built. Every chapter below describes code you can read.*
 
 ## The problem
 
@@ -99,8 +99,7 @@ control plane builds a snapshot, the data plane only reads it.
 
 ## Try it
 
-Before any code exists, look at the raw thing the gateway will forward.
-Replace the key and run:
+First look at the raw thing the gateway forwards. Replace the key and run:
 
 ```bash
 curl -N https://api.openai.com/v1/chat/completions \
@@ -110,6 +109,26 @@ curl -N https://api.openai.com/v1/chat/completions \
 
 `-N` turns off curl's buffering. Watch the `data:` lines arrive one by one.
 That is Server-Sent Events, the subject of chapter 03.
+
+Most experiments below use the same local lab: the mock provider plus the
+gateway, no real API keys. Set it up once (from the repository root):
+
+```bash
+make build
+./bin/mockllm &                                   # fake provider on :9999
+cat > /tmp/lab.yaml <<'EOF'
+auto_providers: false
+providers:
+  - {name: mock, kind: openai_compatible, base_url: "http://127.0.0.1:9999/v1", allow_private: true}
+EOF
+./bin/tiny-ai-gateway serve -config /tmp/lab.yaml -db /tmp/lab.db &
+export TINYGW_KEY=$(./bin/tiny-ai-gateway keys create -db /tmp/lab.db -name lab | grep tgw_ | tr -d ' ')
+```
+
+The mock's behaviour is chosen by the model name (see `internal/mockllm`):
+`mock/mock_tokens20_tps5` streams 20 tokens at 5 per second,
+`mock/mock_fail503` always fails, and so on.
+
 
 ## Check yourself
 
