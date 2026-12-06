@@ -183,7 +183,7 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 		}
 		p.BaseURL = strings.TrimRight(pf.BaseURL, "/")
 		if p.BaseURL == "" {
-			p.BaseURL = map[string]string{KindAnthropic: "https://api.anthropic.com",
+			p.BaseURL = map[string]string{KindOpenAI: "https://api.openai.com/v1", KindAnthropic: "https://api.anthropic.com",
 				KindGemini: "https://generativelanguage.googleapis.com"}[pf.Kind]
 		}
 		if u, err := url.Parse(p.BaseURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
