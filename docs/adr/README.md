@@ -37,6 +37,7 @@ Rules:
 | [0020](0020-website.md) | A static project website in `website/`, with simulated demos | Accepted |
 | [0021](0021-config-in-sqlite.md) | Providers, models and routes live in SQLite and are edited on the admin page | Accepted |
 | [0022](0022-provider-keys-at-rest.md) | Provider keys: environment references, or pasted and stored encrypted | Accepted |
+| [0023](0023-errors-that-name-the-fix.md) | A provider refusing the gateway's key is a 502, and errors name the fix | Accepted |
 
 0006 and 0012 were "Proposed" until the owner accepted the recommended
 answers to the PRD's open questions on 2026-12-06.

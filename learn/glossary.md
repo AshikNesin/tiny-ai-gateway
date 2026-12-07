@@ -5,6 +5,7 @@ appears in a chapter.
 
 | Term | Meaning | Chapter |
 | --- | --- | --- |
+| 502 Bad Gateway | The status a proxy returns when the server behind it failed; the gateway uses it when a provider refuses the gateway's own key | 06 |
 | Adapter | The package that converts between the canonical schema and one provider's wire format | 04 |
 | ADR | Architecture decision record: one file per decision, with the alternatives rejected | docs/adr |
 | AES-GCM | A standard way to encrypt data with a key so that any change to the stored result is detected | 12 |

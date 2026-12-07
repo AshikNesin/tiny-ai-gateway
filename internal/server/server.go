@@ -27,6 +27,7 @@ type Options struct {
 	Recorder   *usage.Recorder
 	AdminToken string // empty = admin API only from loopback
 	Version    string
+	PublicURL  string // the data port's URL, shown on the admin page in setup snippets
 	Now        func() time.Time
 }
 
@@ -41,6 +42,7 @@ type Server struct {
 	m       *metrics
 	token   string
 	version string
+	public  string
 	now     func() time.Time
 
 	inflightBody atomic.Int64 // bytes of request bodies held in memory
@@ -49,7 +51,7 @@ type Server struct {
 // New builds a Server.
 func New(o Options) *Server {
 	s := &Server{st: o.State, db: o.DB, lim: o.Limits, health: o.Health, rec: o.Recorder,
-		budget: reliability.NewBudget(), token: o.AdminToken, version: o.Version, now: o.Now}
+		budget: reliability.NewBudget(), token: o.AdminToken, version: o.Version, public: o.PublicURL, now: o.Now}
 	if s.now == nil {
 		s.now = time.Now
 	}

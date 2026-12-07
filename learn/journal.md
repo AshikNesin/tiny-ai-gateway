@@ -346,3 +346,64 @@ Then every other environment variable followed: the prefix is now
 `TINY_AIGW_KEY` for the lab and `loadgen`, ...). The old `TINYGW_` names are
 no longer read. Metric names keep their `tinygw_` prefix; renaming them
 would break dashboards for no gain.
+
+## 2026-12-07 (evening): an end-to-end run as a new user, and the friction it found
+
+**Asked:** test the whole app end to end, find friction, fix it, and make the
+admin page as frictionless as possible.
+
+**How:** a fresh gateway with no config and no keys, the mock provider as an
+OpenAI-compatible server, and a headless browser driving the admin page at
+desktop and phone sizes. Every step was screenshotted: start, add a provider,
+add a model and a route, create a key, send requests (both formats,
+streaming, errors), read usage, sign in with a token.
+
+**Friction found, and what changed:**
+
+- The startup log did not say where the admin page is, or that nothing was
+  configured. It now prints the admin URL and, with no providers, what to do.
+  It also said "started" before binding the ports, so a port in use printed
+  success and then failure; it now binds first.
+- The Requests tab crashed on a new gateway ("rows is not iterable"): the
+  API returned `null` for an empty list. Empty lists are now `[]`.
+- A blank page on first visit. The Overview tab now has a three-step
+  checklist (provider, key, first request) until each is done.
+- A new key was shown with no hint of how to use it. It now comes with Copy
+  buttons and ready snippets (curl with a model that exists, OpenAI and
+  Anthropic environment variables) built from the data port's real URL. The
+  copied curl worked first time in the test.
+- "Add provider" needed knowing the API format and URL. It now has presets:
+  a built-in provider needs only its key; Ollama and LM Studio fill in their
+  local URL; any `http://localhost` or private address ticks "Private
+  network" by itself.
+- The admin token box was always in the header, even when not needed. The
+  page now asks for the token only when the API says 401.
+- Key IDs in tables, raw JSON on the Status tab, timestamps in UTC, weight
+  boxes next to a single key, a dialog wider than a phone, tabs not kept in
+  the URL. All fixed: names, readable tables, local times, weights only with
+  two or more entries, a narrow layout, `#tab` links that survive reloads.
+- Error messages that were right but unhelpful (ADR-0023): an unknown model
+  now lists what works; a provider key sent as the gateway key says so; a
+  provider refusing the gateway's own key is a 502 naming the provider, not
+  a 401 that blames the client; a paused route says why and where to look.
+
+**Checked:** `make test` (new `errors_test.go`), the full flow again in the
+browser from an empty database, no console errors, the pasted provider key
+absent from the database file and the logs.
+
+**Learned:**
+
+- A test of the empty state catches what every other test misses: all the
+  existing tests started with traffic.
+- Two keys on one request means two kinds of 401, and only one of them is
+  the client's to fix.
+- Asking "what does the person do next?" for each message found more than
+  reading the code did.
+
+**Not done:** pasting a provider key still needs `TINY_AIGW_SECRET_KEY` set
+before start. A generated key file next to the database would remove that
+step but weaken ADR-0022 (a copy of the data folder would hold both). That
+is the owner's call.
+
+**Next:** decide on the master-key question above; maybe a "Test" button per
+provider that lists its models.

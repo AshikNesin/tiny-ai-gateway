@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +40,42 @@ func (c *call) writeError(w http.ResponseWriter, status int, typ, msg string) {
 		return
 	}
 	writeOpenAIError(w, status, typ, msg)
+}
+
+// clientError is what a client of a unified route is told about a failed
+// upstream call. A provider refusing the gateway's own key is the operator's
+// problem, not the client's: answering 401 would make the client's SDK
+// report that its gateway key is wrong. So it becomes a 502 that names the
+// provider (ADR-0023).
+func (c *call) clientError(status int, uerr *schema.UpstreamError) (int, string) {
+	if uerr.Class != schema.ClassAuth {
+		return status, uerr.Message
+	}
+	return http.StatusBadGateway, fmt.Sprintf("provider %q refused the gateway's API key (%d: %s); "+
+		"check that provider's key on the admin page", c.row.Provider, uerr.Status, uerr.Message)
+}
+
+// unknownModel explains a model name that matched nothing, with the names
+// that would have worked, so the fix is in the error message.
+func unknownModel(s *config.Snapshot, name string) string {
+	if len(s.Providers) == 0 {
+		return fmt.Sprintf("unknown model %q: no providers are configured yet; set a provider key "+
+			"(ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY) or add a provider on the admin page", name)
+	}
+	provs := make([]string, 0, len(s.Providers))
+	for p := range s.Providers {
+		provs = append(provs, p)
+	}
+	slices.Sort(provs)
+	names := append(slices.Clone(s.RouteNames), s.ModelNames...)
+	if len(names) > 10 {
+		names = append(names[:10], "...")
+	}
+	msg := fmt.Sprintf("unknown model %q: use provider/model (providers: %s)", name, strings.Join(provs, ", "))
+	if len(names) > 0 {
+		msg += " or one of: " + strings.Join(names, ", ")
+	}
+	return msg
 }
 
 func (c *call) writeRejection(w http.ResponseWriter, rj *rejection) {
@@ -96,7 +134,7 @@ func (s *Server) unifiedChat(w http.ResponseWriter, r *http.Request, format stri
 	}
 	c.row.Route, c.row.Stream = name, req.Stream
 	if routes == nil {
-		c.writeRejection(w, reject(http.StatusNotFound, "model_not_found", "unknown model "+name))
+		c.writeRejection(w, reject(http.StatusNotFound, "model_not_found", unknownModel(c.snap, name)))
 		return
 	}
 	if !c.key.Allows(name) {
@@ -121,7 +159,8 @@ func (s *Server) unifiedChat(w http.ResponseWriter, r *http.Request, format stri
 		c.finish(http.StatusOK)
 		return
 	}
-	c.fail(uerr.Class.String(), uerr.Message)
+	_, msg := c.clientError(0, uerr)
+	c.fail(uerr.Class.String(), msg)
 	if uerr.Class == schema.ClassCanceled {
 		c.row.ClientCancelled = true
 		c.finish(499)
@@ -133,7 +172,8 @@ func (s *Server) unifiedChat(w http.ResponseWriter, r *http.Request, format stri
 			status = http.StatusBadGateway
 		}
 		setRetryAfter(w, uerr.RetryAfter)
-		c.writeError(w, status, uerr.Class.String(), uerr.Message)
+		status, msg := c.clientError(status, uerr)
+		c.writeError(w, status, uerr.Class.String(), msg)
 		c.finish(status)
 		return
 	}
@@ -352,7 +392,7 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 	c.row.Route = name
 	routes := c.snap.Chain(name)
 	if routes == nil {
-		c.writeRejection(w, reject(http.StatusNotFound, "model_not_found", "unknown model "+name))
+		c.writeRejection(w, reject(http.StatusNotFound, "model_not_found", unknownModel(c.snap, name)))
 		return
 	}
 	if !c.key.Allows(name) {
@@ -404,14 +444,15 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		c.finish(http.StatusOK)
 		return
 	}
-	c.fail(uerr.Class.String(), uerr.Message)
+	_, msg := c.clientError(0, uerr)
+	c.fail(uerr.Class.String(), msg)
 	if uerr.Class == schema.ClassCanceled {
 		c.row.ClientCancelled = true
 		c.finish(499)
 		return
 	}
-	status := max(uerr.Status, 400)
-	writeOpenAIError(w, status, uerr.Class.String(), uerr.Message)
+	status, msg := c.clientError(max(uerr.Status, 400), uerr)
+	writeOpenAIError(w, status, uerr.Class.String(), msg)
 	c.finish(status)
 }
 

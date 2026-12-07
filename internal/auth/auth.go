@@ -28,8 +28,8 @@ const (
 
 // Errors returned by Check. All map to 401 except ErrModelNotAllowed (403).
 var (
-	ErrMissing         = errors.New("missing API key")
-	ErrMalformed       = errors.New("malformed API key")
+	ErrMissing         = errors.New("missing API key: send a gateway key (tgw_...) as the API key")
+	ErrMalformed       = errors.New("malformed API key: expected a gateway key (tgw_...), not a provider key")
 	ErrInvalid         = errors.New("invalid API key")
 	ErrRevoked         = errors.New("API key revoked")
 	ErrExpired         = errors.New("API key expired")

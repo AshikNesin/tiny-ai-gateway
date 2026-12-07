@@ -106,6 +106,30 @@ The gateway also holds real provider keys. Rules:
 - The client's own `Authorization` header is never forwarded upstream. It is
   removed and replaced.
 
+### Whose key failed?
+
+A request through the gateway carries two keys: the app's gateway key
+(`tgw_...`) to the gateway, and the operator's provider key from the
+gateway to the provider. Either can be wrong, and the status code must point
+at the right one.
+
+- The gateway key is wrong: the gateway answers **401**. The app's developer
+  fixes it.
+- The provider key is wrong: the provider answers 401 to the gateway. If the
+  gateway passed that 401 on, the app's SDK would report "invalid API key"
+  and the developer would check the wrong key. So on unified routes the
+  gateway answers **502 Bad Gateway** ("the server behind me failed") with a
+  message naming the provider
+  ([ADR-0023](../docs/adr/0023-errors-that-name-the-fix.md)):
+
+```json
+{"error": {"code": 502, "type": "upstream_auth",
+  "message": "provider \"anthropic\" refused the gateway's API key (401: invalid x-api-key); check that provider's key on the admin page"}}
+```
+
+Passthrough routes (`/anthropic/...`) still return the provider's 401
+unchanged: a native SDK there expects the provider's exact behaviour.
+
 ### Creating a key
 
 ```bash
@@ -123,6 +147,8 @@ SQLite, prints the key, and asks the running gateway to rebuild its snapshot.
   unknown ids), `FromRequest` (the three header styles plus Gemini's `?key=`).
 - `cmd/tiny-ai-gateway/main.go`: `keys create | list | revoke`.
 - `internal/server/admin.go`: the same over HTTP, for the admin page.
+- `internal/server/unified.go`: `clientError`, which turns a provider's 401
+  into a 502 on unified routes.
 - `db/keys.go` and `db/migrations/001-base.sql`: the `api_keys` table. Only
   the SHA-256 of the secret is stored.
 - Decision: [ADR-0007](../docs/adr/0007-virtual-keys.md).
@@ -144,6 +170,16 @@ until it stops working (about a second: the keys table is polled).
 sqlite3 /tmp/lab.db 'select id, hex(secret_hash) from api_keys'   # no secrets here
 ```
 
+Then see whose key failed. The mock answers 401 for `mock_fail401`, as a
+provider does for a bad key:
+
+```bash
+curl -s localhost:8080/v1/chat/completions -H "Authorization: Bearer $TINY_AIGW_KEY" \
+  -d '{"model":"mock/mock_fail401","messages":[{"role":"user","content":"hi"}]}'    # 502, names the provider
+curl -s localhost:8080/v1/chat/completions -H "Authorization: Bearer tgw_wrong_key" \
+  -d '{"model":"mock/mock_tokens3","messages":[{"role":"user","content":"hi"}]}'    # 401, your key
+```
+
 ## Check yourself
 
 1. What are the three parts of a virtual key and what is each for?
@@ -153,6 +189,8 @@ sqlite3 /tmp/lab.db 'select id, hex(secret_hash) from api_keys'   # no secrets h
    code, and why not 401?
 5. After the database is stolen, what can the thief do with the `api_keys`
    table?
+6. An app gets a 502 with type `upstream_auth`. Whose key is wrong, and who
+   can fix it?
 
 ## Go deeper
 

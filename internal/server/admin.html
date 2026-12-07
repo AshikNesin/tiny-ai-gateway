@@ -5,41 +5,66 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tiny-ai-gateway admin</title>
 <style>
-  :root { color-scheme: light dark; --fg:#1a1a1a; --muted:#6b6b6b; --bg:#fafafa; --card:#fff; --line:#e3e3e3; --accent:#2f5fd0; --bad:#c0392b; --ok:#1e8449; }
-  @media (prefers-color-scheme: dark) { :root { --fg:#e8e8e8; --muted:#9a9a9a; --bg:#151515; --card:#1e1e1e; --line:#333; --accent:#7aa2ff; } }
+  :root { color-scheme: light dark; --fg:#1a1a1a; --muted:#6b6b6b; --bg:#fafafa; --card:#fff; --line:#e3e3e3; --accent:#2f5fd0; --bad:#c0392b; --ok:#1e8449; --soft:#eef2fb; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e8e8e8; --muted:#9a9a9a; --bg:#151515; --card:#1e1e1e; --line:#333; --accent:#7aa2ff; --soft:#1f2636; } }
   body { font: 14px/1.5 system-ui, sans-serif; margin:0; background:var(--bg); color:var(--fg); }
-  header { display:flex; gap:16px; align-items:center; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--card); }
+  header { display:flex; gap:16px; align-items:center; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--card); flex-wrap:wrap; }
   header h1 { font-size:16px; margin:0; }
+  nav { display:flex; flex-wrap:wrap; }
   nav button { background:none; border:none; color:var(--muted); font:inherit; cursor:pointer; padding:4px 8px; }
   nav button.on { color:var(--fg); border-bottom:2px solid var(--accent); }
   main { padding:20px; max-width:1200px; }
   section { display:none; } section.on { display:block; }
+  .scroll { overflow-x:auto; }
   table { border-collapse:collapse; width:100%; background:var(--card); }
   th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); font-variant-numeric: tabular-nums; }
   th { color:var(--muted); font-weight:500; }
+  td.empty { color:var(--muted); text-align:center; padding:18px; }
   input, select { font:inherit; padding:4px 6px; }
   button.act { font:inherit; padding:4px 10px; cursor:pointer; }
+  button.link { background:none; border:none; color:var(--accent); font:inherit; cursor:pointer; padding:0; }
   .muted { color:var(--muted); } .bad { color:var(--bad); } .ok { color:var(--ok); }
-  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0; }
-  code.key { display:block; padding:10px; background:var(--card); border:1px solid var(--accent); word-break:break-all; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:end; margin:12px 0; }
+  .row label.stack { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:2px; }
+  .row label.stack input { color:var(--fg); }
   h2 { font-size:15px; margin:28px 0 4px; } h2 + p { margin:0 0 8px; }
-  .note { padding:8px 12px; border:1px solid var(--line); background:var(--card); margin:8px 0; }
-  .note.warn { border-color:var(--bad); }
-  dialog { border:1px solid var(--line); background:var(--card); color:var(--fg); padding:20px; width:min(720px, 92vw); }
+  .card { padding:14px 16px; border:1px solid var(--line); background:var(--card); margin:0 0 16px; }
+  .card.accent { border-color:var(--accent); background:var(--soft); }
+  .card h3 { margin:0 0 8px; font-size:15px; }
+  ol.steps { margin:0; padding-left:22px; } ol.steps li { margin:6px 0; }
+  ol.steps li.done { color:var(--muted); } ol.steps li.done b { text-decoration:line-through; }
+  ol.steps li.done::marker { content:"✓  "; color:var(--ok); }
+  .stats { display:flex; gap:12px; flex-wrap:wrap; margin:0 0 12px; }
+  .stats div { background:var(--card); border:1px solid var(--line); padding:8px 14px; min-width:120px; }
+  .stats b { display:block; font-size:18px; font-variant-numeric: tabular-nums; }
+  .stats span { color:var(--muted); font-size:12px; }
+  .snip { position:relative; margin:6px 0 10px; }
+  .snip pre { margin:0; padding:10px 70px 10px 10px; background:var(--card); border:1px solid var(--line); overflow-x:auto; font-size:13px; }
+  .snip button { position:absolute; top:6px; right:6px; }
+  .snip-label { font-size:12px; color:var(--muted); margin-top:8px; }
+  code.key { display:block; padding:10px 70px 10px 10px; background:var(--card); border:1px solid var(--accent); word-break:break-all; }
+  dialog { border:1px solid var(--line); background:var(--card); color:var(--fg); padding:20px; width:min(720px, 94vw); box-sizing:border-box; }
   dialog::backdrop { background:rgb(0 0 0 / 35%); }
   dialog h3 { margin:0 0 12px; font-size:15px; }
-  .form { display:grid; grid-template-columns:150px 1fr; gap:8px 12px; align-items:center; }
-  .form .full { grid-column:1 / -1; }
+  .form { display:grid; grid-template-columns:160px minmax(0, 1fr); gap:8px 12px; align-items:center; }
+  .form > input, .form > select { min-width:0; }
+  .lines select { min-width:0; }
+  .form .full { grid-column:1 / -1; margin:0; }
   .lines > div { display:flex; gap:6px; margin-bottom:4px; }
+  .lines > div input:not([type]), .lines > div input[type=password] { flex:1; min-width:100px; }
   .actions { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
   button.primary { background:var(--accent); color:#fff; border:1px solid var(--accent); }
+  .pill { display:inline-block; padding:0 8px; border-radius:10px; font-size:12px; border:1px solid var(--line); }
+  .pill.ok { border-color:var(--ok); } .pill.bad { border-color:var(--bad); }
+  #signin { max-width:420px; margin:40px auto; }
+  @media (max-width: 640px) { .form { grid-template-columns:minmax(0, 1fr); } main { padding:12px; } dialog { padding:14px; } }
 </style>
 </head>
 <body>
 <header>
   <h1>tiny-ai-gateway</h1>
   <nav>
-    <button data-tab="usage" class="on">Usage</button>
+    <button data-tab="usage" class="on">Overview</button>
     <button data-tab="keys">Keys</button>
     <button data-tab="requests">Requests</button>
     <button data-tab="providers">Providers</button>
@@ -49,47 +74,61 @@
     <button data-tab="config">Status</button>
   </nav>
   <span style="flex:1"></span>
-  <input id="token" type="password" placeholder="admin token" size="24">
+  <button class="link" id="signout" hidden>Sign out</button>
 </header>
 <main>
+  <div id="signin" class="card" hidden>
+    <h3>Admin token</h3>
+    <p class="muted">This gateway was started with <code>TINY_AIGW_ADMIN_TOKEN</code>. Enter that token to manage it. It is kept in this browser only.</p>
+    <div class="row"><input id="token" type="password" placeholder="admin token" style="flex:1"><button class="act primary" id="signinBtn">Sign in</button></div>
+    <p id="signinErr" class="bad"></p>
+  </div>
+  <div id="app">
   <p id="err" class="bad"></p>
   <section id="usage" class="on">
+    <div id="setup"></div>
+    <div id="stats" class="stats"></div>
     <div class="row">
       <label>Since <select id="since"><option>1h</option><option selected>24h</option><option>7d</option><option>30d</option></select></label>
       <label>Group by <select id="group"><option>model</option><option>key</option><option>provider</option><option>route</option><option>day</option></select></label>
+      <span class="muted">Refreshes every 5 seconds.</span>
     </div>
-    <table id="usageTable"></table>
+    <div class="scroll"><table id="usageTable"></table></div>
   </section>
   <section id="keys">
+    <p class="muted">Apps use a gateway key instead of a provider's key. Each key can be limited to some models, a rate and a monthly budget.</p>
     <div class="row">
-      <input id="kName" placeholder="name">
-      <input id="kModels" placeholder="models (comma separated, empty = all)" size="32">
-      <input id="kRPM" placeholder="rpm" size="6">
-      <input id="kTPM" placeholder="tpm" size="8">
-      <input id="kBudget" placeholder="USD / month" size="10">
-      <button class="act" id="kCreate">Create key</button>
+      <label class="stack">Name <input id="kName" placeholder="e.g. laptop, my-app" size="18"></label>
+      <label class="stack">Models it may use <input id="kModels" placeholder="all (or comma separated)" size="24"></label>
+      <label class="stack">Requests / min <input id="kRPM" type="number" min="1" placeholder="default" size="8" style="width:90px"></label>
+      <label class="stack">Tokens / min <input id="kTPM" type="number" min="1" placeholder="default" style="width:100px"></label>
+      <label class="stack">Budget, USD / month <input id="kBudget" type="number" min="0" step="any" placeholder="none" style="width:120px"></label>
+      <button class="act primary" id="kCreate">Create key</button>
     </div>
     <div id="newKey"></div>
-    <table id="keysTable"></table>
+    <div class="scroll"><table id="keysTable"></table></div>
   </section>
-  <section id="requests"><table id="reqTable"></table></section>
+  <section id="requests">
+    <p class="muted">The newest 200 requests. Refreshes every 5 seconds. Prompts and responses are never stored.</p>
+    <div class="scroll"><table id="reqTable"></table></div>
+  </section>
   <section id="providers">
-    <div class="row"><button class="act" id="pAdd">Add provider</button></div>
-    <table id="providersTable"></table>
+    <div class="row"><button class="act primary" id="pAdd">Add provider</button></div>
+    <div class="scroll"><table id="providersTable"></table></div>
     <p class="muted">Built-in providers (anthropic, openai, gemini, openrouter) turn on by themselves when their key variable is set.
-      Add one here to give it more keys, a stored key, or other settings; add any OpenAI-compatible server (Ollama, vLLM) by its URL.</p>
+      Add one here to paste its key, give it more keys or change its settings; add any OpenAI-compatible server (Ollama, LM Studio, vLLM) by its URL.</p>
   </section>
   <section id="models">
-    <div class="row"><button class="act" id="mAdd">Add model</button></div>
-    <table id="modelsTable"></table>
+    <div class="row"><button class="act primary" id="mAdd">Add model</button></div>
+    <div class="scroll"><table id="modelsTable"></table></div>
     <p class="muted">Clients can also name any model as provider/model without adding it here. Add it to give it a short name, a price or a place in a route.</p>
     <h2>Used in the last 30 days, with no price</h2>
     <p class="muted">Requests to these went through, but their cost is recorded as $0. Add a price to track it.</p>
-    <table id="unpricedTable"></table>
+    <div class="scroll"><table id="unpricedTable"></table></div>
   </section>
   <section id="routes">
-    <div class="row"><button class="act" id="rAdd">Add route</button></div>
-    <table id="routesTable"></table>
+    <div class="row"><button class="act primary" id="rAdd">Add route</button></div>
+    <div class="scroll"><table id="routesTable"></table></div>
     <p class="muted">A route is a name clients use that can try several models, and fall back to another route or model when they fail.</p>
   </section>
   <section id="settings">
@@ -101,7 +140,11 @@
     <div class="row"><button class="act" id="sExport">Export configuration</button></div>
     <p class="muted" id="cfgInfo"></p>
   </section>
-  <section id="config"><pre id="cfg"></pre></section>
+  <section id="config">
+    <div id="statusView"></div>
+    <details><summary class="muted">Raw status (JSON)</summary><pre id="cfg"></pre></details>
+  </section>
+  </div>
 </main>
 <dialog id="editor">
   <h3 id="edTitle"></h3>
@@ -114,24 +157,49 @@
 </dialog>
 <script>
 const $ = (id) => document.getElementById(id);
-$("token").value = localStorage.getItem("tinygw_token") || "";
-$("token").onchange = () => { localStorage.setItem("tinygw_token", $("token").value); load(); };
+let token = localStorage.getItem("tinygw_token") || "";
 
+// api calls the admin API. A 401 means this gateway has an admin token and
+// this browser does not know it (or knows an old one): ask for it.
 async function api(path, opts = {}) {
-  const res = await fetch(path, { ...opts, headers: { "Authorization": "Bearer " + $("token").value, "Content-Type": "application/json" } });
+  const res = await fetch(path, { ...opts, headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" } });
   const body = await res.json().catch(() => ({}));
+  if (res.status === 401) { showSignin(token ? "That token was not accepted." : ""); throw new Error(body.error || "admin token required"); }
   if (!res.ok) throw new Error(body.error || res.statusText);
   return body;
 }
+function showSignin(msg) {
+  $("app").hidden = true; $("signin").hidden = false; $("signinErr").textContent = msg; $("token").focus();
+}
+$("signinBtn").onclick = () => {
+  token = $("token").value.trim(); localStorage.setItem("tinygw_token", token);
+  $("signin").hidden = true; $("app").hidden = false; $("signout").hidden = !token; load();
+};
+$("token").onkeydown = (e) => { if (e.key === "Enter") $("signinBtn").click(); };
+$("signout").hidden = !token;
+$("signout").onclick = () => { token = ""; localStorage.removeItem("tinygw_token"); location.reload(); };
+
+function el(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+}
+function button(label, onclick, cls = "act") { return el("button", { className: cls, textContent: label, onclick }); }
 
 // Build table rows with textContent only: values from the API are never
-// treated as HTML.
-function table(el, cols, rows) {
-  el.replaceChildren();
-  const head = el.insertRow();
-  for (const [label] of cols) { const th = document.createElement("th"); th.textContent = label; head.appendChild(th); }
+// treated as HTML. empty is shown when there are no rows.
+function table(t, cols, rows, empty = "Nothing yet.") {
+  t.replaceChildren();
+  const head = t.insertRow();
+  for (const [label] of cols) head.appendChild(el("th", { textContent: label }));
+  if (!rows || !rows.length) {
+    const td = t.insertRow().insertCell();
+    td.colSpan = cols.length; td.className = "empty";
+    td.append(empty);
+    return;
+  }
   for (const r of rows) {
-    const tr = el.insertRow();
+    const tr = t.insertRow();
     for (const [, f] of cols) {
       const v = f(r);
       const td = tr.insertCell();
@@ -141,46 +209,177 @@ function table(el, cols, rows) {
 }
 const usd = (v) => "$" + (v || 0).toFixed(4);
 const num = (v) => (v || 0).toLocaleString();
-
-async function loadUsage() {
-  const u = await api(`/api/usage?since=${$("since").value}&group=${$("group").value}`);
-  table($("usageTable"), [["Group", r => r.group], ["Requests", r => num(r.requests)], ["Errors", r => num(r.errors)],
-    ["Input tokens", r => num(r.input_tokens)], ["Output tokens", r => num(r.output_tokens)], ["Cost", r => usd(r.cost_usd)],
-    ["Avg TTFT ms", r => num(Math.round(r.avg_ttft_ms))]], u.rows || []);
+const when = (ts) => ts ? new Date(ts).toLocaleString() : "";
+// short is a timestamp for a busy table: the time today, else date and time.
+function short(ts) {
+  const d = new Date(ts), today = d.toDateString() === new Date().toDateString();
+  return today ? d.toLocaleTimeString() : d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-async function loadKeys() {
+// copyable shows text with a Copy button. Clipboard access needs a secure
+// context (localhost counts); elsewhere the text is selected for Ctrl+C.
+function copyable(text, tag = "pre") {
+  const box = el(tag, { textContent: text });
+  const b = button("Copy", async () => {
+    try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; }
+    catch { getSelection().selectAllChildren(box); b.textContent = "Press Ctrl+C"; }
+    setTimeout(() => b.textContent = "Copy", 1500);
+  });
+  return el("div", { className: "snip" }, box, b);
+}
+
+let cfg = null;     // GET /api/config/all
+let keyNames = {};  // key id -> name, for tables
+let activeKeys = 0;
+async function loadCfg() { cfg = await api("/api/config/all"); }
+async function loadKeyNames() {
   const keys = await api("/api/keys");
-  table($("keysTable"), [["ID", k => k.id], ["Name", k => k.name], ["Models", k => (k.models || []).join(", ") || "all"],
-    ["RPM", k => k.rpm ?? "default"], ["TPM", k => k.tpm ?? "default"], ["Spend (month)", k => usd(k.spend_usd_month)],
+  keyNames = Object.fromEntries(keys.map(k => [k.id, k.name]));
+  activeKeys = keys.filter(k => !k.revoked_at).length;
+  return keys;
+}
+const keyName = (id) => id === "admin" ? "admin page (Test)" : (keyNames[id] || id);
+
+// The data port's base URL and a model name that works, for snippets.
+const baseURL = () => cfg?.public_url || location.protocol + "//" + location.hostname + ":8080";
+function exampleModel() {
+  if (cfg.routes.length) return cfg.routes[0].name;
+  if (cfg.models.length) return cfg.models[0].name;
+  if (cfg.providers.length) return cfg.providers[0].name + "/<model>";
+  return "<provider>/<model>";
+}
+
+// howToUse shows how to point a client at the gateway with a key.
+function howToUse(key) {
+  const base = baseURL(), model = exampleModel();
+  const out = el("div");
+  out.append(el("div", { className: "snip-label", textContent: "Try it from a terminal" }),
+    copyable(`curl ${base}/v1/chat/completions \\\n  -H "Authorization: Bearer ${key}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${model}", "messages": [{"role": "user", "content": "Hello"}]}'`),
+    el("div", { className: "snip-label", textContent: "OpenAI SDKs and tools (any provider, with provider/model names or your routes)" }),
+    copyable(`OPENAI_BASE_URL=${base}/v1\nOPENAI_API_KEY=${key}`),
+    el("div", { className: "snip-label", textContent: "Claude Code and Anthropic SDKs" }),
+    copyable(`ANTHROPIC_BASE_URL=${base}\nANTHROPIC_API_KEY=${key}`));
+  if (model.includes("<model>")) out.append(el("p", { className: "muted", textContent: "Replace <model> with one of the provider's model names, or add a model or route to get a short name." }));
+  return out;
+}
+
+// ---- Overview ----
+
+async function loadUsage() {
+  const [u] = await Promise.all([api(`/api/usage?since=${$("since").value}&group=${$("group").value}`), loadKeyNames(), loadCfg()]);
+  await renderSetup();
+  const rows = u.rows || [], g = $("group").value;
+  const t = rows.reduce((a, r) => ({ req: a.req + r.requests, err: a.err + r.errors, tok: a.tok + r.input_tokens + r.output_tokens, cost: a.cost + r.cost_usd }), { req: 0, err: 0, tok: 0, cost: 0 });
+  const stat = (v, label) => el("div", {}, el("b", { textContent: v }), el("span", { textContent: label }));
+  $("stats").replaceChildren(stat(num(t.req), "requests"), stat(t.req ? (100 * t.err / t.req).toFixed(1) + "%" : "—", "errors"),
+    stat(num(t.tok), "tokens"), stat(usd(t.cost), "cost"));
+  const label = (r) => g === "key" ? keyName(r.group) : (r.group || (g === "model" || g === "provider" ? "(refused before a provider)" : "—"));
+  table($("usageTable"), [["Group", label], ["Requests", r => num(r.requests)], ["Errors", r => num(r.errors)],
+    ["Input tokens", r => num(r.input_tokens)], ["Output tokens", r => num(r.output_tokens)], ["Cost", r => usd(r.cost_usd)],
+    ["Avg TTFT ms", r => num(Math.round(r.avg_ttft_ms))]], rows, "No requests in this period.");
+}
+
+// renderSetup shows the first-run checklist until every step is done.
+async function renderSetup() {
+  const active = activeKeys > 0;
+  const reqs = await api("/api/requests?limit=20");
+  const traffic = reqs.some(r => r.key_id !== "admin");
+  const steps = [
+    [cfg.providers.length > 0, "Connect a provider", "Set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY before starting, or add one here (a local Ollama works too).",
+      button("Add provider", () => { go("providers"); editProvider(null); })],
+    [active, "Create a key for your app", "Apps use a gateway key in place of the provider's key.", button("Create a key", () => { go("keys"); $("kName").focus(); })],
+    [traffic, "Send a request", "Point an app at the gateway, or try the curl command shown after creating a key.", null],
+  ];
+  if (steps.every(s => s[0])) { $("setup").replaceChildren(); return; }
+  const list = el("ol", { className: "steps" });
+  let first = true;
+  for (const [done, title, help, action] of steps) {
+    const li = el("li", { className: done ? "done" : "" }, el("b", { textContent: title }));
+    if (!done && first) { li.append(el("div", { className: "muted", textContent: help })); if (action) li.append(action); first = false; }
+    list.append(li);
+  }
+  $("setup").replaceChildren(el("div", { className: "card accent" }, el("h3", { textContent: "Get started" }), list));
+}
+
+// ---- Keys ----
+
+async function loadKeys() {
+  const [keys] = await Promise.all([loadKeyNames(), cfg ? null : loadCfg()]);
+  table($("keysTable"), [["Name", k => k.name], ["ID", k => k.id], ["Models", k => (k.models || []).join(", ") || "all"],
+    ["Req / min", k => k.rpm ?? "default"], ["Tokens / min", k => k.tpm ?? "default"], ["Spend this month", k => usd(k.spend_usd_month)],
     ["Budget", k => k.budget_usd_month ? usd(k.budget_usd_month) : "none"],
-    ["Status", k => k.revoked_at ? "revoked" : "active"],
-    ["", k => { if (k.revoked_at) return ""; const b = document.createElement("button"); b.className = "act"; b.textContent = "Revoke";
-      b.onclick = async () => { if (confirm("Revoke " + k.name + "?")) { await api("/api/keys/" + k.id, { method: "DELETE" }); loadKeys(); } }; return b; }]], keys);
+    ["Status", k => el("span", { className: "pill " + (k.revoked_at ? "bad" : "ok"), textContent: k.revoked_at ? "revoked" : "active" })],
+    ["", k => k.revoked_at ? "" : button("Revoke", async () => {
+      if (!confirm(`Revoke ${k.name}? Apps using it stop working within a second.`)) return;
+      try { await api("/api/keys/" + k.id, { method: "DELETE" }); loadKeys(); } catch (e) { $("err").textContent = e.message; } })]],
+    keys, "No keys yet. Create one above for each app that will use the gateway.");
 }
 
 $("kCreate").onclick = async () => {
+  $("err").textContent = "";
   const n = (id) => $(id).value.trim() ? Number($(id).value) : null;
+  if (!$("kName").value.trim()) { $("err").textContent = "Give the key a name, such as the app that will use it."; $("kName").focus(); return; }
   try {
     const out = await api("/api/keys", { method: "POST", body: JSON.stringify({
-      name: $("kName").value, models: $("kModels").value.split(",").map(s => s.trim()).filter(Boolean),
+      name: $("kName").value.trim(), models: $("kModels").value.split(",").map(s => s.trim()).filter(Boolean),
       rpm: n("kRPM"), tpm: n("kTPM"), budget_usd_month: n("kBudget") }) });
-    const c = document.createElement("code"); c.className = "key"; c.textContent = out.key;
-    const p = document.createElement("p"); p.textContent = out.note;
-    $("newKey").replaceChildren(p, c);
+    for (const id of ["kName", "kModels", "kRPM", "kTPM", "kBudget"]) $(id).value = "";
+    await loadCfg();
+    $("newKey").replaceChildren(el("div", { className: "card accent" },
+      el("h3", { textContent: "Key created. Copy it now: it is not shown again." }),
+      copyable(out.key, "code"), howToUse(out.key),
+      button("Done", () => $("newKey").replaceChildren())));
     loadKeys();
   } catch (e) { $("err").textContent = e.message; }
 };
+$("kName").onkeydown = (e) => { if (e.key === "Enter") $("kCreate").click(); };
+
+// ---- Requests ----
 
 async function loadRequests() {
-  const rows = await api("/api/requests?limit=200");
-  table($("reqTable"), [["Time", r => r.ts.replace("T", " ").slice(0, 19)], ["Key", r => r.key_id], ["Mode", r => r.mode],
-    ["Route", r => r.route], ["Provider", r => r.provider], ["Status", r => r.status], ["Tries", r => r.attempts],
+  const [rows] = await Promise.all([api("/api/requests?limit=200"), loadKeyNames()]);
+  const status = (r) => el("span", { className: r.status >= 400 ? "bad" : "", textContent: r.status });
+  const error = (r) => {
+    if (!r.error_type) return r.client_cancelled ? "client went away" : "";
+    const m = r.error_message || r.error_type;
+    return el("span", { className: "bad", title: r.error_type + ": " + m, textContent: m.length > 90 ? m.slice(0, 90) + "…" : m });
+  };
+  const nowrap = (v) => el("span", { style: "white-space:nowrap", textContent: v, title: v });
+  table($("reqTable"), [["Time", r => el("span", { style: "white-space:nowrap", textContent: short(r.ts), title: when(r.ts) })], ["Key", r => nowrap(keyName(r.key_id))], ["Model", r => r.route],
+    ["Provider", r => r.provider], ["Status", status], ["Tries", r => r.attempts],
     ["TTFT ms", r => r.ttft_ms ?? ""], ["Total ms", r => r.total_ms], ["In", r => num(r.input_tokens)], ["Out", r => num(r.output_tokens)],
-    ["Cost", r => usd(r.cost_usd)], ["Error", r => r.error_type]], rows);
+    ["Cost", r => usd(r.cost_usd)], ["Error", error]], rows, "No requests yet. They appear here as soon as an app uses a key.");
 }
 
-async function loadConfig() { $("cfg").textContent = JSON.stringify(await api("/api/config"), null, 2); }
+// ---- Status ----
+
+async function loadConfig() {
+  const s = await api("/api/config");
+  $("cfg").textContent = JSON.stringify(s, null, 2);
+  const q = s.usage_queue || {};
+  const facts = el("div", { className: "stats" },
+    ...[[s.version, "version"], [when(s.loaded_at), "configuration loaded"], [num(q.written), "requests logged"],
+      [num(q.dropped), "log records dropped"]].map(([v, l]) => el("div", {}, el("b", { textContent: v }), el("span", { textContent: l }))));
+  const health = Object.entries(s.health || {}).sort(([a], [b]) => a.localeCompare(b));
+  const state = (h) => {
+    if (h.state === "open") return el("span", { className: "pill bad", textContent: "paused after failures" });
+    if (h.state === "half_open") return el("span", { className: "pill", textContent: "testing again" });
+    if (h.cooldown_until && new Date(h.cooldown_until) > new Date()) return el("span", { className: "pill", textContent: "cooling down", title: "until " + when(h.cooldown_until) });
+    return el("span", { className: "pill ok", textContent: "ok" });
+  };
+  const t = el("table");
+  // Deployment ids are "model#index"; the index only matters past the first.
+  const depName = (n) => n.replace(/#0$/, "").replace(/#(\d+)$/, (_, i) => ` (deployment ${+i + 1})`);
+  table(t, [["Deployment", ([n]) => depName(n)], ["State", ([, h]) => state(h)], ["Requests", ([, h]) => num(h.requests)],
+    ["Errors", ([, h]) => num(h.errors)], ["Failures in a row", ([, h]) => h.consecutive_failures || 0]],
+    health, "No traffic since the gateway started.");
+  const p = el("table");
+  table(p, [["Provider", x => x.Name], ["API format", x => x.Kind], ["URL", x => x.BaseURL], ["Keys", x => x.Keys]],
+    s.providers, "No providers.");
+  $("statusView").replaceChildren(facts, el("h2", { textContent: "Deployments" }),
+    el("p", { className: "muted", textContent: "A deployment is one model on one provider. After 5 failures in a row the gateway pauses it for a while and uses fallbacks." }),
+    el("div", { className: "scroll" }, t), el("h2", { textContent: "Providers in use" }), el("div", { className: "scroll" }, p));
+}
 
 // ---- Providers, models, routes and settings (ADR-0021) ----
 // They live in the gateway's database. Every save sends the version this
@@ -189,17 +388,8 @@ async function loadConfig() { $("cfg").textContent = JSON.stringify(await api("/
 // that would not work (a model on an unknown provider) is refused with the
 // reason, and the running gateway keeps its configuration.
 
-let cfg = null; // GET /api/config/all
-
-function el(tag, props = {}, ...kids) {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...kids);
-  return e;
-}
-function button(label, onclick) { return el("button", { className: "act", textContent: label, onclick }); }
 const price = (v) => v ? "$" + v : "";
 const enc = encodeURIComponent;
-async function loadCfg() { cfg = await api("/api/config/all"); }
 // save sends one change with the loaded version, then reloads the tab.
 async function save(method, path, body) {
   await api(path, { method, body: JSON.stringify({ ...body, version: cfg.version }) });
@@ -208,13 +398,13 @@ async function save(method, path, body) {
 
 async function loadProviders() {
   await loadCfg();
-  table($("providersTable"), [["Name", p => p.name], ["Kind", p => p.kind], ["URL", p => p.base_url],
+  table($("providersTable"), [["Name", p => p.name], ["API format", p => p.kind], ["URL", p => p.base_url],
     ["Keys", p => p.keys.map(k => k.label + (k.weight > 1 ? " ×" + k.weight : "")).join(", ") || "none"],
     ["From", p => p.source === "environment" ? "environment variable" : "saved"],
     ["Used by", p => p.used_by.join(", ") || "—"],
     ["", p => { const out = el("span"); out.append(button(p.source === "environment" ? "Customize" : "Edit", () => editProvider(p)));
       if (p.source === "saved" && !p.used_by.length) out.append(" ", button("Delete", () => removeEntry("providers", p.name)));
-      return out; }]], cfg.providers);
+      return out; }]], cfg.providers, "No providers yet. Add one, or start the gateway with a provider key such as ANTHROPIC_API_KEY set.");
 }
 
 async function loadModels() {
@@ -225,13 +415,13 @@ async function loadModels() {
     ["", m => { const out = el("span"), res = el("span", { className: "muted" });
       out.append(button("Edit", () => editModel(m)), " ", button("Test", () => testModel(m.name, res)));
       if (!m.used_by.length) out.append(" ", button("Delete", () => removeEntry("models", m.name)));
-      out.append(" ", res); return out; }]], cfg.models);
+      out.append(" ", res); return out; }]], cfg.models, "No models yet. Add one to give it a short name, a price or a place in a route.");
   table($("unpricedTable"), [["Provider", u => u.provider], ["Upstream model", u => u.upstream_model], ["Requests", u => num(u.requests)],
     ["Tokens in → out", u => num(u.input_tokens) + " → " + num(u.output_tokens)], ["Last seen", u => u.last_seen.slice(0, 10)],
     ["", u => button(u.model ? "Set price" : "Add price", () => {
       const existing = cfg.models.find(m => m.name === u.model);
       editModel(existing || { name: u.upstream_model.replace(/[\/:]/g, "-"), provider: u.provider, upstream_model: u.upstream_model, price: {}, caps: {}, timeouts: {} }, !existing);
-    })]], cfg.unpriced);
+    })]], cfg.unpriced, "None: every model that served traffic has a price.");
 }
 
 async function testModel(name, out) {
@@ -239,7 +429,7 @@ async function testModel(name, out) {
   try {
     const r = await api("/api/config/models/" + enc(name) + "/test", { method: "POST", body: "{}" });
     out.className = r.ok ? "ok" : "bad";
-    out.textContent = r.ok ? `${r.status} in ${r.ms} ms, ${r.output_tokens} tokens, ${usd(r.cost_usd)}` : `${r.status}: ${r.error} (${r.ms} ms)`;
+    out.textContent = r.ok ? `works: ${r.ms} ms, ${r.output_tokens} tokens, ${usd(r.cost_usd)}` : `${r.status}: ${r.error} (${r.ms} ms)`;
   } catch (e) { out.className = "bad"; out.textContent = e.message; }
 }
 
@@ -247,14 +437,15 @@ async function loadRoutes() {
   await loadCfg();
   const names = (rt) => rt.route.deployments.map(d => d.model + (d.weight > 1 ? " ×" + d.weight : "")).join(", ");
   table($("routesTable"), [["Name", r => r.name], ["Models", names], ["Falls back to", r => (r.route.fallback || []).join(", ") || "—"],
-    ["When", r => (r.route.fallback || []).length ? (r.route.fallback_on || ["rate_limited", "unavailable"]).join(", ") : ""],
+    ["When", r => (r.route.fallback || []).length ? (r.route.fallback_on || ["rate_limited", "unavailable"]).join(", ").replaceAll("_", " ") : ""],
     ["Max attempts", r => r.route.retry.max_attempts || "auto"], ["Used by", r => r.used_by.join(", ") || "—"],
     ["", r => { const out = el("span"); out.append(button("Edit", () => editRoute(r)));
-      if (!r.used_by.length) out.append(" ", button("Delete", () => removeEntry("routes", r.name))); return out; }]], cfg.routes);
+      if (!r.used_by.length) out.append(" ", button("Delete", () => removeEntry("routes", r.name))); return out; }]],
+    cfg.routes, cfg.models.length ? "No routes yet. A route can try a second model when the first one fails." : "No routes yet. Add a model first: a route is made of models.");
 }
 
 // The editor dialog. build() fills the form and returns a function that
-// reads it back as [method, path, body].
+// reads it back as [method, path, body]. Enter saves, Escape cancels.
 function openEditor(title, build) {
   $("edTitle").textContent = title;
   $("edErr").textContent = "";
@@ -267,32 +458,66 @@ function openEditor(title, build) {
     catch (e) { $("edErr").textContent = e.message; }
   };
   $("editor").showModal();
+  form.querySelector("input:not([disabled]), select")?.focus();
 }
 $("edCancel").onclick = () => $("editor").close();
+$("edForm").onkeydown = (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); $("edSave").click(); } };
 
-function field(form, label, input) { form.append(el("label", { textContent: label }), input); return input; }
+// field adds a labelled row. input.show(bool) hides or shows the row.
+function field(form, label, input, help) {
+  const parts = [el("label", { textContent: label }), input];
+  if (help) parts.push(el("span"), el("span", { className: "muted", textContent: help, style: "font-size:12px;margin-top:-6px" }));
+  form.append(...parts);
+  input.show = (on) => parts.forEach(x => x.hidden = !on);
+  return input;
+}
 function numOrNull(input) { return input.value.trim() === "" ? null : Number(input.value); }
-function options(list, selected) { return list.map(o => el("option", { value: o, textContent: o, selected: o === selected })); }
+function options(list, selected) { return list.map(o => Array.isArray(o)
+  ? el("option", { value: o[0], textContent: o[1], selected: o[0] === selected })
+  : el("option", { value: o, textContent: o, selected: o === selected })); }
+
+// A URL on this machine or a private network needs the private-network
+// switch (the SSRF guard, learn/12). Guess it from the URL.
+const looksPrivate = (u) => /^https?:\/\/(localhost|127\.[\d.]+|10\.[\d.]+|192\.168\.[\d.]+|172\.(1[6-9]|2\d|3[01])\.[\d.]+|\[::1\]|host\.docker\.internal|[^\/:]+\.local)(:\d+)?(\/|$)/i.test(u);
+
+// Presets for "Add provider": the built-in catalog plus common local servers.
+function presets() {
+  const label = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Google Gemini", openrouter: "OpenRouter" };
+  return [
+    ...cfg.catalog.map(c => ({ id: c.name, label: label[c.name] || c.name, name: c.name, kind: c.kind, url: "", urlHint: c.base_url, env: c.env })),
+    { id: "ollama", label: "Ollama (on this machine)", name: "ollama", kind: "openai_compatible", url: "http://localhost:11434/v1", priv: true, nokey: true },
+    { id: "lmstudio", label: "LM Studio (on this machine)", name: "lmstudio", kind: "openai_compatible", url: "http://localhost:1234/v1", priv: true, nokey: true },
+    { id: "other", label: "Other OpenAI-compatible server", name: "", kind: "openai_compatible", url: "" },
+  ];
+}
 
 function editProvider(p) {
-  const isNew = !p || p.source === "environment";
+  const isAdd = !p;
   const prefill = p || { name: "", kind: "openai_compatible", base_url: "", allow_private: false, keys: [], quirks: {}, timeouts: {} };
-  openEditor(!p ? "Add provider" : (p.source === "environment" ? "Customize " : "Edit ") + p.name, (form) => {
+  openEditor(isAdd ? "Add provider" : (p.source === "environment" ? "Customize " : "Edit ") + p.name, (form) => {
+    const list = presets();
+    const preset = isAdd ? field(form, "Provider", el("select", {}, ...options(list.map(x => [x.id, x.label]), "anthropic"))) : null;
+    // A built-in provider needs only its key: its name, format and URL are
+    // known. They stay one click away for a proxy or a second account.
+    const advanced = button("Change name or URL", () => showDetails(true), "link");
+    if (preset) form.append(el("span"), el("span", {}, advanced));
     const name = field(form, "Name", el("input", { value: prefill.name, disabled: !!p, placeholder: "used in URLs and provider/model names" }));
     const kind = field(form, "API format", el("select", {}, ...options(cfg.provider_kinds, prefill.kind)));
-    const url = field(form, "Base URL", el("input", { value: prefill.base_url, placeholder: "https://… (built-in providers fill this in)" }));
+    const url = field(form, "Base URL", el("input", { value: prefill.base_url, placeholder: "https://…" }));
     const priv = el("input", { type: "checkbox", checked: prefill.allow_private });
-    field(form, "Private network", el("label", {}, priv, " allow a private or local address (Ollama on this machine)"));
+    const privRow = field(form, "Private network", el("label", {}, priv, " the server is on this machine or a private network"));
+    url.oninput = () => { if (looksPrivate(url.value)) priv.checked = true; };
     // Keys: existing ones are kept by position (this page never sees them).
     const box = el("div", { className: "lines" });
+    const hint = { env: "NAME_OF_VARIABLE", paste: "paste the key (stored encrypted)", file: "/run/secrets/key" };
     const addLine = (kindSel, value, weight, keep) => {
-      const sel = el("select", {}, ...options(keep !== undefined ? ["keep"] : ["env", "paste", "file"], kindSel));
-      const input = el("input", { value: value || "", size: 34, disabled: keep !== undefined,
-        placeholder: { env: "ANTHROPIC_API_KEY", paste: "sk-… (stored encrypted)", file: "/run/secrets/key" }[kindSel] || "" });
+      const sel = el("select", {}, ...options(keep !== undefined ? [["keep", "keep"]] :
+        [["paste", "paste key"], ["env", "environment variable"], ["file", "file"]], kindSel));
+      const input = el("input", { value: value || "", size: 1, disabled: keep !== undefined, placeholder: hint[kindSel] || "" });
       if (kindSel === "paste") input.type = "password";
-      sel.onchange = () => { input.type = sel.value === "paste" ? "password" : "text"; input.placeholder = { env: "ANTHROPIC_API_KEY", paste: "sk-… (stored encrypted)", file: "/run/secrets/key" }[sel.value]; };
-      const w = el("input", { type: "number", min: 1, value: weight || 1, style: "width:60px", title: "weight: share of traffic" });
-      const line = el("div", {}, sel, input, w, button("×", () => line.remove()));
+      sel.onchange = () => { input.type = sel.value === "paste" ? "password" : "text"; input.placeholder = hint[sel.value]; };
+      const w = el("input", { type: "number", min: 1, value: weight || 1, style: "width:60px", title: "weight: share of traffic when there are several keys" });
+      const line = el("div", {}, sel, input, w, button("×", () => { line.remove(); syncWeights(box); }));
       line.read = () => {
         const out = { weight: Number(w.value) > 1 ? Number(w.value) : undefined };
         if (keep !== undefined) return { ...out, keep };
@@ -300,15 +525,41 @@ function editProvider(p) {
         return { ...out, [sel.value]: input.value.trim() };
       };
       box.insertBefore(line, more);
+      syncWeights(box);
+      return input;
     };
-    const more = button("+ add key", () => addLine(cfg.can_store_keys ? "paste" : "env"));
+    const more = button("+ add key", () => addLine(cfg.can_store_keys ? "paste" : "env").focus());
     box.append(more);
     if (p && p.source === "saved") p.keys.forEach((k, i) => addLine("keep", k.label, k.weight, i));
-    field(form, "Keys", box);
-    form.append(el("p", { className: "muted full", textContent: cfg.can_store_keys
-      ? "A pasted key is encrypted with TINY_AIGW_SECRET_KEY before it is saved, and is never shown again."
-      : "To paste keys here, start the gateway with TINY_AIGW_SECRET_KEY set. Until then, name an environment variable or a file." }));
-    if (prefill.source === "environment") form.append(el("p", { className: "muted full", textContent: "With no keys listed, a built-in provider uses its usual environment variable." }));
+    field(form, "API key", box);
+    const keyNote = el("p", { className: "muted full" });
+    form.append(keyNote);
+    const note = (pr) => {
+      if (pr?.nokey) keyNote.textContent = "A local server usually needs no key.";
+      else if (cfg.can_store_keys) keyNote.textContent = "A pasted key is encrypted with TINY_AIGW_SECRET_KEY before it is saved, and is never shown again." +
+        (pr?.env ? ` With no key here, ${pr.env} is used if it is set.` : "");
+      else keyNote.textContent = "To paste a key here, start the gateway with TINY_AIGW_SECRET_KEY set (any long random text). Until then, name an environment variable or a file." +
+        (pr?.env ? ` With no key here, ${pr.env} is used if it is set.` : "");
+    };
+    const showDetails = (on) => { [name, kind, url, privRow].forEach(f => f.show(on)); advanced.hidden = on; };
+    const apply = () => {
+      const pr = list.find(x => x.id === preset.value);
+      name.value = pr.name; kind.value = pr.kind; url.value = pr.url; url.placeholder = pr.urlHint ? pr.urlHint + " (default)" : "https://…";
+      priv.checked = !!pr.priv;
+      showDetails(!pr.env);
+      box.querySelectorAll(":scope > div").forEach(d => d.remove());
+      if (!pr.nokey) {
+        if (cfg.can_store_keys) addLine("paste");
+        else addLine("env", pr.env || "");
+      }
+      note(pr);
+    };
+    if (preset) { preset.onchange = apply; apply(); }
+    else {
+      advanced.hidden = true;
+      note(cfg.catalog.find(c => c.name === prefill.name));
+      if (prefill.source === "environment") form.append(el("p", { className: "muted full", textContent: "With no keys listed, a built-in provider uses its usual environment variable." }));
+    }
     return () => {
       const keys = [...box.querySelectorAll(":scope > div")].map(l => l.read()).filter(Boolean);
       const n = name.value.trim();
@@ -320,28 +571,39 @@ function editProvider(p) {
 }
 
 function editModel(m, isNew = false) {
-  m = m || { name: "", provider: cfg.providers[0]?.name, upstream_model: "", price: {}, caps: {}, timeouts: {} };
+  if (!cfg.providers.length) { go("providers"); $("err").textContent = "Add a provider first: a model belongs to a provider."; return; }
+  m = m || { name: "", provider: cfg.providers[0].name, upstream_model: "", price: {}, caps: {}, timeouts: {} };
   isNew = isNew || !m.name;
   openEditor(isNew ? "Add model" : "Edit model " + m.name, (form) => {
-    const name = field(form, "Name clients use", el("input", { value: m.name, disabled: !isNew }));
     const prov = field(form, "Provider", el("select", {}, ...options(cfg.providers.map(p => p.name), m.provider)));
-    const up = field(form, "Upstream model", el("input", { value: m.upstream_model || "", placeholder: "the provider's own name for it" }));
+    const up = field(form, "Model", el("input", { value: m.upstream_model || "", placeholder: "the provider's name for it, e.g. gpt-4o-mini" }));
+    const name = field(form, "Name clients use", el("input", { value: m.name, disabled: !isNew, placeholder: "same as the model" }),
+      isNew ? "A short name for apps to send. Leave it empty to use the model's own name." : "");
     const p = m.price || {};
-    const inp = field(form, "Input $ / M tokens", el("input", { type: "number", step: "any", min: 0, value: p.input_per_mtok ?? "" }));
+    const inp = field(form, "Input $ / M tokens", el("input", { type: "number", step: "any", min: 0, value: p.input_per_mtok ?? "", placeholder: "from the provider's pricing page" }));
     const outp = field(form, "Output $ / M tokens", el("input", { type: "number", step: "any", min: 0, value: p.output_per_mtok ?? "" }));
     const cached = field(form, "Cached input $ / M", el("input", { type: "number", step: "any", min: 0, value: p.cached_input_per_mtok ?? "", placeholder: "same as input" }));
     const write = field(form, "Cache write $ / M", el("input", { type: "number", step: "any", min: 0, value: p.cache_write_per_mtok ?? "", placeholder: "same as input" }));
+    form.append(el("p", { className: "muted full", textContent: "Prices are only for cost tracking and budgets. Leave them empty to record $0." }));
     return () => {
       const model = { ...m, provider: prov.value, upstream_model: up.value.trim(),
         price: { input_per_mtok: numOrNull(inp) || 0, output_per_mtok: numOrNull(outp) || 0 } };
       if (numOrNull(cached) !== null) model.price.cached_input_per_mtok = numOrNull(cached);
       if (numOrNull(write) !== null) model.price.cache_write_per_mtok = numOrNull(write);
       delete model.used_by;
-      model.name = name.value.trim();
-      if (!model.name) throw new Error("a model needs a name");
+      // A name may not contain "/" (that means provider/model).
+      model.name = name.value.trim() || model.upstream_model.replace(/[\/:]/g, "-");
+      if (!model.upstream_model && !model.name) throw new Error("enter the provider's model name");
       return ["PUT", "/api/config/models/" + enc(model.name), { model }];
     };
   });
+}
+
+// syncWeights shows the weight boxes of a list only when it has two or
+// more lines: a weight is a share of traffic, meaningless for one.
+function syncWeights(box) {
+  const lines = box.querySelectorAll(":scope > div");
+  lines.forEach(l => l.querySelectorAll("input[type=number]").forEach(w => w.hidden = lines.length < 2));
 }
 
 // A list of selects (and optional weights) with add and remove buttons.
@@ -351,8 +613,9 @@ function pickList(choices, rows, withWeight) {
     const sel = el("select", {}, ...options(choices, v));
     const line = el("div", {}, sel);
     if (withWeight) line.append(el("input", { type: "number", min: 1, value: w || 1, style: "width:60px", title: "weight: share of traffic" }));
-    line.append(button("×", () => { line.remove(); box.dispatchEvent(new Event("input", { bubbles: true })); }));
+    line.append(button("×", () => { line.remove(); syncWeights(box); box.dispatchEvent(new Event("input", { bubbles: true })); }));
     box.insertBefore(line, more);
+    syncWeights(box);
   };
   const more = button("+ add", () => add());
   box.append(more);
@@ -366,15 +629,17 @@ function editRoute(r) {
   const isNew = !r;
   r = r || { name: "", route: { deployments: [], retry: {} } };
   const modelNames = cfg.models.map(m => m.name);
-  if (!modelNames.length) { $("err").textContent = "Add a model first: a route is made of saved models."; return; }
+  if (!modelNames.length) { go("models"); $("err").textContent = "Add a model first: a route is made of saved models."; return; }
   openEditor(isNew ? "Add route" : "Edit route " + r.name, (form) => {
-    const name = field(form, "Name clients use", el("input", { value: r.name, disabled: !isNew }));
-    const deps = field(form, "Models", pickList(modelNames, r.route.deployments.map(d => ({ v: d.model, w: d.weight })), true));
+    const name = field(form, "Name clients use", el("input", { value: r.name, disabled: !isNew, placeholder: "e.g. smart, fast, cheap" }));
+    const deps = field(form, "Models", pickList(modelNames, r.route.deployments.map(d => ({ v: d.model, w: d.weight })), true),
+      "With several models, traffic is shared by weight.");
     if (isNew) deps.add();
     const targets = [...modelNames, ...cfg.routes.map(x => x.name)].filter(n => n !== r.name);
-    const fb = field(form, "Fall back to", pickList(targets, (r.route.fallback || []).map(v => ({ v })), false));
+    const fb = field(form, "Fall back to", pickList(targets, (r.route.fallback || []).map(v => ({ v })), false),
+      "Tried in order when the models above fail.");
     const on = new Set(r.route.fallback_on || ["rate_limited", "unavailable"]);
-    const boxes = cfg.fallback_classes.map(c => el("label", {}, el("input", { type: "checkbox", value: c, checked: on.has(c) }), " " + c.replaceAll("_", " "), "  "));
+    const boxes = cfg.fallback_classes.map(c => el("label", { style: "margin-right:10px;white-space:nowrap" }, el("input", { type: "checkbox", value: c, checked: on.has(c) }), " " + c.replaceAll("_", " ")));
     field(form, "Fall back when", el("div", {}, ...boxes));
     const attempts = field(form, "Max attempts", el("input", { type: "number", min: 1, value: r.route.retry.max_attempts || "", placeholder: "auto (2 or 3)" }));
     const preview = el("p", { className: "muted full" });
@@ -394,6 +659,7 @@ function editRoute(r) {
       route.fallback_on = f.length && !isDefault ? classes : undefined;
       const n = name.value.trim();
       if (!n) throw new Error("a route needs a name");
+      if (!route.deployments.length) throw new Error("a route needs at least one model");
       return ["PUT", "/api/config/routes/" + enc(n), { route }];
     };
   });
@@ -419,7 +685,7 @@ async function loadSettings() {
   const keep = field(form, "Keep request log (days)", el("input", { type: "number", min: 1, value: d.request_retention_days ?? "", placeholder: "30" }));
   form.append(el("p", { className: "muted full", textContent: "Limits here apply to every key that does not set its own." }));
   $("settingsForm").replaceChildren(form);
-  $("cfgInfo").textContent = `Configuration version ${cfg.version}` + (cfg.updated_at ? `, changed ${cfg.updated_at.replace("T", " ").slice(0, 19)} UTC` : "") +
+  $("cfgInfo").textContent = `Configuration version ${cfg.version}` + (cfg.updated_at ? `, changed ${when(cfg.updated_at)}` : "") +
     (cfg.imported_from ? `. First imported from ${cfg.imported_from}.` : ".");
   readSettings = () => {
     const n = (i) => numOrNull(i) || undefined;
@@ -434,7 +700,8 @@ $("sSave").onclick = async () => {
   catch (e) { $("err").textContent = e.message; }
 };
 $("sExport").onclick = async () => {
-  const res = await fetch("/api/config/export", { headers: { "Authorization": "Bearer " + $("token").value } });
+  const res = await fetch("/api/config/export", { headers: { "Authorization": "Bearer " + token } });
+  if (!res.ok) { $("err").textContent = "export failed: " + res.statusText; return; }
   const a = el("a", { href: URL.createObjectURL(await res.blob()), download: "gateway.yaml" });
   a.click(); URL.revokeObjectURL(a.href);
 };
@@ -449,12 +716,24 @@ async function load() {
   $("err").textContent = "";
   try { await loaders[tab](); } catch (e) { $("err").textContent = e.message; }
 }
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+// go switches tab. The tab is kept in the URL (#keys), so a reload or a
+// shared link opens the same tab.
+function go(name) {
+  if (!loaders[name]) name = "usage";
   document.querySelectorAll("nav button, section").forEach(x => x.classList.remove("on"));
-  b.classList.add("on"); tab = b.dataset.tab; $(tab).classList.add("on"); load();
-});
+  document.querySelector(`nav button[data-tab=${name}]`).classList.add("on");
+  tab = name; $(tab).classList.add("on");
+  if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+  load();
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => go(b.dataset.tab));
 $("since").onchange = $("group").onchange = load;
-load();
+// Live tabs refresh while visible, unless a dialog is open.
+setInterval(() => {
+  if ((tab === "usage" || tab === "requests") && !$("editor").open && document.visibilityState === "visible" && !$("app").hidden) load();
+}, 5000);
+window.onhashchange = () => { if (location.hash.slice(1) !== tab) go(location.hash.slice(1)); };
+go(location.hash.slice(1));
 </script>
 </body>
 </html>

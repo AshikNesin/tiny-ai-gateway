@@ -189,7 +189,12 @@ works by changing only its base URL and key.
 (`{"error":{"message","type","param","code"}}`) so SDKs raise their normal
 exception classes. Passthrough routes return the provider's error body
 unchanged; errors raised by the gateway itself on a passthrough route (401,
-429) use that provider's error shape.
+429) use that provider's error shape. On unified routes a provider's 401 or
+403 (the operator's provider key is wrong) becomes 502 with type
+`upstream_auth`, so the client is not told its own key is wrong (ADR-0023).
+Errors the gateway writes itself say what would work: an unknown model lists
+the providers and configured names; a key error says gateway keys start with
+`tgw_`; a paused route says it is tried again shortly.
 
 **Response headers added by the gateway.** `X-Gateway-Request-Id` on every
 response; on unified responses also `X-Gateway-Provider`, `X-Gateway-Model`
@@ -586,8 +591,16 @@ return `***`, so a stray log of a config struct cannot leak them. Several keys
 per provider are allowed, with weights, for rate-limit headroom and rotation.
 
 The admin API is protected by an admin token (`TINY_AIGW_ADMIN_TOKEN`). Without
-one it answers only loopback clients. The admin page asks for the token and
-keeps it in the browser's local storage.
+one it answers only loopback clients. The admin page asks for the token only
+when the API answers 401, and keeps it in the browser's local storage.
+
+**The admin page** (`internal/server/admin.html`, ADR-0017) is the main way to
+set the gateway up. Until a provider, a key and a first request exist, its
+Overview tab shows a three-step checklist. "Add provider" offers presets (the
+built-in providers need only a key; Ollama and LM Studio fill in their local
+URL). A new key is shown once with copyable snippets (curl, OpenAI and
+Anthropic environment variables) that use the data port's URL, which `serve`
+passes in as `Options.PublicURL`. Usage and Requests refresh every 5 seconds.
 
 ## 11. Reliability
 

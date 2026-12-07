@@ -121,7 +121,7 @@ func (d *DB) RecentRequests(limit int, keyID string) ([]RequestRow, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []RequestRow
+	out := []RequestRow{} // an empty list, not null, when there are none
 	for rows.Next() {
 		var r RequestRow
 		var ttft sql.NullInt64
@@ -163,7 +163,7 @@ func (d *DB) UsageSummary(since time.Time, groupBy string) ([]UsageGroup, error)
 		return nil, err
 	}
 	defer rows.Close()
-	var out []UsageGroup
+	out := []UsageGroup{}
 	for rows.Next() {
 		var g UsageGroup
 		if err := rows.Scan(&g.Group, &g.Requests, &g.Errors, &g.InputTokens, &g.OutputTokens, &g.CostUSD, &g.AvgTTFTms); err != nil {
@@ -205,7 +205,7 @@ func (d *DB) SeenModels(since time.Time) ([]SeenModel, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []SeenModel
+	out := []SeenModel{}
 	for rows.Next() {
 		var m SeenModel
 		if err := rows.Scan(&m.Provider, &m.UpstreamModel, &m.Requests, &m.InputTokens, &m.OutputTokens, &m.CostUSD, &m.LastSeen); err != nil {
