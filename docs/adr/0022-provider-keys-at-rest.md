@@ -33,9 +33,8 @@ wrong key.
 Without `TINY_AIGW_SECRET_KEY` the page refuses pasted keys and says how to turn
 it on; references keep working.
 
-The variable is named `TINY_AIGW_SECRET_KEY`, not `TINYGW_SECRET_KEY` like
-the flag overrides, at the owner's choice. It has no command-line flag on
-purpose: a flag's value shows in the process list (`ps`) to every user of
+The variable is `TINY_AIGW_SECRET_KEY`, with the same `TINY_AIGW_` prefix as
+every other setting. It has no command-line flag on purpose: a flag's value shows in the process list (`ps`) to every user of
 the machine.
 
 ## Alternatives considered

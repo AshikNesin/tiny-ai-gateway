@@ -341,3 +341,8 @@ last few config versions so a bad change can be rolled back from the page.
 `TINY_AIGW_SECRET_KEY` at the owner's request, before any release, so no
 compatibility alias was kept. It is read only from the environment, never a
 flag, so it does not show in `ps`.
+Then every other environment variable followed: the prefix is now
+`TINY_AIGW_` (`TINY_AIGW_DB`, `TINY_AIGW_CONFIG`, `TINY_AIGW_ADMIN_TOKEN`,
+`TINY_AIGW_KEY` for the lab and `loadgen`, ...). The old `TINYGW_` names are
+no longer read. Metric names keep their `tinygw_` prefix; renaming them
+would break dashboards for no gain.

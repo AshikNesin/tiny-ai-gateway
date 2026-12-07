@@ -9,7 +9,7 @@
 //	tiny-ai-gateway keys revoke <id>
 //
 // Every flag can also be set with an environment variable: -config is
-// TINYGW_CONFIG, -db is TINYGW_DB, and so on. See learn/01-http-and-proxies.md.
+// TINY_AIGW_CONFIG, -db is TINY_AIGW_DB, and so on. See learn/01-http-and-proxies.md.
 package main
 
 import (
@@ -70,7 +70,7 @@ func main() {
 
 // env returns the environment value for a flag, or def.
 func env(name, def string) string {
-	if v := os.Getenv("TINYGW_" + name); v != "" {
+	if v := os.Getenv("TINY_AIGW_" + name); v != "" {
 		return v
 	}
 	return def
@@ -82,8 +82,8 @@ type common struct {
 
 func commonFlags(fs *flag.FlagSet) common {
 	return common{
-		config: fs.String("config", env("CONFIG", "gateway.yaml"), "YAML file imported into an empty database on first start (TINYGW_CONFIG)"),
-		db:     fs.String("db", env("DB", "data/gateway.db"), "SQLite database (TINYGW_DB)"),
+		config: fs.String("config", env("CONFIG", "gateway.yaml"), "YAML file imported into an empty database on first start (TINY_AIGW_CONFIG)"),
+		db:     fs.String("db", env("DB", "data/gateway.db"), "SQLite database (TINY_AIGW_DB)"),
 	}
 }
 
@@ -99,11 +99,11 @@ func openDB(path string) (*db.DB, error) {
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	c := commonFlags(fs)
-	addr := fs.String("addr", env("ADDR", ":8080"), "public listen address (TINYGW_ADDR)")
-	adminAddr := fs.String("admin-addr", env("ADMIN_ADDR", "127.0.0.1:8081"), "admin listen address (TINYGW_ADMIN_ADDR)")
-	logRequests := fs.Bool("log-requests", env("LOG_REQUESTS", "true") == "true", "print one JSON line per request (TINYGW_LOG_REQUESTS)")
+	addr := fs.String("addr", env("ADDR", ":8080"), "public listen address (TINY_AIGW_ADDR)")
+	adminAddr := fs.String("admin-addr", env("ADMIN_ADDR", "127.0.0.1:8081"), "admin listen address (TINY_AIGW_ADMIN_ADDR)")
+	logRequests := fs.Bool("log-requests", env("LOG_REQUESTS", "true") == "true", "print one JSON line per request (TINY_AIGW_LOG_REQUESTS)")
 	fs.Parse(args)
-	token := os.Getenv("TINYGW_ADMIN_TOKEN")
+	token := os.Getenv("TINY_AIGW_ADMIN_TOKEN")
 
 	d, err := openDB(*c.db)
 	if err != nil {
@@ -154,7 +154,7 @@ func serve(args []string) error {
 	go func() { errc <- data.ListenAndServe() }()
 	go func() { errc <- admin.ListenAndServe() }()
 	if token == "" {
-		slog.Warn("TINYGW_ADMIN_TOKEN is not set: the admin API only answers loopback clients")
+		slog.Warn("TINY_AIGW_ADMIN_TOKEN is not set: the admin API only answers loopback clients")
 	}
 	slog.Info("tiny-ai-gateway started", "version", version, "addr", *addr, "admin", *adminAddr, "db", *c.db)
 

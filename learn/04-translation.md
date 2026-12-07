@@ -252,7 +252,7 @@ translate.
 Then try unified mode with a translated provider and look at the headers:
 
 ```bash
-curl -si localhost:8080/v1/chat/completions -H "Authorization: Bearer $TINYGW_KEY" \
+curl -si localhost:8080/v1/chat/completions -H "Authorization: Bearer $TINY_AIGW_KEY" \
   -d '{"model":"anthropic/claude-haiku-4-5","seed":1,"messages":[{"role":"user","content":"hi"}]}' | head -20
 ```
 
@@ -277,7 +277,7 @@ To watch the event translation without a real provider, use the lab setup
 from chapter 00 and a mock model:
 
 ```bash
-curl -N localhost:8080/v1/messages -H "x-api-key: $TINYGW_KEY" \
+curl -N localhost:8080/v1/messages -H "x-api-key: $TINY_AIGW_KEY" \
   -d '{"model":"mock/mock_tool_tokens3","max_tokens":50,"stream":true,
        "messages":[{"role":"user","content":"hi"}]}'
 ```

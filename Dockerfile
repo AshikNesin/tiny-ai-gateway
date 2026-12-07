@@ -10,12 +10,12 @@ RUN CGO_ENABLED=0 go build -ldflags "-s -w -X main.version=${VERSION}" -o /out/t
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/tiny-ai-gateway /tiny-ai-gateway
-# Data (SQLite, including the config) lives in a volume. TINYGW_CONFIG is
+# Data (SQLite, including the config) lives in a volume. TINY_AIGW_CONFIG is
 # imported once, on first start, if the file exists; provider keys can come
 # from environment variables alone. Set TINY_AIGW_SECRET_KEY to allow pasting
 # provider keys on the admin page (stored encrypted).
-ENV TINYGW_DB=/data/gateway.db TINYGW_CONFIG=/config/gateway.yaml \
-    TINYGW_ADDR=:8080 TINYGW_ADMIN_ADDR=:8081
+ENV TINY_AIGW_DB=/data/gateway.db TINY_AIGW_CONFIG=/config/gateway.yaml \
+    TINY_AIGW_ADDR=:8080 TINY_AIGW_ADMIN_ADDR=:8081
 VOLUME /data
 EXPOSE 8080 8081
 ENTRYPOINT ["/tiny-ai-gateway"]

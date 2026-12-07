@@ -45,7 +45,7 @@ for each, and the CLI has `config export` and `config import`.
 - **Zero configuration still works.** A built-in provider whose key variable
   is set is turned on with nothing stored (ADR-0018).
 - **Moving from the file.** The first time a database is used, an existing
-  `gateway.yaml` (the `-config` flag, `TINYGW_CONFIG`) is imported into it.
+  `gateway.yaml` (the `-config` flag, `TINY_AIGW_CONFIG`) is imported into it.
   After that the file is not read, and a warning at startup says so.
 - **YAML remains the exchange format**: `config export` writes it (backups,
   review, copying to another gateway) and `config import` reads it.

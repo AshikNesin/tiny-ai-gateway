@@ -381,7 +381,7 @@ edited; a YAML file is only an import and export format.
 | Provider API keys | References `env:NAME`, `file:/path` (or `value:...` for tests); or pasted and stored as `enc:...` (ADR-0022) | The deploy platform, or the admin page |
 | Virtual keys and their limits and budgets | SQLite, table `keys` | The admin page or the CLI |
 | Request log and spend | SQLite | The gateway itself |
-| Process settings (ports, paths) | Flags with `TINYGW_*` environment overrides | The deploy platform |
+| Process settings (ports, paths) | Flags with `TINY_AIGW_*` environment overrides | The deploy platform |
 | The master key for stored provider keys | `TINY_AIGW_SECRET_KEY` environment variable only, no flag (ADR-0022) | The deploy platform |
 
 **Changing the config.** Every edit, from the admin page or the CLI, goes
@@ -402,7 +402,7 @@ lost update is impossible. Deleting a provider, model or route that something
 still uses is refused, with the users named.
 
 **First start.** With an empty config (version 0), a YAML file given by
-`-config` or `TINYGW_CONFIG` is imported once and its path recorded in
+`-config` or `TINY_AIGW_CONFIG` is imported once and its path recorded in
 `config_meta.imported_from`. After that the file is not read; a warning is
 logged if it is still configured. With no file and no saved config, the
 gateway starts from the built-in catalog alone.
@@ -585,7 +585,7 @@ Provider keys are `secret.Secret` values whose `String()` and `MarshalJSON()`
 return `***`, so a stray log of a config struct cannot leak them. Several keys
 per provider are allowed, with weights, for rate-limit headroom and rotation.
 
-The admin API is protected by an admin token (`TINYGW_ADMIN_TOKEN`). Without
+The admin API is protected by an admin token (`TINY_AIGW_ADMIN_TOKEN`). Without
 one it answers only loopback clients. The admin page asks for the token and
 keeps it in the browser's local storage.
 
@@ -774,7 +774,7 @@ default, after v1 unless needed sooner.
 ```
 tiny-ai-gateway/
   cmd/
-    tiny-ai-gateway/   serve | check | keys create|list|revoke | config import|export; flags with TINYGW_* env overrides; signals
+    tiny-ai-gateway/   serve | check | keys create|list|revoke | config import|export; flags with TINY_AIGW_* env overrides; signals
     mockllm/           the mock provider as a program
     loadgen/           open-loop load generator (p50/p99)
   internal/

@@ -29,7 +29,7 @@ A change is finished only when all of these are true:
 
 - Follow release-hub's conventions: `http.ServeMux` with method patterns, one
   route table, an `Options` struct injected into `New`, flags with environment
-  overrides (`TINYGW_*`), `modernc.org/sqlite`, numbered migrations in
+  overrides (`TINY_AIGW_*`), `modernc.org/sqlite`, numbered migrations in
   `db/migrations/NNN-name.sql`, hand-written SQL (ADR-0016).
 - Standard library first (ADR-0013). Adding a dependency needs an ADR.
 - `internal/schema` imports nothing else from this module.
