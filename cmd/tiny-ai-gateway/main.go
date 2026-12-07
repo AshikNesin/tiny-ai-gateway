@@ -1,7 +1,9 @@
 // Command tiny-ai-gateway runs the gateway and manages its keys.
 //
 //	tiny-ai-gateway serve                 run the gateway
-//	tiny-ai-gateway check                 validate gateway.yaml and exit
+//	tiny-ai-gateway check                 validate the stored configuration and exit
+//	tiny-ai-gateway config export         print the configuration as YAML
+//	tiny-ai-gateway config import FILE    replace the configuration with a YAML file
 //	tiny-ai-gateway keys create -name ci  create a virtual key
 //	tiny-ai-gateway keys list
 //	tiny-ai-gateway keys revoke <id>
@@ -53,10 +55,12 @@ func main() {
 		err = check(args)
 	case "keys":
 		err = keys(args)
+	case "config":
+		err = configCmd(args)
 	case "version":
 		fmt.Println(version)
 	default:
-		err = fmt.Errorf("unknown command %q (serve, check, keys, version)", cmd)
+		err = fmt.Errorf("unknown command %q (serve, check, config, keys, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -78,7 +82,7 @@ type common struct {
 
 func commonFlags(fs *flag.FlagSet) common {
 	return common{
-		config: fs.String("config", env("CONFIG", "gateway.yaml"), "config file (TINYGW_CONFIG)"),
+		config: fs.String("config", env("CONFIG", "gateway.yaml"), "YAML file imported into an empty database on first start (TINYGW_CONFIG)"),
 		db:     fs.String("db", env("DB", "data/gateway.db"), "SQLite database (TINYGW_DB)"),
 	}
 }
@@ -133,7 +137,7 @@ func serve(args []string) error {
 	signal.Notify(hup, syscall.SIGHUP)
 	go func() {
 		for range hup {
-			if err := st.ReloadFile(); err != nil {
+			if err := st.Reload(); err != nil {
 				slog.Error("reload on SIGHUP failed; keeping the previous config", "err", err)
 			} else {
 				slog.Info("config reloaded on SIGHUP")
@@ -152,7 +156,7 @@ func serve(args []string) error {
 	if token == "" {
 		slog.Warn("TINYGW_ADMIN_TOKEN is not set: the admin API only answers loopback clients")
 	}
-	slog.Info("tiny-ai-gateway started", "version", version, "addr", *addr, "admin", *adminAddr, "config", *c.config)
+	slog.Info("tiny-ai-gateway started", "version", version, "addr", *addr, "admin", *adminAddr, "db", *c.db)
 
 	select {
 	case err := <-errc:
@@ -195,15 +199,21 @@ func check(args []string) error {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
 	c := commonFlags(fs)
 	fs.Parse(args)
-	f := &config.File{}
-	if b, err := os.ReadFile(*c.config); err == nil {
-		if f, err = config.Parse(b); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	d, err := openDB(*c.db)
+	if err != nil {
 		return err
-	} else {
-		fmt.Println("no", *c.config, "- using providers from environment variables only")
+	}
+	defer d.Close()
+	info, rows, err := d.LoadConfig()
+	if err != nil {
+		return err
+	}
+	f, err := config.FromRows(rows)
+	if err != nil {
+		return err
+	}
+	if info.Version == 0 {
+		fmt.Println("nothing configured yet: using providers from environment variables only")
 	}
 	s, err := config.Build(f, nil, nil)
 	if err != nil {
@@ -214,8 +224,64 @@ func check(args []string) error {
 		names = append(names, n)
 	}
 	slices.Sort(names)
-	fmt.Printf("ok: providers %v, %d models, %d routes\n", names, len(s.ModelNames), len(s.RouteNames))
+	fmt.Printf("ok: version %d, providers %v, %d models, %d routes\n", info.Version, names, len(s.ModelNames), len(s.RouteNames))
 	return nil
+}
+
+// configCmd moves the configuration in and out of the database as YAML.
+// A running gateway notices an import within about a second.
+func configCmd(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: config export | config import [-replace] FILE")
+	}
+	sub, args := args[0], args[1:]
+	fs := flag.NewFlagSet("config "+sub, flag.ExitOnError)
+	c := commonFlags(fs)
+	replace := fs.Bool("replace", false, "import: replace a configuration that already exists")
+	fs.Parse(args)
+	d, err := openDB(*c.db)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	switch sub {
+	case "export":
+		_, rows, err := d.LoadConfig()
+		if err != nil {
+			return err
+		}
+		f, err := config.FromRows(rows)
+		if err != nil {
+			return err
+		}
+		b, err := config.Export(f)
+		if err == nil {
+			_, err = os.Stdout.Write(b)
+		}
+		return err
+	case "import":
+		if fs.NArg() != 1 {
+			return errors.New("usage: config import [-replace] FILE")
+		}
+		b, err := os.ReadFile(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		v, err := d.ConfigVersion()
+		if err != nil {
+			return err
+		}
+		if v > 0 && !*replace {
+			return errors.New("the database already has a configuration; add -replace to overwrite it (export it first to keep a copy)")
+		}
+		nv, err := server.Import(d, nil, b, v, fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("imported %s as version %d (a running gateway picks it up within a second)\n", fs.Arg(0), nv)
+		return nil
+	}
+	return fmt.Errorf("unknown config command %q (export, import)", sub)
 }
 
 func keys(args []string) error {

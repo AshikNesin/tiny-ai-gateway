@@ -7,6 +7,7 @@ appears in a chapter.
 | --- | --- | --- |
 | Adapter | The package that converts between the canonical schema and one provider's wire format | 04 |
 | ADR | Architecture decision record: one file per decision, with the alternatives rejected | docs/adr |
+| AES-GCM | A standard way to encrypt data with a key so that any change to the stored result is detected | 12 |
 | Alias | See route | 07 |
 | Authentication | Proving who a caller is | 06 |
 | Authorization | Deciding what an identified caller may do | 06 |
@@ -27,6 +28,8 @@ appears in a chapter.
 | Control plane | The parts that decide what the data plane should do: config, keys, UI | 00 |
 | Cooldown | Parking a deployment after a 429 until its `Retry-After` time | 07 |
 | Coordinated omission | A load-testing flaw where the tool sends less when the server slows, hiding the slowness | 11 |
+| CSRF | Cross-site request forgery: a web page making the visitor's browser send a request to another site | 12 |
+| Data at rest | Data stored on a disk, as opposed to moving over a network | 12 |
 | Data plane | The code path every request runs through | 00 |
 | Deployment | One concrete target: provider, upstream model and key | 07 |
 | DNS rebinding | A hostname that resolves to a safe address when checked and an internal one when used | 12 |
@@ -46,8 +49,11 @@ appears in a chapter.
 | HTTP/2 multiplexing | Many independent request streams over one connection | 01 |
 | Immutable | Never modified after it is built | 05 |
 | Jitter | Randomness added to retry delays so clients do not retry in step | 07 |
+| Master key | The secret (`TINYGW_SECRET_KEY`) that encrypts stored provider keys; it is never stored itself | 12 |
 | Mock (`mockllm`) | A fake provider with controllable timing and failures | 11 |
+| Nonce | A number used once: random bytes that make each encryption of the same data different | 12 |
 | Open-loop load | Load sent on a fixed schedule whatever the server's speed, which avoids coordinated omission | 11 |
+| Optimistic concurrency | Saving only if the data still has the version that was read; otherwise refusing with a conflict | 05 |
 | p50, p99 | The latency that 50% or 99% of requests are at or below | 10 |
 | Passthrough | Forwarding a provider-native request with only auth replaced | 04 |
 | Provider | A company or server that runs models: OpenAI, Anthropic, Ollama | 02 |

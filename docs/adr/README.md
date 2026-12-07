@@ -20,7 +20,7 @@ Rules:
 | [0003](0003-single-binary-sqlite.md) | One binary with SQLite; no Redis or Postgres | Accepted |
 | [0004](0004-canonical-schema.md) | OpenAI Chat Completions is the canonical schema | Accepted |
 | [0005](0005-passthrough-first.md) | Passthrough first, translation second | Accepted |
-| [0006](0006-config-and-snapshot.md) | YAML for topology, SQLite for runtime state, one immutable snapshot | Accepted |
+| [0006](0006-config-and-snapshot.md) | YAML for topology, SQLite for runtime state, one immutable snapshot | Accepted; decision 1 superseded by 0021 |
 | [0007](0007-virtual-keys.md) | Virtual keys are prefixed, random and stored as SHA-256 | Accepted |
 | [0008](0008-streaming-loop-and-sse-parser.md) | Hand-written SSE parser and a single-loop stream | Accepted |
 | [0009](0009-retries-and-breakers.md) | Retries only before the commit point; breakers per deployment | Accepted |
@@ -35,6 +35,8 @@ Rules:
 | [0018](0018-simple-to-point-at.md) | Provider keys from the environment, provider in the URL or the model name | Accepted |
 | [0019](0019-anthropic-format-endpoint.md) | Serve the unified API in Anthropic's format too, forwarding when the provider is Anthropic | Accepted |
 | [0020](0020-website.md) | A static project website in `website/`, with simulated demos | Accepted |
+| [0021](0021-config-in-sqlite.md) | Providers, models and routes live in SQLite and are edited on the admin page | Accepted |
+| [0022](0022-provider-keys-at-rest.md) | Provider keys: environment references, or pasted and stored encrypted | Accepted |
 
 0006 and 0012 were "Proposed" until the owner accepted the recommended
 answers to the PRD's open questions on 2026-12-06.

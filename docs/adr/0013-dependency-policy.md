@@ -18,7 +18,7 @@ modules are allowed at runtime:
 | Module | Used for | Why not the standard library |
 | --- | --- | --- |
 | `modernc.org/sqlite` | Storage | There is no SQLite in the standard library; this driver is pure Go |
-| A YAML parser (`gopkg.in/yaml.v3` or successor) | `gateway.yaml` | No YAML in the standard library |
+| A YAML parser (`gopkg.in/yaml.v3` or successor) | Importing and exporting the config (ADR-0021) | No YAML in the standard library |
 | `prometheus/client_golang` | `/metrics` | Histograms and the exposition format are fiddly to get right |
 
 `sqlc` is used as a build-time tool. Adding any other dependency requires a

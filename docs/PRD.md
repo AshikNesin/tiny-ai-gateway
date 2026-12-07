@@ -83,15 +83,15 @@ harness that measures them.
 
 **Operator**
 
-- As the operator, I deploy one Docker image with one volume and one config
-  file, and the gateway is serving within a second.
+- As the operator, I deploy one Docker image with one volume, and the
+  gateway is serving within a second.
 - As the operator, I create a key for a new app with one command, and the
   secret is shown once and never stored.
 - As the operator, I revoke a key and it stops working within a second,
   without a restart.
-- As the operator, I change a route in `gateway.yaml` and the gateway picks it
-  up without dropping in-flight streams. A broken edit is rejected and the old
-  config keeps serving.
+- As the operator, I change a route on the admin page and the gateway picks it
+  up without dropping in-flight streams. A broken edit is rejected before it is
+  saved and the old config keeps serving.
 - As the operator, I see this month's spend per key and per model.
 - As the operator, I find one request by its id and see what happened to it:
   which provider, how many attempts, how long, how many tokens, what error.
@@ -169,7 +169,7 @@ Priority: **P0** must ship in v1. **P1** should ship in v1. **P2** is after v1.
 
 | ID | Requirement | Priority |
 | --- | --- | --- |
-| F32 | Hot reload of `gateway.yaml` on SIGHUP or file change; an invalid file is rejected and the old config stays | P0 |
+| F32 | Providers, models, routes and settings are edited on the admin page and take effect without a restart; an invalid change is refused before it is saved, and a concurrent change is refused with a conflict (ADR-0021) | P0 |
 | F33 | Single static binary and a small Docker image; `/health` endpoint | P0 |
 | F34 | Graceful shutdown: stop accepting, let streams finish up to a deadline, flush the usage queue | P0 |
 
@@ -225,8 +225,9 @@ hosted gateway without copying one (ADR-0018).
 3. Should prompts and responses ever be stored? *Assumed: off, with a per-key
    opt-in after v1.*
 4. Is the YAML-plus-SQLite split right, or should providers and routes also
-   live in SQLite and be edited in the UI, as release-hub does? *Assumed: the
-   split (ADR-0006).*
+   live in SQLite and be edited in the UI, as release-hub does? *Decided: all
+   of it lives in SQLite and is edited on the admin page; YAML is for import
+   and export (ADR-0021, superseding that part of ADR-0006).*
 5. Should Claude-native tools reach non-Anthropic models? *Assumed: not in v1;
    it needs an Anthropic-compatible unified edge (F9). Built after v1 at the
    owner's request (ADR-0019).*

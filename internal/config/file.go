@@ -16,34 +16,45 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// File is gateway.yaml as written.
+// File is the whole configuration. It is stored as rows in SQLite (see
+// store.go, ADR-0021) and read from or written to YAML only by import and
+// export.
 type File struct {
-	Providers   []ProviderFile       `yaml:"providers"`
-	Models      []ModelFile          `yaml:"models"`
-	Routes      map[string]RouteFile `yaml:"routes"`
-	Passthrough map[string]string    `yaml:"passthrough"` // "openai" -> provider name
-	Defaults    DefaultsFile         `yaml:"defaults"`
+	Providers   []ProviderFile       `yaml:"providers,omitempty"`
+	Models      []ModelFile          `yaml:"models,omitempty"`
+	Routes      map[string]RouteFile `yaml:"routes,omitempty"`
+	Passthrough map[string]string    `yaml:"passthrough,omitempty"` // "openai" -> provider name
+	Defaults    DefaultsFile         `yaml:"defaults,omitempty"`
 	// AutoProviders adds every built-in provider whose API key variable is
 	// set (see catalog.go). Default true.
-	AutoProviders *bool `yaml:"auto_providers"`
+	AutoProviders *bool `yaml:"auto_providers,omitempty"`
 }
 
 // ProviderFile is one upstream API.
 type ProviderFile struct {
-	Name         string       `yaml:"name"`
-	Kind         string       `yaml:"kind"` // openai_compatible | anthropic | gemini
-	BaseURL      string       `yaml:"base_url"`
-	Keys         []KeyRefFile `yaml:"keys"`
-	AllowPrivate bool         `yaml:"allow_private"`
-	Timeouts     TimeoutsFile `yaml:"timeouts"`
-	Quirks       QuirksFile   `yaml:"quirks"`
+	Name         string       `yaml:"name" json:"name"`
+	Kind         string       `yaml:"kind,omitempty" json:"kind,omitempty"` // openai_compatible | anthropic | gemini
+	BaseURL      string       `yaml:"base_url,omitempty" json:"base_url,omitempty"`
+	Keys         []KeyRefFile `yaml:"keys,omitempty" json:"keys,omitempty"`
+	AllowPrivate bool         `yaml:"allow_private,omitempty" json:"allow_private,omitempty"`
+	Timeouts     TimeoutsFile `yaml:"timeouts,omitempty" json:"timeouts"`
+	Quirks       QuirksFile   `yaml:"quirks,omitempty" json:"quirks"`
 }
 
 // KeyRefFile is a provider key reference, written either as a bare string
 // ("env:OPENAI_API_KEY") or as {ref, weight}.
 type KeyRefFile struct {
-	Ref    string `yaml:"ref"`
-	Weight int    `yaml:"weight"`
+	Ref    string `yaml:"ref" json:"ref"`
+	Weight int    `yaml:"weight,omitempty" json:"weight,omitempty"`
+}
+
+// MarshalYAML writes a key with the default weight as a bare string.
+func (k KeyRefFile) MarshalYAML() (any, error) {
+	if k.Weight <= 1 {
+		return k.Ref, nil
+	}
+	type plain KeyRefFile
+	return plain(k), nil
 }
 
 // UnmarshalYAML accepts both the string and the mapping form.
@@ -58,86 +69,86 @@ func (k *KeyRefFile) UnmarshalYAML(n *yaml.Node) error {
 
 // QuirksFile lists known differences of OpenAI-compatible providers.
 type QuirksFile struct {
-	NoStreamOptions bool `yaml:"no_stream_options"` // rejects stream_options
+	NoStreamOptions bool `yaml:"no_stream_options,omitempty" json:"no_stream_options,omitempty"` // rejects stream_options
 }
 
 // TimeoutsFile holds the three stream timeouts (learn/03-streaming-and-sse.md). Zero = default.
 type TimeoutsFile struct {
-	Connect Duration `yaml:"connect"`
-	Headers Duration `yaml:"headers"`
-	Idle    Duration `yaml:"idle"`
-	Total   Duration `yaml:"total"`
+	Connect Duration `yaml:"connect,omitempty" json:"connect,omitempty"`
+	Headers Duration `yaml:"headers,omitempty" json:"headers,omitempty"`
+	Idle    Duration `yaml:"idle,omitempty" json:"idle,omitempty"`
+	Total   Duration `yaml:"total,omitempty" json:"total,omitempty"`
 }
 
 // ModelFile is one model a client can name.
 type ModelFile struct {
-	Name             string         `yaml:"name"`
-	Provider         string         `yaml:"provider"`
-	UpstreamModel    string         `yaml:"upstream_model"`
-	Caps             CapsFile       `yaml:"caps"`
-	Price            PriceFile      `yaml:"price"`
-	Timeouts         TimeoutsFile   `yaml:"timeouts"`
-	ReasoningBudgets map[string]int `yaml:"reasoning_budgets"` // effort -> thinking tokens
-	DefaultMaxTokens int            `yaml:"default_max_tokens"`
+	Name             string         `yaml:"name" json:"name"`
+	Provider         string         `yaml:"provider" json:"provider"`
+	UpstreamModel    string         `yaml:"upstream_model,omitempty" json:"upstream_model,omitempty"`
+	Caps             CapsFile       `yaml:"caps,omitempty" json:"caps"`
+	Price            PriceFile      `yaml:"price,omitempty" json:"price"`
+	Timeouts         TimeoutsFile   `yaml:"timeouts,omitempty" json:"timeouts"`
+	ReasoningBudgets map[string]int `yaml:"reasoning_budgets,omitempty" json:"reasoning_budgets,omitempty"` // effort -> thinking tokens
+	DefaultMaxTokens int            `yaml:"default_max_tokens,omitempty" json:"default_max_tokens,omitempty"`
 }
 
 // CapsFile declares what a model can do. Unset means "assume yes"; only an
 // explicit false removes the model from candidates.
 type CapsFile struct {
-	Tools     *bool `yaml:"tools"`
-	Vision    *bool `yaml:"vision"`
-	Reasoning *bool `yaml:"reasoning"`
-	Embedding bool  `yaml:"embedding"`
+	Tools     *bool `yaml:"tools,omitempty" json:"tools,omitempty"`
+	Vision    *bool `yaml:"vision,omitempty" json:"vision,omitempty"`
+	Reasoning *bool `yaml:"reasoning,omitempty" json:"reasoning,omitempty"`
+	Embedding bool  `yaml:"embedding,omitempty" json:"embedding,omitempty"`
 }
 
 // PriceFile is USD per million tokens. Cached and cache-write prices
 // default to the input price.
 type PriceFile struct {
-	InputPerMTok       float64  `yaml:"input_per_mtok"`
-	OutputPerMTok      float64  `yaml:"output_per_mtok"`
-	CachedInputPerMTok *float64 `yaml:"cached_input_per_mtok"`
-	CacheWritePerMTok  *float64 `yaml:"cache_write_per_mtok"`
+	InputPerMTok       float64  `yaml:"input_per_mtok,omitempty" json:"input_per_mtok"`
+	OutputPerMTok      float64  `yaml:"output_per_mtok,omitempty" json:"output_per_mtok"`
+	CachedInputPerMTok *float64 `yaml:"cached_input_per_mtok,omitempty" json:"cached_input_per_mtok,omitempty"`
+	CacheWritePerMTok  *float64 `yaml:"cache_write_per_mtok,omitempty" json:"cache_write_per_mtok,omitempty"`
 }
 
 // RouteFile maps an alias to weighted deployments.
 type RouteFile struct {
-	Deployments []RouteTargetFile `yaml:"deployments"`
-	Retry       RetryFile         `yaml:"retry"`
-	Fallback    []string          `yaml:"fallback"`
-	FallbackOn  []string          `yaml:"fallback_on"`
+	Deployments []RouteTargetFile `yaml:"deployments" json:"deployments"`
+	Retry       RetryFile         `yaml:"retry,omitempty" json:"retry"`
+	Fallback    []string          `yaml:"fallback,omitempty" json:"fallback,omitempty"`
+	FallbackOn  []string          `yaml:"fallback_on,omitempty" json:"fallback_on,omitempty"`
 }
 
 // RouteTargetFile is one weighted model in a route.
 type RouteTargetFile struct {
-	Model  string `yaml:"model"`
-	Weight int    `yaml:"weight"`
+	Model  string `yaml:"model" json:"model"`
+	Weight int    `yaml:"weight,omitempty" json:"weight,omitempty"`
 }
 
 // RetryFile tunes retries for a route.
 type RetryFile struct {
-	MaxAttempts int      `yaml:"max_attempts"`
-	BackoffBase Duration `yaml:"backoff_base"`
-	BackoffMax  Duration `yaml:"backoff_max"`
+	MaxAttempts int      `yaml:"max_attempts,omitempty" json:"max_attempts,omitempty"`
+	BackoffBase Duration `yaml:"backoff_base,omitempty" json:"backoff_base,omitempty"`
+	BackoffMax  Duration `yaml:"backoff_max,omitempty" json:"backoff_max,omitempty"`
 }
 
 // DefaultsFile holds gateway-wide defaults.
 type DefaultsFile struct {
-	KeyLimits            LimitsFile   `yaml:"key_limits"`
-	RequestRetentionDays int          `yaml:"request_retention_days"`
-	RetryBudgetRatio     float64      `yaml:"retry_budget_ratio"`
-	MaxInflightBodyBytes ByteSize     `yaml:"max_inflight_body_bytes"`
-	Timeouts             TimeoutsFile `yaml:"timeouts"`
+	KeyLimits            LimitsFile   `yaml:"key_limits,omitempty" json:"key_limits"`
+	RequestRetentionDays int          `yaml:"request_retention_days,omitempty" json:"request_retention_days,omitempty"`
+	RetryBudgetRatio     float64      `yaml:"retry_budget_ratio,omitempty" json:"retry_budget_ratio,omitempty"`
+	MaxInflightBodyBytes ByteSize     `yaml:"max_inflight_body_bytes,omitempty" json:"max_inflight_body_bytes,omitempty"`
+	Timeouts             TimeoutsFile `yaml:"timeouts,omitempty" json:"timeouts"`
 }
 
 // LimitsFile is the default per-key limits. Zero means unlimited.
 type LimitsFile struct {
-	RPM          int64    `yaml:"rpm"`
-	TPM          int64    `yaml:"tpm"`
-	Concurrency  int64    `yaml:"concurrency"`
-	MaxBodyBytes ByteSize `yaml:"max_body_bytes"`
+	RPM          int64    `yaml:"rpm,omitempty" json:"rpm,omitempty"`
+	TPM          int64    `yaml:"tpm,omitempty" json:"tpm,omitempty"`
+	Concurrency  int64    `yaml:"concurrency,omitempty" json:"concurrency,omitempty"`
+	MaxBodyBytes ByteSize `yaml:"max_body_bytes,omitempty" json:"max_body_bytes,omitempty"`
 }
 
-// Parse decodes YAML, rejecting unknown fields so typos are errors.
+// Parse decodes YAML (an import), rejecting unknown fields so typos are errors.
 func Parse(b []byte) (*File, error) {
 	var f File
 	dec := yaml.NewDecoder(strings.NewReader(string(b)))
@@ -160,6 +171,24 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
+// MarshalYAML writes a Duration back as "30s", so an edited file stays readable.
+func (d Duration) MarshalYAML() (any, error) { return time.Duration(d).String(), nil }
+
+// MarshalJSON and UnmarshalJSON use the same "30s" form in the admin API.
+func (d Duration) MarshalJSON() ([]byte, error) {
+	return strconv.AppendQuote(nil, time.Duration(d).String()), nil
+}
+
+func (d *Duration) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return fmt.Errorf("duration must be a string such as \"30s\"")
+	}
+	v, err := time.ParseDuration(s)
+	*d = Duration(v)
+	return err
+}
+
 // ByteSize is a size written as "25MB", "512KB" or a plain number of bytes.
 type ByteSize int64
 
@@ -170,6 +199,18 @@ func (b *ByteSize) UnmarshalYAML(n *yaml.Node) error {
 	}
 	*b = ByteSize(v)
 	return nil
+}
+
+// MarshalYAML writes a ByteSize as "25MB" when it is a whole number of
+// MB or KB, so an exported file reads like a hand-written one.
+func (b ByteSize) MarshalYAML() (any, error) {
+	switch {
+	case b > 0 && b%(1<<20) == 0:
+		return strconv.FormatInt(int64(b)>>20, 10) + "MB", nil
+	case b > 0 && b%(1<<10) == 0:
+		return strconv.FormatInt(int64(b)>>10, 10) + "KB", nil
+	}
+	return int64(b), nil
 }
 
 // ParseByteSize parses "25MB", "512KB", "1GB" or "1048576" (powers of 1024).

@@ -1,6 +1,6 @@
 # 0006. YAML for topology, SQLite for runtime state, one immutable snapshot
 
-- Status: Accepted (2026-12-06, owner accepted the recommendation)
+- Status: Accepted (2026-12-06, owner accepted the recommendation). Decision 1 superseded by [0021](0021-config-in-sqlite.md) on 2026-12-07: topology now lives in SQLite. Decisions 2 to 5 stand.
 - Date: 2026-12-06
 - Learn: [05 Config and snapshots](../../learn/05-config-and-snapshots.md)
 

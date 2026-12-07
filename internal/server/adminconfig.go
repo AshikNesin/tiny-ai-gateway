@@ -1,0 +1,532 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/ashiknesin/tiny-ai-gateway/db"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/edge"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/provider"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/secret"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/upstream"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
+)
+
+// The configuration is edited on the admin page and stored in SQLite
+// (ADR-0021). Every change goes through State.Change: it is checked
+// against the version the page loaded, validated by building a snapshot,
+// then saved and served at once.
+
+func (s *Server) adminConfigRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/config/all", s.adminConfigAll)
+	mux.HandleFunc("GET /api/config/export", s.adminConfigExport)
+	mux.HandleFunc("PUT /api/config/providers/{name}", s.adminPutProvider)
+	mux.HandleFunc("DELETE /api/config/providers/{name}", s.adminDeleteProvider)
+	mux.HandleFunc("PUT /api/config/models/{name}", s.adminPutModel)
+	mux.HandleFunc("DELETE /api/config/models/{name}", s.adminDeleteModel)
+	mux.HandleFunc("PUT /api/config/routes/{name}", s.adminPutRoute)
+	mux.HandleFunc("DELETE /api/config/routes/{name}", s.adminDeleteRoute)
+	mux.HandleFunc("PUT /api/config/settings", s.adminPutSettings)
+	mux.HandleFunc("POST /api/config/models/{name}/test", s.adminTestModel)
+}
+
+// provKeyView describes one provider key without revealing it.
+type provKeyView struct {
+	Label  string `json:"label"` // "env:ANTHROPIC_API_KEY", "stored (encrypted)"
+	Weight int    `json:"weight,omitempty"`
+}
+
+type providerView struct {
+	Name         string              `json:"name"`
+	Kind         string              `json:"kind"`
+	BaseURL      string              `json:"base_url"`
+	AllowPrivate bool                `json:"allow_private"`
+	Keys         []provKeyView       `json:"keys"`
+	Quirks       config.QuirksFile   `json:"quirks"`
+	Timeouts     config.TimeoutsFile `json:"timeouts"`
+	// Source is "saved" for an entry in the configuration, or "environment"
+	// for a built-in provider turned on only by its key variable.
+	Source string   `json:"source"`
+	UsedBy []string `json:"used_by"`
+}
+
+type modelView struct {
+	config.ModelFile
+	UsedBy []string `json:"used_by"`
+}
+
+type routeView struct {
+	Name   string           `json:"name"`
+	Route  config.RouteFile `json:"route"`
+	UsedBy []string         `json:"used_by"`
+}
+
+// unpriced is a provider and model that requests went to, with no price,
+// so its cost is recorded as zero.
+type unpriced struct {
+	db.SeenModel
+	Model string `json:"model,omitempty"` // the configured model, if it has no price
+}
+
+func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
+	f, info, err := s.st.Current()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	keys, err := s.db.ListKeys()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	snap := s.st.Load()
+	provs := []providerView{}
+	saved := map[string]bool{}
+	for _, p := range f.Providers {
+		saved[p.Name] = true
+		pv := providerView{Name: p.Name, Kind: p.Kind, BaseURL: p.BaseURL, AllowPrivate: p.AllowPrivate, Keys: []provKeyView{},
+			Quirks: p.Quirks, Timeouts: p.Timeouts, Source: "saved", UsedBy: providerUsedBy(f, p.Name)}
+		if sp := snap.Providers[p.Name]; sp != nil { // catalog defaults filled in
+			pv.Kind, pv.BaseURL = sp.Kind, sp.BaseURL
+		}
+		for _, k := range p.Keys {
+			pv.Keys = append(pv.Keys, provKeyView{secret.Describe(k.Ref), k.Weight})
+		}
+		if len(p.Keys) == 0 {
+			if k, ok := config.Catalog[p.Name]; ok {
+				pv.Keys = append(pv.Keys, provKeyView{Label: "env:" + strings.Join(k.Env, " or env:")})
+			}
+		}
+		provs = append(provs, pv)
+	}
+	for _, name := range sortedNames(snap.Providers) {
+		if p := snap.Providers[name]; !saved[name] {
+			pv := providerView{Name: name, Kind: p.Kind, BaseURL: p.BaseURL, Source: "environment", UsedBy: providerUsedBy(f, name)}
+			if k, ok := config.Catalog[name]; ok {
+				pv.Keys = []provKeyView{{Label: "env:" + strings.Join(k.Env, " or env:")}}
+			}
+			provs = append(provs, pv)
+		}
+	}
+	models := make([]modelView, 0, len(f.Models))
+	for _, m := range f.Models {
+		models = append(models, modelView{m, usedBy(f, keys, m.Name)})
+	}
+	routes := make([]routeView, 0, len(f.Routes))
+	for _, name := range sortedNames(f.Routes) {
+		routes = append(routes, routeView{name, f.Routes[name], usedBy(f, keys, name)})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"version": info.Version, "updated_at": info.UpdatedAt, "imported_from": info.ImportedFrom,
+		"providers": provs, "models": models, "routes": routes,
+		"settings":         config.Settings{AutoProviders: f.AutoProviders, Passthrough: f.Passthrough, Defaults: f.Defaults},
+		"unpriced":         s.unpriced(snap),
+		"can_store_keys":   secret.CanSeal(),
+		"catalog":          sortedNames(config.Catalog),
+		"provider_kinds":   []string{config.KindOpenAI, config.KindAnthropic, config.KindGemini},
+		"fallback_classes": []string{"rate_limited", "unavailable", "timeout", "connect", "upstream_auth", "context_length_exceeded"},
+	})
+}
+
+// adminConfigExport returns the configuration as YAML, for a backup or to
+// copy it to another gateway. Keys appear as their references: env names,
+// or ciphertext that only the same TINYGW_SECRET_KEY can open.
+func (s *Server) adminConfigExport(w http.ResponseWriter, r *http.Request) {
+	f, _, err := s.st.Current()
+	if err == nil {
+		var b []byte
+		if b, err = config.Export(f); err == nil {
+			w.Header().Set("Content-Type", "application/yaml")
+			w.Header().Set("Content-Disposition", `attachment; filename="gateway.yaml"`)
+			w.Write(b)
+			return
+		}
+	}
+	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+}
+
+func sortedNames[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// usedBy lists what refers to a model or route name: routes that deploy
+// it, routes that fall back to it, and active keys that allow it by name.
+// A name in use cannot be deleted.
+func usedBy(f *config.File, keys []db.KeyRecord, name string) []string {
+	out := []string{}
+	for rn, rt := range f.Routes {
+		for _, d := range rt.Deployments {
+			if d.Model == name {
+				out = append(out, "route "+rn)
+				break
+			}
+		}
+		if slices.Contains(rt.Fallback, name) {
+			out = append(out, "fallback of "+rn)
+		}
+	}
+	for _, k := range keys {
+		if k.RevokedAt == nil && slices.Contains(k.Models, name) {
+			out = append(out, "key "+k.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func providerUsedBy(f *config.File, name string) []string {
+	out := []string{}
+	for _, m := range f.Models {
+		if m.Provider == name {
+			out = append(out, "model "+m.Name)
+		}
+	}
+	return out
+}
+
+// unpriced finds models used in the last 30 days that have no price.
+func (s *Server) unpriced(snap *config.Snapshot) []unpriced {
+	seen, err := s.db.SeenModels(s.now().Add(-30 * 24 * time.Hour))
+	if err != nil {
+		return nil
+	}
+	out := []unpriced{}
+	for _, sm := range seen {
+		if snap.Providers[sm.Provider] == nil {
+			continue // a provider since removed
+		}
+		m := snap.ModelForUpstream(sm.Provider, sm.UpstreamModel)
+		if m != nil && (m.Price.Input > 0 || m.Price.Output > 0) {
+			continue
+		}
+		u := unpriced{SeenModel: sm}
+		if m != nil {
+			u.Model = m.Name
+		}
+		out = append(out, u)
+	}
+	return out
+}
+
+// keyInput is one provider key as the admin page sends it: keep an
+// existing key (by position, since the page never sees its value), name an
+// environment variable or file, or paste a key to be stored encrypted.
+type keyInput struct {
+	Keep   *int   `json:"keep,omitempty"`
+	Env    string `json:"env,omitempty"`
+	File   string `json:"file,omitempty"`
+	Paste  string `json:"paste,omitempty"`
+	Weight int    `json:"weight,omitempty"`
+}
+
+type providerInput struct {
+	Kind         string              `json:"kind"`
+	BaseURL      string              `json:"base_url"`
+	AllowPrivate bool                `json:"allow_private"`
+	Keys         []keyInput          `json:"keys"`
+	Quirks       config.QuirksFile   `json:"quirks"`
+	Timeouts     config.TimeoutsFile `json:"timeouts"`
+}
+
+// editRequest is the body of every change: the version the page loaded,
+// and for PUT the new value.
+type editRequest struct {
+	Version  int64             `json:"version"`
+	Provider *providerInput    `json:"provider"`
+	Model    *config.ModelFile `json:"model"`
+	Route    *config.RouteFile `json:"route"`
+	Settings *config.Settings  `json:"settings"`
+}
+
+func readEdit(w http.ResponseWriter, r *http.Request) (editRequest, bool) {
+	var in editRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+		return in, false
+	}
+	return in, true
+}
+
+// change runs apply through State.Change and maps its errors to status codes.
+func (s *Server) change(w http.ResponseWriter, in editRequest, apply func(f *config.File) error) {
+	v, err := s.st.Change(in.Version, apply)
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]any{"version": v})
+	case errors.Is(err, ErrStale):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+	case errors.Is(err, errNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")})
+	case errors.Is(err, ErrInvalid):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")})
+	default:
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+}
+
+var errNotFound = errors.New("not found")
+
+func (s *Server) adminPutProvider(w http.ResponseWriter, r *http.Request) {
+	in, ok := readEdit(w, r)
+	if !ok {
+		return
+	}
+	if in.Provider == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body needs a provider"})
+		return
+	}
+	name, p := r.PathValue("name"), in.Provider
+	s.change(w, in, func(f *config.File) error {
+		i := slices.IndexFunc(f.Providers, func(x config.ProviderFile) bool { return x.Name == name })
+		var old []config.KeyRefFile
+		if i >= 0 {
+			old = f.Providers[i].Keys
+		}
+		keys := []config.KeyRefFile{}
+		for _, k := range p.Keys {
+			ref := ""
+			switch {
+			case k.Keep != nil:
+				if *k.Keep < 0 || *k.Keep >= len(old) {
+					return errors.New("unknown key to keep")
+				}
+				ref = old[*k.Keep].Ref
+			case k.Env != "":
+				ref = "env:" + strings.TrimSpace(k.Env)
+			case k.File != "":
+				ref = "file:" + strings.TrimSpace(k.File)
+			case k.Paste != "":
+				sealed, err := secret.Seal(k.Paste)
+				if err != nil {
+					return err
+				}
+				ref = sealed
+			default:
+				continue
+			}
+			keys = append(keys, config.KeyRefFile{Ref: ref, Weight: k.Weight})
+		}
+		pf := config.ProviderFile{Name: name, Kind: p.Kind, BaseURL: strings.TrimSpace(p.BaseURL), Keys: keys,
+			AllowPrivate: p.AllowPrivate, Quirks: p.Quirks, Timeouts: p.Timeouts}
+		if i >= 0 {
+			f.Providers[i] = pf
+		} else {
+			f.Providers = append(f.Providers, pf)
+		}
+		return nil
+	})
+}
+
+func (s *Server) adminDeleteProvider(w http.ResponseWriter, r *http.Request) {
+	in, ok := readEdit(w, r)
+	if !ok {
+		return
+	}
+	name := r.PathValue("name")
+	s.change(w, in, func(f *config.File) error {
+		i := slices.IndexFunc(f.Providers, func(x config.ProviderFile) bool { return x.Name == name })
+		if i < 0 {
+			return fmt.Errorf("provider %q: %w", name, errNotFound)
+		}
+		if used := providerUsedBy(f, name); len(used) > 0 {
+			return errors.New(name + " is still used by " + strings.Join(used, ", "))
+		}
+		f.Providers = slices.Delete(f.Providers, i, i+1)
+		return nil
+	})
+}
+
+func (s *Server) adminPutModel(w http.ResponseWriter, r *http.Request) {
+	in, ok := readEdit(w, r)
+	if !ok {
+		return
+	}
+	name := r.PathValue("name")
+	if in.Model == nil || (in.Model.Name != "" && in.Model.Name != name) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body needs a model whose name matches the URL (renaming is not supported)"})
+		return
+	}
+	m := *in.Model
+	m.Name = name
+	s.change(w, in, func(f *config.File) error {
+		if strings.Contains(name, "/") {
+			return errors.New(`a model name cannot contain "/": that form means provider/model`)
+		}
+		if i := slices.IndexFunc(f.Models, func(x config.ModelFile) bool { return x.Name == name }); i >= 0 {
+			f.Models[i] = m
+		} else {
+			f.Models = append(f.Models, m)
+		}
+		return nil
+	})
+}
+
+func (s *Server) adminPutRoute(w http.ResponseWriter, r *http.Request) {
+	in, ok := readEdit(w, r)
+	if !ok {
+		return
+	}
+	if in.Route == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body needs a route"})
+		return
+	}
+	name := r.PathValue("name")
+	s.change(w, in, func(f *config.File) error {
+		if f.Routes == nil {
+			f.Routes = map[string]config.RouteFile{}
+		}
+		f.Routes[name] = *in.Route
+		return nil
+	})
+}
+
+func (s *Server) adminPutSettings(w http.ResponseWriter, r *http.Request) {
+	in, ok := readEdit(w, r)
+	if !ok {
+		return
+	}
+	if in.Settings == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body needs settings"})
+		return
+	}
+	s.change(w, in, func(f *config.File) error {
+		f.AutoProviders, f.Passthrough, f.Defaults = in.Settings.AutoProviders, in.Settings.Passthrough, in.Settings.Defaults
+		return nil
+	})
+}
+
+// adminDeleteModel and adminDeleteRoute refuse to delete a name that a
+// route or key still uses. Building the config would catch a route, but
+// not a key's allowlist.
+func (s *Server) adminDeleteModel(w http.ResponseWriter, r *http.Request) {
+	s.adminDelete(w, r, func(f *config.File, name string) bool {
+		i := slices.IndexFunc(f.Models, func(x config.ModelFile) bool { return x.Name == name })
+		if i >= 0 {
+			f.Models = slices.Delete(f.Models, i, i+1)
+		}
+		return i >= 0
+	})
+}
+
+func (s *Server) adminDeleteRoute(w http.ResponseWriter, r *http.Request) {
+	s.adminDelete(w, r, func(f *config.File, name string) bool {
+		_, ok := f.Routes[name]
+		delete(f.Routes, name)
+		return ok
+	})
+}
+
+func (s *Server) adminDelete(w http.ResponseWriter, r *http.Request, del func(*config.File, string) bool) {
+	in, ok := readEdit(w, r)
+	if !ok {
+		return
+	}
+	name := r.PathValue("name")
+	s.change(w, in, func(f *config.File) error {
+		keys, err := s.db.ListKeys()
+		if err != nil {
+			return err
+		}
+		if used := usedBy(f, keys, name); len(used) > 0 {
+			return errors.New(name + " is still used by " + strings.Join(used, ", "))
+		}
+		if !del(f, name) {
+			return fmt.Errorf("%q: %w", name, errNotFound)
+		}
+		return nil
+	})
+}
+
+// adminTestModel sends one tiny request to a saved model's first
+// deployment and reports what came back. It costs a fraction of a cent,
+// which is recorded under the key id "admin" like any other spend. It goes
+// straight to the provider: no route, retries or breaker, so a failure
+// shows the provider's own answer.
+func (s *Server) adminTestModel(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	m := s.st.Load().Models[name]
+	if m == nil || len(m.Deployments) == 0 {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such model in the running config (save it first)"})
+		return
+	}
+	if m.Caps.Embedding {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "only chat models can be tested here"})
+		return
+	}
+	// Built the way a client's request is, so every adapter sees what it
+	// expects (the OpenAI adapter forwards the raw body as it is).
+	body, _ := json.Marshal(map[string]any{"model": name, "max_tokens": 16,
+		"messages": []map[string]string{{"role": "user", "content": "Reply with the single word OK."}}})
+	req, err := edge.ParseChatRequest(body)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	d := m.Deployments[0]
+	ad := provider.For(m.Provider.Kind)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	start := s.now()
+	row := db.RequestRow{ID: edge.NewID(), TS: start.UTC().Format(db.TimeFormat), KeyID: "admin", Mode: "admin_test",
+		Route: name, Provider: m.Provider.Name, UpstreamModel: m.Upstream, Path: r.URL.Path, Attempts: 1}
+	result := map[string]any{"provider": m.Provider.Name, "upstream_model": m.Upstream}
+	finish := func(status int, msg string) {
+		row.Status, row.TotalMs = status, s.now().Sub(start).Milliseconds()
+		row.ErrorMessage = msg
+		if s.rec != nil {
+			s.rec.Submit(row)
+		}
+		result["status"], result["ms"], result["ok"] = status, row.TotalMs, status == http.StatusOK
+		if msg != "" {
+			result["error"] = msg
+		}
+		writeJSON(w, http.StatusOK, result)
+	}
+	upReq, _, err := ad.Chat(ctx, m, d.Key.Secret, req)
+	if err != nil {
+		finish(http.StatusInternalServerError, "build request: "+err.Error())
+		return
+	}
+	resp, err := upstream.Do(ctx, m.Provider.Client, upReq, m.Timeouts)
+	if err != nil {
+		finish(http.StatusBadGateway, err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
+	if resp.StatusCode >= 300 {
+		ue := ad.ParseError(resp.StatusCode, resp.Header, b)
+		row.ErrorType = ue.Class.String()
+		finish(resp.StatusCode, ue.Message)
+		return
+	}
+	out, err := ad.ParseChat(b)
+	if err != nil {
+		finish(http.StatusBadGateway, "unreadable response from the provider")
+		return
+	}
+	row.InputTokens, row.OutputTokens = out.Usage.Input, out.Usage.Output
+	row.CostUSD = usage.Cost(out.Usage, m.Price)
+	reply := out.Text
+	if len(reply) > 200 {
+		reply = reply[:200]
+	}
+	result["reply"], result["input_tokens"], result["output_tokens"], result["cost_usd"] = reply, row.InputTokens, row.OutputTokens, row.CostUSD
+	finish(http.StatusOK, "")
+}

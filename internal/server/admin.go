@@ -39,6 +39,7 @@ func (s *Server) AdminHandler() http.Handler {
 	mux.HandleFunc("GET /api/requests", s.adminRequests)
 	mux.HandleFunc("GET /api/config", s.adminConfig)
 	mux.HandleFunc("POST /api/reload", s.adminReload)
+	s.adminConfigRoutes(mux)
 	mux.Handle("GET /metrics", promhttp.HandlerFor(s.m.reg, promhttp.HandlerOpts{}))
 	mux.HandleFunc("GET /debug/pprof/", pprof.Index)
 	mux.HandleFunc("GET /debug/pprof/cmdline", pprof.Cmdline)
@@ -52,16 +53,36 @@ func (s *Server) AdminHandler() http.Handler {
 // loopback clients are allowed, so a mistakenly public admin port is not
 // an open door. The page itself and /health need no token: the page asks
 // for it and sends it with every API call.
+//
+// Two more checks stop a web page in the operator's own browser from using
+// the API (learn/12-security.md):
+//
+//   - A change (any method but GET) must be sent as JSON. A page on
+//     another site can post a form to 127.0.0.1, but cannot set this
+//     Content-Type without the browser first asking permission (a CORS
+//     preflight), which this server never grants.
+//   - Without a token, the Host header must name this machine. That stops
+//     DNS rebinding: a hostile domain that re-points itself at 127.0.0.1
+//     still sends its own name as the Host.
 func (s *Server) adminAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" || r.URL.Path == "/health" {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead &&
+			!strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "send changes as application/json"})
+			return
+		}
 		if s.token == "" {
 			host, _, _ := net.SplitHostPort(r.RemoteAddr)
 			if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "set TINYGW_ADMIN_TOKEN to use the admin API remotely"})
+				return
+			}
+			if !loopbackHost(r.Host) {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "without TINYGW_ADMIN_TOKEN the admin API answers only to localhost"})
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -247,9 +268,23 @@ func (s *Server) adminConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) adminReload(w http.ResponseWriter, r *http.Request) {
-	if err := s.st.ReloadFile(); err != nil {
+	if err := s.st.Reload(); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "reloaded"})
+}
+
+// loopbackHost reports whether a Host header names this machine:
+// localhost or a loopback address, with or without a port.
+func loopbackHost(h string) bool {
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	h = strings.Trim(h, "[]")
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }

@@ -182,3 +182,36 @@ func (d *DB) PruneRequests(before time.Time) (int64, error) {
 	}
 	return res.RowsAffected()
 }
+
+// SeenModel is one provider and upstream model that requests went to.
+type SeenModel struct {
+	Provider      string  `json:"provider"`
+	UpstreamModel string  `json:"upstream_model"`
+	Requests      int64   `json:"requests"`
+	InputTokens   int64   `json:"input_tokens"`
+	OutputTokens  int64   `json:"output_tokens"`
+	CostUSD       float64 `json:"cost_usd"`
+	LastSeen      string  `json:"last_seen"`
+}
+
+// SeenModels lists every provider and upstream model used since a time,
+// most used first. The admin page uses it to find models that are being
+// paid for but have no price, so their cost is not tracked.
+func (d *DB) SeenModels(since time.Time) ([]SeenModel, error) {
+	rows, err := d.Query(`SELECT provider, upstream_model, COUNT(*), SUM(input_tokens), SUM(output_tokens),
+		SUM(cost_usd), MAX(ts) FROM requests WHERE ts >= ? AND provider != '' AND upstream_model != ''
+		GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 200`, since.UTC().Format(TimeFormat))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SeenModel
+	for rows.Next() {
+		var m SeenModel
+		if err := rows.Scan(&m.Provider, &m.UpstreamModel, &m.Requests, &m.InputTokens, &m.OutputTokens, &m.CostUSD, &m.LastSeen); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}

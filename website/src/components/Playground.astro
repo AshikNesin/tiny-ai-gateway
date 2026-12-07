@@ -40,7 +40,7 @@ const stages = [
             <button type="button" data-v="sonnet" aria-pressed="false">anthropic/claude-sonnet-4-5</button>
             <button type="button" data-v="flash" aria-pressed="false">gemini/gemini-2.5-flash</button>
             <button type="button" data-v="or" aria-pressed="false">openrouter/…</button>
-            <button type="button" data-v="smart" aria-pressed="false" title="A route from gateway.yaml">smart <small>route</small></button>
+            <button type="button" data-v="smart" aria-pressed="false" title="A route set up on the admin page">smart <small>route</small></button>
           </div>
         </div>
       </div>
@@ -73,7 +73,7 @@ const stages = [
           </table>
         </div>
       </div>
-      <p class="sim-note">Simulated in your browser with the example prices from <code>gateway.example.yaml</code>. No request leaves this page.</p>
+      <p class="sim-note">Simulated in your browser with the example prices from <code>gateway.example.yaml</code>, the example config you can import. No request leaves this page.</p>
     </div>
   </div>
 </section>
@@ -146,7 +146,7 @@ const stages = [
       key: 'The virtual key is checked. Revoked or unknown keys stop here with a 401.',
       limits: 'Requests per minute, tokens per minute and the monthly budget are checked before anything is sent.',
       route: m.route
-        ? 'smart is a route from gateway.yaml: Claude Sonnet first, GPT as the fallback if Anthropic is down.'
+        ? 'smart is a route set up on the admin page: Claude Sonnet first, GPT as the fallback if Anthropic is down.'
         : `${m.ask} needs no config: provider ${m.provider}, model ${m.upstream}.`,
       mode: same
         ? `Both sides speak ${fmtName[c.fmt]}, so the body is forwarded as it is. Only the model name and the key are swapped.`
@@ -222,7 +222,7 @@ const stages = [
       `<td>laptop</td><td>${c.name}</td><td><code>${esc(m.ask)}</code></td><td>${m.pname}</td>` +
       `<td><span class="tag ${same ? 'ok' : 'tr'}">${same ? 'forwarded' : 'translated'}</span></td>` +
       `<td class="n">${tin.toLocaleString('en-US')} → ${tout}</td>` +
-      `<td class="n">${cost != null ? '$' + cost.toFixed(4) : '<span class="c" title="Add a price for this model in gateway.yaml to track its cost">no price set</span>'}</td>`;
+      `<td class="n">${cost != null ? '$' + cost.toFixed(4) : '<span class="c" title="Add a price for this model on the admin page to track its cost">no price set</span>'}</td>`;
     rows.prepend(tr);
     while (rows.children.length > 6) rows.lastElementChild!.remove();
   }

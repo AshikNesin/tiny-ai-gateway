@@ -99,7 +99,9 @@ Unknown or bad key: `401`. Known key, forbidden model: `403`.
 
 The gateway also holds real provider keys. Rules:
 
-- They come from environment variables or files, never from `gateway.yaml`.
+- They come from environment variables or files by reference (`env:NAME`,
+  `file:/path`). A key pasted on the admin page is stored encrypted, never in
+  plain text (chapter 12).
 - In memory they are a `Secret` type that prints as `***`.
 - The client's own `Authorization` header is never forwarded upstream. It is
   removed and replaced.
