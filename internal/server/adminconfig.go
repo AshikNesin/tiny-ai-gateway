@@ -50,7 +50,7 @@ type providerView struct {
 	Kind         string              `json:"kind"`
 	BaseURL      string              `json:"base_url"`
 	AllowPrivate bool                `json:"allow_private"`
-	Keys         []provKeyView           `json:"keys"`
+	Keys         []provKeyView       `json:"keys"`
 	Quirks       config.QuirksFile   `json:"quirks"`
 	Timeouts     config.TimeoutsFile `json:"timeouts"`
 	// Source is "saved" for an entry in the configuration, or "environment"
