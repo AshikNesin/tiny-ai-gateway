@@ -97,7 +97,7 @@
     <div class="row"><button class="act primary" id="sSave">Save settings</button> <span id="sMsg" class="ok"></span></div>
     <h2>Backup</h2>
     <p class="muted">Download the whole configuration as YAML. Load it into a gateway with <code>tiny-ai-gateway config import</code>.
-      Stored keys stay encrypted in it: they open only with the same TINYGW_SECRET_KEY.</p>
+      Stored keys stay encrypted in it: they open only with the same TINY_AIGW_SECRET_KEY.</p>
     <div class="row"><button class="act" id="sExport">Export configuration</button></div>
     <p class="muted" id="cfgInfo"></p>
   </section>
@@ -306,8 +306,8 @@ function editProvider(p) {
     if (p && p.source === "saved") p.keys.forEach((k, i) => addLine("keep", k.label, k.weight, i));
     field(form, "Keys", box);
     form.append(el("p", { className: "muted full", textContent: cfg.can_store_keys
-      ? "A pasted key is encrypted with TINYGW_SECRET_KEY before it is saved, and is never shown again."
-      : "To paste keys here, start the gateway with TINYGW_SECRET_KEY set. Until then, name an environment variable or a file." }));
+      ? "A pasted key is encrypted with TINY_AIGW_SECRET_KEY before it is saved, and is never shown again."
+      : "To paste keys here, start the gateway with TINY_AIGW_SECRET_KEY set. Until then, name an environment variable or a file." }));
     if (prefill.source === "environment") form.append(el("p", { className: "muted full", textContent: "With no keys listed, a built-in provider uses its usual environment variable." }));
     return () => {
       const keys = [...box.querySelectorAll(":scope > div")].map(l => l.read()).filter(Boolean);

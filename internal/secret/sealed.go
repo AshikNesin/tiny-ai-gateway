@@ -13,7 +13,7 @@ import (
 
 // Provider keys pasted into the admin page are stored in SQLite encrypted,
 // as "enc:..." references (ADR-0022). The encryption key comes from the
-// TINYGW_SECRET_KEY environment variable, so a copy of the database file
+// TINY_AIGW_SECRET_KEY environment variable, so a copy of the database file
 // or a backup alone does not reveal provider keys.
 //
 // The cipher is AES-256-GCM from the standard library. GCM both hides the
@@ -22,10 +22,10 @@ import (
 // stored in front of the ciphertext. See learn/12-security.md.
 
 // MasterKeyEnv names the environment variable that holds the master key.
-const MasterKeyEnv = "TINYGW_SECRET_KEY"
+const MasterKeyEnv = "TINY_AIGW_SECRET_KEY"
 
 // ErrNoMasterKey is returned when a key must be stored or read encrypted
-// but TINYGW_SECRET_KEY is not set.
+// but TINY_AIGW_SECRET_KEY is not set.
 var ErrNoMasterKey = errors.New("secret: set " + MasterKeyEnv + " to store provider keys in the database")
 
 // CanSeal reports whether a master key is configured.

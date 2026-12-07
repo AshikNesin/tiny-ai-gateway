@@ -153,7 +153,7 @@ resolved while building the snapshot. The resolved value is held in a `Secret`
 type that prints as `***`, so logging a config by accident leaks nothing.
 
 A key pasted into the admin page is stored as `enc:...`: encrypted with a
-master key from `TINYGW_SECRET_KEY` (see
+master key from `TINY_AIGW_SECRET_KEY` (see
 [chapter 12](12-security.md) and
 [ADR-0022](../docs/adr/0022-provider-keys-at-rest.md)).
 

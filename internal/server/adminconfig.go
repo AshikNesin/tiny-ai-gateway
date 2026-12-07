@@ -139,7 +139,7 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 
 // adminConfigExport returns the configuration as YAML, for a backup or to
 // copy it to another gateway. Keys appear as their references: env names,
-// or ciphertext that only the same TINYGW_SECRET_KEY can open.
+// or ciphertext that only the same TINY_AIGW_SECRET_KEY can open.
 func (s *Server) adminConfigExport(w http.ResponseWriter, r *http.Request) {
 	f, _, err := s.st.Current()
 	if err == nil {

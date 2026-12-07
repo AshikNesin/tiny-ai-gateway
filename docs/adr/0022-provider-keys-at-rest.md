@@ -24,14 +24,19 @@ Both ways are supported, and a provider can mix them:
   (encrypted)", and keeps a key on edit by its position, never by its value.
 
 Encryption is AES-256-GCM from Go's standard library. The key comes from the
-`TINYGW_SECRET_KEY` environment variable (any text; SHA-256 turns it into the
+`TINY_AIGW_SECRET_KEY` environment variable (any text; SHA-256 turns it into the
 32 bytes AES-256 needs, so it should be long and random). Each value gets a
 fresh random 12-byte nonce, stored in front of the ciphertext. GCM also
 detects tampering: a changed byte fails to decrypt instead of producing a
 wrong key.
 
-Without `TINYGW_SECRET_KEY` the page refuses pasted keys and says how to turn
+Without `TINY_AIGW_SECRET_KEY` the page refuses pasted keys and says how to turn
 it on; references keep working.
+
+The variable is named `TINY_AIGW_SECRET_KEY`, not `TINYGW_SECRET_KEY` like
+the flag overrides, at the owner's choice. It has no command-line flag on
+purpose: a flag's value shows in the process list (`ps`) to every user of
+the machine.
 
 ## Alternatives considered
 
@@ -51,7 +56,7 @@ it on; references keep working.
 - A copy of the database alone does not reveal pasted keys; the master key
   must be kept separately (the deploy platform's secrets, a password
   manager).
-- Losing or changing `TINYGW_SECRET_KEY` makes stored keys unreadable. The
+- Losing or changing `TINY_AIGW_SECRET_KEY` makes stored keys unreadable. The
   gateway then refuses to start with a message naming the variable; paste
   the keys again or restore the old value. There is no key rotation command
   yet.

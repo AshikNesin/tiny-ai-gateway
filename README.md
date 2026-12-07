@@ -48,7 +48,7 @@ Open the admin page at http://127.0.0.1:8081 to add providers, models
 effect at once, with no restart. The config is stored in the SQLite file
 next to the keys. To paste a provider key on the page instead of
 referencing an environment variable, start the gateway with
-`TINYGW_SECRET_KEY` set; the key is stored encrypted with it.
+`TINY_AIGW_SECRET_KEY` set; the key is stored encrypted with it.
 
 To move a config between machines or keep it in git:
 

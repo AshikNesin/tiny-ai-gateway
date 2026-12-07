@@ -305,7 +305,7 @@ app", it was deleted.
 - An existing `gateway.yaml` is imported once into an empty database.
   `config export` and `config import [-replace]` move a config in and out.
 - Pasted provider keys are sealed with AES-256-GCM under
-  `TINYGW_SECRET_KEY` and stored as `enc:...`; the page never shows them
+  `TINY_AIGW_SECRET_KEY` and stored as `enc:...`; the page never shows them
   again (ADR-0022). Without the master key, pasting is refused.
 - The admin API now refuses non-JSON writes (CSRF) and, without a token,
   non-loopback `Host` headers (DNS rebinding).
@@ -331,8 +331,13 @@ within a second.
   a request built in code for the Test button needs one: build it by parsing
   JSON, the same way a real request arrives.
 
-**Not done:** no key rotation for `TINYGW_SECRET_KEY` (changing it means
+**Not done:** no key rotation for `TINY_AIGW_SECRET_KEY` (changing it means
 pasting keys again); no history of config versions, only the current one.
 
 **Next:** the owner reviews the branch; a PR when asked. Possibly keep the
 last few config versions so a bad change can be rolled back from the page.
+
+**Later:** the master key variable was renamed `TINYGW_SECRET_KEY` →
+`TINY_AIGW_SECRET_KEY` at the owner's request, before any release, so no
+compatibility alias was kept. It is read only from the environment, never a
+flag, so it does not show in `ps`.
