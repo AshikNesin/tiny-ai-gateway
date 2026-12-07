@@ -32,16 +32,17 @@ func (s Secret) MarshalJSON() ([]byte, error) { return []byte(`"***"`), nil }
 func (s Secret) MarshalText() ([]byte, error) { return []byte("***"), nil }
 
 // ErrBadRef is returned for a reference in an unknown form.
-var ErrBadRef = errors.New("secret: reference must start with env:, file: or value:")
+var ErrBadRef = errors.New("secret: reference must start with env:, file:, enc: or value:")
 
-// Resolve turns a reference from gateway.yaml into a Secret.
+// Resolve turns a stored reference into a Secret.
 //
 //	env:NAME      the environment variable NAME (must be set and non-empty)
 //	file:/path    the file's contents, trailing whitespace trimmed
+//	enc:DATA      a key pasted into the admin page, encrypted (sealed.go)
 //	value:TEXT    TEXT itself; for local development and tests only
 //
-// Plain text without a prefix is refused, so a real key pasted into the
-// config file is an error instead of a silent leak into git.
+// Plain text without a prefix is refused, so a real key pasted into an
+// imported file is an error instead of a silent leak.
 func Resolve(ref string) (Secret, error) {
 	kind, rest, ok := strings.Cut(ref, ":")
 	if !ok {
@@ -64,6 +65,9 @@ func Resolve(ref string) (Secret, error) {
 			return Secret{}, fmt.Errorf("secret: file %s is empty", rest)
 		}
 		return New(v), nil
+	case "enc":
+		v, err := unseal(rest)
+		return New(v), err
 	case "value":
 		return New(rest), nil
 	}

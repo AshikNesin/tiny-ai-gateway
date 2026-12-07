@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -15,21 +16,47 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/edge"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/provider"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/secret"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/upstream"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
 )
 
-// Editing models and routes from the admin page (ADR-0021). gateway.yaml
-// stays the source of truth: these handlers change the file, through
-// State.EditFile, and never keep models or routes anywhere else.
+// The configuration is edited on the admin page and stored in SQLite
+// (ADR-0021). Every change goes through State.Change: it is checked
+// against the version the page loaded, validated by building a snapshot,
+// then saved and served at once.
 
 func (s *Server) adminConfigRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/config/file", s.adminConfigFile)
+	mux.HandleFunc("GET /api/config/all", s.adminConfigAll)
+	mux.HandleFunc("GET /api/config/export", s.adminConfigExport)
+	mux.HandleFunc("PUT /api/config/providers/{name}", s.adminPutProvider)
+	mux.HandleFunc("DELETE /api/config/providers/{name}", s.adminDeleteProvider)
 	mux.HandleFunc("PUT /api/config/models/{name}", s.adminPutModel)
 	mux.HandleFunc("DELETE /api/config/models/{name}", s.adminDeleteModel)
 	mux.HandleFunc("PUT /api/config/routes/{name}", s.adminPutRoute)
 	mux.HandleFunc("DELETE /api/config/routes/{name}", s.adminDeleteRoute)
+	mux.HandleFunc("PUT /api/config/settings", s.adminPutSettings)
 	mux.HandleFunc("POST /api/config/models/{name}/test", s.adminTestModel)
+}
+
+// provKeyView describes one provider key without revealing it.
+type provKeyView struct {
+	Label  string `json:"label"` // "env:ANTHROPIC_API_KEY", "stored (encrypted)"
+	Weight int    `json:"weight,omitempty"`
+}
+
+type providerView struct {
+	Name         string              `json:"name"`
+	Kind         string              `json:"kind"`
+	BaseURL      string              `json:"base_url"`
+	AllowPrivate bool                `json:"allow_private"`
+	Keys         []provKeyView           `json:"keys"`
+	Quirks       config.QuirksFile   `json:"quirks"`
+	Timeouts     config.TimeoutsFile `json:"timeouts"`
+	// Source is "saved" for an entry in the configuration, or "environment"
+	// for a built-in provider turned on only by its key variable.
+	Source string   `json:"source"`
+	UsedBy []string `json:"used_by"`
 }
 
 type modelView struct {
@@ -43,27 +70,17 @@ type routeView struct {
 	UsedBy []string         `json:"used_by"`
 }
 
-// unpriced is a provider and model that requests went to, with no price
-// in gateway.yaml, so its cost is recorded as zero.
+// unpriced is a provider and model that requests went to, with no price,
+// so its cost is recorded as zero.
 type unpriced struct {
 	db.SeenModel
-	Model string `json:"model,omitempty"` // the entry in the file, if there is one without a price
+	Model string `json:"model,omitempty"` // the configured model, if it has no price
 }
 
-func (s *Server) adminConfigFile(w http.ResponseWriter, r *http.Request) {
-	fs, err := s.st.ReadFile()
+func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
+	f, info, err := s.st.Current()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	out := map[string]any{"path": fs.Path, "version": fs.Version, "yaml": string(fs.Data),
-		"writable": fs.Writable, "not_writable": fs.NotWritable,
-		"fallback_classes": []string{"rate_limited", "unavailable", "timeout", "connect", "upstream_auth", "context_length_exceeded"}}
-	f, err := config.Parse(fs.Data)
-	if err != nil {
-		// Show the file and the error; the forms need a file that parses.
-		out["error"] = err.Error()
-		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	keys, err := s.db.ListKeys()
@@ -71,24 +88,79 @@ func (s *Server) adminConfigFile(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	snap := s.st.Load()
+	provs := []providerView{}
+	saved := map[string]bool{}
+	for _, p := range f.Providers {
+		saved[p.Name] = true
+		pv := providerView{Name: p.Name, Kind: p.Kind, BaseURL: p.BaseURL, AllowPrivate: p.AllowPrivate, Keys: []provKeyView{},
+			Quirks: p.Quirks, Timeouts: p.Timeouts, Source: "saved", UsedBy: providerUsedBy(f, p.Name)}
+		if sp := snap.Providers[p.Name]; sp != nil { // catalog defaults filled in
+			pv.Kind, pv.BaseURL = sp.Kind, sp.BaseURL
+		}
+		for _, k := range p.Keys {
+			pv.Keys = append(pv.Keys, provKeyView{secret.Describe(k.Ref), k.Weight})
+		}
+		if len(p.Keys) == 0 {
+			if k, ok := config.Catalog[p.Name]; ok {
+				pv.Keys = append(pv.Keys, provKeyView{Label: "env:" + strings.Join(k.Env, " or env:")})
+			}
+		}
+		provs = append(provs, pv)
+	}
+	for _, name := range sortedNames(snap.Providers) {
+		if p := snap.Providers[name]; !saved[name] {
+			pv := providerView{Name: name, Kind: p.Kind, BaseURL: p.BaseURL, Source: "environment", UsedBy: providerUsedBy(f, name)}
+			if k, ok := config.Catalog[name]; ok {
+				pv.Keys = []provKeyView{{Label: "env:" + strings.Join(k.Env, " or env:")}}
+			}
+			provs = append(provs, pv)
+		}
+	}
 	models := make([]modelView, 0, len(f.Models))
 	for _, m := range f.Models {
 		models = append(models, modelView{m, usedBy(f, keys, m.Name)})
 	}
 	routes := make([]routeView, 0, len(f.Routes))
-	for name, rt := range f.Routes {
-		routes = append(routes, routeView{name, rt, usedBy(f, keys, name)})
+	for _, name := range sortedNames(f.Routes) {
+		routes = append(routes, routeView{name, f.Routes[name], usedBy(f, keys, name)})
 	}
-	sort.Slice(routes, func(i, j int) bool { return routes[i].Name < routes[j].Name })
-	snap := s.st.Load()
-	var provs []string
-	for name := range snap.Providers {
-		provs = append(provs, name)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"version": info.Version, "updated_at": info.UpdatedAt, "imported_from": info.ImportedFrom,
+		"providers": provs, "models": models, "routes": routes,
+		"settings":         config.Settings{AutoProviders: f.AutoProviders, Passthrough: f.Passthrough, Defaults: f.Defaults},
+		"unpriced":         s.unpriced(snap),
+		"can_store_keys":   secret.CanSeal(),
+		"catalog":          sortedNames(config.Catalog),
+		"provider_kinds":   []string{config.KindOpenAI, config.KindAnthropic, config.KindGemini},
+		"fallback_classes": []string{"rate_limited", "unavailable", "timeout", "connect", "upstream_auth", "context_length_exceeded"},
+	})
+}
+
+// adminConfigExport returns the configuration as YAML, for a backup or to
+// copy it to another gateway. Keys appear as their references: env names,
+// or ciphertext that only the same TINYGW_SECRET_KEY can open.
+func (s *Server) adminConfigExport(w http.ResponseWriter, r *http.Request) {
+	f, _, err := s.st.Current()
+	if err == nil {
+		var b []byte
+		if b, err = config.Export(f); err == nil {
+			w.Header().Set("Content-Type", "application/yaml")
+			w.Header().Set("Content-Disposition", `attachment; filename="gateway.yaml"`)
+			w.Write(b)
+			return
+		}
 	}
-	sort.Strings(provs)
-	out["models"], out["routes"], out["providers"] = models, routes, provs
-	out["unpriced"] = s.unpriced(snap)
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+}
+
+func sortedNames[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // usedBy lists what refers to a model or route name: routes that deploy
@@ -116,6 +188,16 @@ func usedBy(f *config.File, keys []db.KeyRecord, name string) []string {
 	return out
 }
 
+func providerUsedBy(f *config.File, name string) []string {
+	out := []string{}
+	for _, m := range f.Models {
+		if m.Provider == name {
+			out = append(out, "model "+m.Name)
+		}
+	}
+	return out
+}
+
 // unpriced finds models used in the last 30 days that have no price.
 func (s *Server) unpriced(snap *config.Snapshot) []unpriced {
 	seen, err := s.db.SeenModels(s.now().Add(-30 * 24 * time.Hour))
@@ -125,7 +207,7 @@ func (s *Server) unpriced(snap *config.Snapshot) []unpriced {
 	out := []unpriced{}
 	for _, sm := range seen {
 		if snap.Providers[sm.Provider] == nil {
-			continue // a provider since removed from the config
+			continue // a provider since removed
 		}
 		m := snap.ModelForUpstream(sm.Provider, sm.UpstreamModel)
 		if m != nil && (m.Price.Input > 0 || m.Price.Output > 0) {
@@ -140,13 +222,34 @@ func (s *Server) unpriced(snap *config.Snapshot) []unpriced {
 	return out
 }
 
-// editRequest is the body of every change: the fingerprint the page read,
-// whether to only preview, and for PUT the new value.
+// keyInput is one provider key as the admin page sends it: keep an
+// existing key (by position, since the page never sees its value), name an
+// environment variable or file, or paste a key to be stored encrypted.
+type keyInput struct {
+	Keep   *int   `json:"keep,omitempty"`
+	Env    string `json:"env,omitempty"`
+	File   string `json:"file,omitempty"`
+	Paste  string `json:"paste,omitempty"`
+	Weight int    `json:"weight,omitempty"`
+}
+
+type providerInput struct {
+	Kind         string              `json:"kind"`
+	BaseURL      string              `json:"base_url"`
+	AllowPrivate bool                `json:"allow_private"`
+	Keys         []keyInput          `json:"keys"`
+	Quirks       config.QuirksFile   `json:"quirks"`
+	Timeouts     config.TimeoutsFile `json:"timeouts"`
+}
+
+// editRequest is the body of every change: the version the page loaded,
+// and for PUT the new value.
 type editRequest struct {
-	Version string            `json:"version"`
-	DryRun  bool              `json:"dry_run"`
-	Model   *config.ModelFile `json:"model"`
-	Route   *config.RouteFile `json:"route"`
+	Version  int64             `json:"version"`
+	Provider *providerInput    `json:"provider"`
+	Model    *config.ModelFile `json:"model"`
+	Route    *config.RouteFile `json:"route"`
+	Settings *config.Settings  `json:"settings"`
 }
 
 func readEdit(w http.ResponseWriter, r *http.Request) (editRequest, bool) {
@@ -160,26 +263,93 @@ func readEdit(w http.ResponseWriter, r *http.Request) (editRequest, bool) {
 	return in, true
 }
 
-// applyEdit runs a change through State.EditFile and maps its errors to
-// status codes.
-func (s *Server) applyEdit(w http.ResponseWriter, in editRequest, change func([]byte) ([]byte, error)) {
-	e, err := s.st.EditFile(in.Version, in.DryRun, change)
+// change runs apply through State.Change and maps its errors to status codes.
+func (s *Server) change(w http.ResponseWriter, in editRequest, apply func(f *config.File) error) {
+	v, err := s.st.Change(in.Version, apply)
 	switch {
 	case err == nil:
-		out := map[string]any{"version": e.Version, "diff": e.Diff, "saved": !in.DryRun}
-		if in.DryRun {
-			out["yaml"] = string(e.Data) // for "Copy" when the file is read-only
-		}
-		writeJSON(w, http.StatusOK, out)
+		writeJSON(w, http.StatusOK, map[string]any{"version": v})
 	case errors.Is(err, ErrStale):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-	case errors.Is(err, config.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+	case errors.Is(err, errNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")})
 	case errors.Is(err, ErrInvalid):
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")})
 	default:
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 	}
+}
+
+var errNotFound = errors.New("not found")
+
+func (s *Server) adminPutProvider(w http.ResponseWriter, r *http.Request) {
+	in, ok := readEdit(w, r)
+	if !ok {
+		return
+	}
+	if in.Provider == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body needs a provider"})
+		return
+	}
+	name, p := r.PathValue("name"), in.Provider
+	s.change(w, in, func(f *config.File) error {
+		i := slices.IndexFunc(f.Providers, func(x config.ProviderFile) bool { return x.Name == name })
+		var old []config.KeyRefFile
+		if i >= 0 {
+			old = f.Providers[i].Keys
+		}
+		keys := []config.KeyRefFile{}
+		for _, k := range p.Keys {
+			ref := ""
+			switch {
+			case k.Keep != nil:
+				if *k.Keep < 0 || *k.Keep >= len(old) {
+					return errors.New("unknown key to keep")
+				}
+				ref = old[*k.Keep].Ref
+			case k.Env != "":
+				ref = "env:" + strings.TrimSpace(k.Env)
+			case k.File != "":
+				ref = "file:" + strings.TrimSpace(k.File)
+			case k.Paste != "":
+				sealed, err := secret.Seal(k.Paste)
+				if err != nil {
+					return err
+				}
+				ref = sealed
+			default:
+				continue
+			}
+			keys = append(keys, config.KeyRefFile{Ref: ref, Weight: k.Weight})
+		}
+		pf := config.ProviderFile{Name: name, Kind: p.Kind, BaseURL: strings.TrimSpace(p.BaseURL), Keys: keys,
+			AllowPrivate: p.AllowPrivate, Quirks: p.Quirks, Timeouts: p.Timeouts}
+		if i >= 0 {
+			f.Providers[i] = pf
+		} else {
+			f.Providers = append(f.Providers, pf)
+		}
+		return nil
+	})
+}
+
+func (s *Server) adminDeleteProvider(w http.ResponseWriter, r *http.Request) {
+	in, ok := readEdit(w, r)
+	if !ok {
+		return
+	}
+	name := r.PathValue("name")
+	s.change(w, in, func(f *config.File) error {
+		i := slices.IndexFunc(f.Providers, func(x config.ProviderFile) bool { return x.Name == name })
+		if i < 0 {
+			return fmt.Errorf("provider %q: %w", name, errNotFound)
+		}
+		if used := providerUsedBy(f, name); len(used) > 0 {
+			return errors.New(name + " is still used by " + strings.Join(used, ", "))
+		}
+		f.Providers = slices.Delete(f.Providers, i, i+1)
+		return nil
+	})
 }
 
 func (s *Server) adminPutModel(w http.ResponseWriter, r *http.Request) {
@@ -192,12 +362,19 @@ func (s *Server) adminPutModel(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body needs a model whose name matches the URL (renaming is not supported)"})
 		return
 	}
-	in.Model.Name = name
-	if strings.Contains(name, "/") {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": `a model name cannot contain "/": that form is provider/model`})
-		return
-	}
-	s.applyEdit(w, in, func(b []byte) ([]byte, error) { return config.SetModel(b, *in.Model) })
+	m := *in.Model
+	m.Name = name
+	s.change(w, in, func(f *config.File) error {
+		if strings.Contains(name, "/") {
+			return errors.New(`a model name cannot contain "/": that form means provider/model`)
+		}
+		if i := slices.IndexFunc(f.Models, func(x config.ModelFile) bool { return x.Name == name }); i >= 0 {
+			f.Models[i] = m
+		} else {
+			f.Models = append(f.Models, m)
+		}
+		return nil
+	})
 }
 
 func (s *Server) adminPutRoute(w http.ResponseWriter, r *http.Request) {
@@ -210,38 +387,69 @@ func (s *Server) adminPutRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
-	s.applyEdit(w, in, func(b []byte) ([]byte, error) { return config.SetRoute(b, name, *in.Route) })
+	s.change(w, in, func(f *config.File) error {
+		if f.Routes == nil {
+			f.Routes = map[string]config.RouteFile{}
+		}
+		f.Routes[name] = *in.Route
+		return nil
+	})
 }
 
+func (s *Server) adminPutSettings(w http.ResponseWriter, r *http.Request) {
+	in, ok := readEdit(w, r)
+	if !ok {
+		return
+	}
+	if in.Settings == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "body needs settings"})
+		return
+	}
+	s.change(w, in, func(f *config.File) error {
+		f.AutoProviders, f.Passthrough, f.Defaults = in.Settings.AutoProviders, in.Settings.Passthrough, in.Settings.Defaults
+		return nil
+	})
+}
+
+// adminDeleteModel and adminDeleteRoute refuse to delete a name that a
+// route or key still uses. Building the config would catch a route, but
+// not a key's allowlist.
 func (s *Server) adminDeleteModel(w http.ResponseWriter, r *http.Request) {
-	s.adminDelete(w, r, config.DeleteModel)
+	s.adminDelete(w, r, func(f *config.File, name string) bool {
+		i := slices.IndexFunc(f.Models, func(x config.ModelFile) bool { return x.Name == name })
+		if i >= 0 {
+			f.Models = slices.Delete(f.Models, i, i+1)
+		}
+		return i >= 0
+	})
 }
 
 func (s *Server) adminDeleteRoute(w http.ResponseWriter, r *http.Request) {
-	s.adminDelete(w, r, config.DeleteRoute)
+	s.adminDelete(w, r, func(f *config.File, name string) bool {
+		_, ok := f.Routes[name]
+		delete(f.Routes, name)
+		return ok
+	})
 }
 
-// adminDelete refuses to delete a name that a route or key still uses.
-// The config check would catch a route, but not a key's allowlist.
-func (s *Server) adminDelete(w http.ResponseWriter, r *http.Request, del func([]byte, string) ([]byte, error)) {
+func (s *Server) adminDelete(w http.ResponseWriter, r *http.Request, del func(*config.File, string) bool) {
 	in, ok := readEdit(w, r)
 	if !ok {
 		return
 	}
 	name := r.PathValue("name")
-	s.applyEdit(w, in, func(b []byte) ([]byte, error) {
-		f, err := config.Parse(b)
-		if err != nil {
-			return nil, err
-		}
+	s.change(w, in, func(f *config.File) error {
 		keys, err := s.db.ListKeys()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if used := usedBy(f, keys, name); len(used) > 0 {
-			return nil, errors.New(name + " is still used by " + strings.Join(used, ", "))
+			return errors.New(name + " is still used by " + strings.Join(used, ", "))
 		}
-		return del(b, name)
+		if !del(f, name) {
+			return fmt.Errorf("%q: %w", name, errNotFound)
+		}
+		return nil
 	})
 }
 

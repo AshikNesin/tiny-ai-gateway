@@ -268,7 +268,7 @@ func (s *Server) adminConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) adminReload(w http.ResponseWriter, r *http.Request) {
-	if err := s.st.ReloadFile(); err != nil {
+	if err := s.st.Reload(); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
