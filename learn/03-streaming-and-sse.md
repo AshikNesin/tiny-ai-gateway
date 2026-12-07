@@ -145,7 +145,7 @@ success.
 Using the lab from [chapter 00](00-start-here.md#try-it):
 
 1. Watch a stream arrive: `curl -N localhost:8080/v1/chat/completions -H
-   "Authorization: Bearer $TINYGW_KEY" -d
+   "Authorization: Bearer $TINY_AIGW_KEY" -d
    '{"model":"mock/mock_tokens20_tps5","stream":true,"messages":[{"role":"user","content":"hi"}]}'`.
    One `data:` line every 200 ms. The gateway did not wait for the end.
 2. Run the same with `mock_tokens100_tps5` and press Ctrl-C after a second.

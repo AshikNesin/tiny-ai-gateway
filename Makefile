@@ -26,7 +26,7 @@ run: build ## run the gateway with gateway.yaml
 mock: build ## run the mock provider on :9999
 	./bin/mockllm
 
-load: build ## 500 req/s for 10s against a local gateway (needs TINYGW_KEY)
+load: build ## 500 req/s for 10s against a local gateway (needs TINY_AIGW_KEY)
 	./bin/loadgen -model mock/mock_tokens50 -rate 500 -duration 10s
 
 check: build ## validate gateway.yaml

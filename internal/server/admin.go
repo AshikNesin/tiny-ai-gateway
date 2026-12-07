@@ -78,11 +78,11 @@ func (s *Server) adminAuth(next http.Handler) http.Handler {
 		if s.token == "" {
 			host, _, _ := net.SplitHostPort(r.RemoteAddr)
 			if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "set TINYGW_ADMIN_TOKEN to use the admin API remotely"})
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "set TINY_AIGW_ADMIN_TOKEN to use the admin API remotely"})
 				return
 			}
 			if !loopbackHost(r.Host) {
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "without TINYGW_ADMIN_TOKEN the admin API answers only to localhost"})
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "without TINY_AIGW_ADMIN_TOKEN the admin API answers only to localhost"})
 				return
 			}
 			next.ServeHTTP(w, r)

@@ -191,7 +191,7 @@ the token.
    public`. With `http://` it refuses to even load the config.
 2. Send a 100 MB body:
    `head -c 100000000 /dev/zero | curl -s -o /dev/null -w '%{http_code}\n'
-   -H "Authorization: Bearer $TINYGW_KEY" --data-binary @- localhost:8080/v1/chat/completions`.
+   -H "Authorization: Bearer $TINY_AIGW_KEY" --data-binary @- localhost:8080/v1/chat/completions`.
    Expect `413`, and no jump in RSS.
 3. After a day of traffic, `grep` the gateway's logs and database for your
    provider key. Expect nothing.

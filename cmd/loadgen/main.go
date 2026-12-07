@@ -27,7 +27,7 @@ type result struct {
 func main() {
 	url := flag.String("url", "http://127.0.0.1:8080", "gateway base URL")
 	path := flag.String("path", "/v1/chat/completions", "request path")
-	key := flag.String("key", os.Getenv("TINYGW_KEY"), "virtual key (TINYGW_KEY)")
+	key := flag.String("key", os.Getenv("TINY_AIGW_KEY"), "virtual key (TINY_AIGW_KEY)")
 	model := flag.String("model", "mock_tokens50", "model or route")
 	rate := flag.Int("rate", 100, "requests per second")
 	dur := flag.Duration("duration", 10*time.Second, "test length")

@@ -122,7 +122,7 @@ providers:
   - {name: mock, kind: openai_compatible, base_url: "http://127.0.0.1:9999/v1", allow_private: true}
 EOF
 ./bin/tiny-ai-gateway serve -config /tmp/lab.yaml -db /tmp/lab.db &
-export TINYGW_KEY=$(./bin/tiny-ai-gateway keys create -db /tmp/lab.db -name lab | grep tgw_ | tr -d ' ')
+export TINY_AIGW_KEY=$(./bin/tiny-ai-gateway keys create -db /tmp/lab.db -name lab | grep tgw_ | tr -d ' ')
 ```
 
 `/tmp/lab.yaml` is imported into `/tmp/lab.db` on the first start only; after
