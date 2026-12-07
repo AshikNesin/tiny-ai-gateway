@@ -1,6 +1,6 @@
 # 0017. A single-file admin page in plain JavaScript
 
-- Status: Accepted
+- Status: Superseded by [0024](0024-react-admin-ui.md)
 - Date: 2026-12-06
 - Learn: [10 Observability](../../learn/10-observability.md)
 

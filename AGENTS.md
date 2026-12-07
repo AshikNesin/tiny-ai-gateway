@@ -37,6 +37,10 @@ A change is finished only when all of these are true:
   (ADR-0011). Every buffer, queue and body has a size limit.
 - Never log provider keys, virtual key secrets, prompts or responses.
 - Prefer small, readable code over clever code. The owner reads every line.
+- The admin UI in `web/` follows release-hub's `web/` (ADR-0024): React,
+  the groot kit, React Query. Never edit `web/vendor/groot/` except the
+  overrides listed in `web/scripts/sync-groot.sh`. Run `make web` after a UI
+  change; `make test` covers the Go side, `pnpm --dir web typecheck` the UI.
 
 ## Working style
 

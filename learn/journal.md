@@ -407,3 +407,52 @@ is the owner's call.
 
 **Next:** decide on the master-key question above; maybe a "Test" button per
 provider that lists its models.
+
+## 2026-12-07 (night): the admin page becomes a React app, as in release-hub
+
+**Asked:** make the UI like release-hub's. The owner chose the same stack
+over a look-alike in plain JavaScript.
+
+**Done:**
+
+- `web/` copies release-hub's setup: React 19, Vite, Tailwind 4, React
+  Router, React Query, react-hook-form and zod, and the groot UI kit and
+  shell vendored under `web/vendor/groot/`. pnpm builds it into `web/dist`;
+  `web/embed.go` embeds that into the binary.
+- Every screen of the old page was rebuilt: Overview (checklist, stats, usage
+  by model, key, provider, route or day), Keys (create dialog that shows the
+  key once with snippets), Requests, Providers (presets, key lines), Models
+  (Test, prices, unpriced models), Routes (weights, fallbacks, the "Tries"
+  preview), Status, Settings (limits, backup, theme) and a sign-in page.
+  Old links such as `/#providers` land on the new page.
+- `internal/server/spa.go` serves the app: files as they are, any other path
+  `index.html`, a missing `assets/` file 404. The admin token now guards only
+  `/api/`, `/metrics` and `/debug/`. The page has a strict
+  Content-Security-Policy. `admin.html` is gone.
+- The groot shell's auth store is overridden (as release-hub overrides it)
+  with a token store: it checks `GET /api/keys`, and knows when no token is
+  needed at all.
+- `make build` = `make web` + `make go`; `make web-dev` for live editing; the
+  Dockerfile has a `ui` stage.
+- ADR-0024 supersedes ADR-0017. New chapter: [14 The admin UI](14-the-admin-ui.md).
+
+**Checked:** `make test` (new `spa_test.go`); a headless browser from an
+empty database: add a provider ("Other OpenAI-compatible", private network
+ticked by itself), add and test a model, add a route, create a key and run
+its copied curl, see it in Requests and Overview, Status, save a setting and
+reload, revoke the key, an old `#tab` link, phone layout without sideways
+scrolling. Then with an admin token: wrong token refused, right token kept
+across reloads, log out. No console errors; the new key is not in the log.
+
+**Learned:**
+
+- The strict CSP caught a library (zod) probing for `eval`. Harmless, but it
+  showed as an error in the console; one line of configuration, loaded
+  before any schema, removes it.
+- A browser test that clicks "the last button named X" races the dialog
+  opening. Scope the search to the dialog.
+- Most of the old page's 700 lines were building table rows by hand; with a
+  shared `TableCard` each page is mostly its column list.
+
+**Next:** the master-key question from the previous entry is still open.
+

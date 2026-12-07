@@ -11,6 +11,10 @@ tests. Gaps that remain are listed at the end of
 
 ## Quick start
 
+Building needs Go 1.26, Node 22 and pnpm (`corepack enable` turns pnpm on).
+`make build` builds the admin UI in `web/`, then the binaries, with the UI
+inside them. `docker build .` needs none of these installed.
+
 ```bash
 make build
 ```

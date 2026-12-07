@@ -1,0 +1,177 @@
+// The admin API's JSON, as the Go handlers write it (internal/server/admin.go
+// and adminconfig.go). Field names are the Go json tags, so they stay snake_case.
+
+export interface GatewayKey {
+  id: string;
+  name: string;
+  models: string[] | null;
+  rpm?: number;
+  tpm?: number;
+  budget_usd_month?: number;
+  created_at: string;
+  revoked_at?: string;
+  spend_usd_month: number;
+  inflight: number;
+}
+
+/** POST /api/keys: the secret is in `key`, shown once. */
+export interface CreatedKey {
+  key: string;
+  record: GatewayKey;
+}
+
+export interface UsageRow {
+  group: string;
+  requests: number;
+  errors: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  avg_ttft_ms: number;
+}
+
+export interface RequestRow {
+  id: string;
+  ts: string;
+  key_id: string;
+  route: string;
+  provider: string;
+  upstream_model: string;
+  status: number;
+  attempts: number;
+  ttft_ms: number | null;
+  total_ms: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  error_type: string;
+  error_message: string;
+  client_cancelled: boolean;
+}
+
+export interface ProviderKey {
+  label: string;
+  weight?: number;
+}
+
+/** One key line sent when saving a provider: exactly one source, or `keep`. */
+export interface ProviderKeyInput {
+  paste?: string;
+  env?: string;
+  file?: string;
+  keep?: number;
+  weight?: number;
+}
+
+export interface Provider {
+  name: string;
+  kind: string;
+  base_url: string;
+  allow_private: boolean;
+  keys: ProviderKey[];
+  quirks: Record<string, unknown>;
+  timeouts: Record<string, unknown>;
+  source: "environment" | "saved";
+  used_by: string[];
+}
+
+export interface Price {
+  input_per_mtok: number;
+  output_per_mtok: number;
+  cached_input_per_mtok?: number;
+  cache_write_per_mtok?: number;
+}
+
+export interface Model {
+  name: string;
+  provider: string;
+  upstream_model?: string;
+  price: Price;
+  caps: Record<string, unknown>;
+  timeouts: Record<string, unknown>;
+  used_by?: string[];
+  [extra: string]: unknown;
+}
+
+export interface Route {
+  deployments: { model: string; weight?: number }[];
+  retry: { max_attempts?: number; [extra: string]: unknown };
+  fallback?: string[];
+  fallback_on?: string[];
+}
+
+export interface RouteEntry {
+  name: string;
+  route: Route;
+  used_by: string[];
+}
+
+export interface Unpriced {
+  provider: string;
+  upstream_model: string;
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  last_seen: string;
+  model?: string;
+}
+
+export interface Settings {
+  auto_providers?: boolean;
+  passthrough?: Record<string, string>;
+  defaults: {
+    key_limits: { rpm?: number; tpm?: number; concurrency?: number; max_body_bytes?: number };
+    request_retention_days?: number;
+    [extra: string]: unknown;
+  };
+}
+
+export interface CatalogEntry {
+  name: string;
+  kind: string;
+  base_url: string;
+  env: string;
+}
+
+/** GET /api/config/all: the editable configuration. */
+export interface ConfigAll {
+  version: number;
+  updated_at?: string;
+  imported_from?: string;
+  providers: Provider[];
+  models: Model[];
+  routes: RouteEntry[];
+  settings: Settings;
+  unpriced: Unpriced[];
+  can_store_keys: boolean;
+  catalog: CatalogEntry[];
+  public_url: string;
+  provider_kinds: string[];
+  fallback_classes: string[];
+}
+
+export interface DeploymentHealth {
+  state: "closed" | "open" | "half_open";
+  consecutive_failures: number;
+  cooldown_until?: string;
+  requests: number;
+  errors: number;
+}
+
+/** GET /api/config: what the running gateway uses. */
+export interface Status {
+  version: string;
+  loaded_at: string;
+  providers: { Name: string; Kind: string; BaseURL: string; Keys: number }[];
+  health: Record<string, DeploymentHealth>;
+  usage_queue: { queued: number; dropped: number; written: number };
+}
+
+export interface TestResult {
+  ok: boolean;
+  status: number;
+  ms: number;
+  error?: string;
+  output_tokens?: number;
+  cost_usd?: number;
+}
