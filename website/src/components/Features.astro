@@ -1,0 +1,61 @@
+---
+const items = [
+  { n: '01', t: 'One binary, one file', d: 'A static Go binary and a single SQLite file. No Redis, no Postgres, no sidecar. Back it up by copying one file.', wide: true },
+  { n: '02', t: 'Starts with no config', d: 'Set a provider key in the environment and that provider is on. Add a YAML file only when you want aliases, prices or fallbacks.' },
+  { n: '03', t: 'Nothing lost for Claude Code', d: 'Requests to Anthropic models are forwarded as they are, so prompt caching, thinking blocks and beta headers keep working.' },
+  { n: '04', t: 'Your prompts stay yours', d: 'Prompts and responses are never stored or logged. The gateway keeps tokens, cost and latency, and nothing else.' },
+  { n: '05', t: 'Streaming that feels direct', d: 'Tokens are flushed the moment they arrive. Logging, metrics and the database never hold a request up.', wide: true },
+  { n: '06', t: 'Change it while it runs', d: 'Edit gateway.yaml, create or revoke a key: the running gateway picks it up. No restart, no dropped streams.' },
+  { n: '07', t: 'Local models too', d: 'Point it at any OpenAI-compatible server, such as Ollama on the same machine, and use it under the same key.' },
+  { n: '08', t: 'Careful by default', d: 'The admin page listens on localhost only. Outbound calls refuse private addresses. Every body, queue and buffer has a size limit.' },
+  { n: '09', t: 'Easy to watch', d: 'Prometheus metrics, one JSON line per request, and a small admin page for keys, usage and recent requests.', wide: true },
+  { n: '10', t: 'Native APIs still work', d: 'Need a provider feature the gateway does not model? /anthropic, /openai, /gemini and /openrouter pass each API through unchanged, under the same virtual keys, limits and usage log.', full: true },
+];
+---
+<section id="features">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">What you get</span>
+      <h2>Small on purpose</h2>
+      <p>Built for one person or a small team running their own apps. It does the few things a gateway must do, and does them where you can see them.</p>
+    </div>
+    <div class="ft-grid">
+      {items.map((it) => (
+        <article class:list={['ft-card', 'reveal', { wide: it.wide, full: it.full }]}>
+          <span class="ft-n">{it.n}</span>
+          <h3>{it.t}</h3>
+          <p>{it.d}</p>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>
+
+<script>
+  // A soft light follows the pointer across each card.
+  document.querySelectorAll<HTMLElement>('.ft-card').forEach((card) =>
+    card.addEventListener('pointermove', (e) => {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', e.clientX - r.left + 'px');
+      card.style.setProperty('--my', e.clientY - r.top + 'px');
+    }),
+  );
+</script>
+
+<style>
+  .ft-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .ft-card { position: relative; overflow: hidden; padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); transition: border-color .2s, opacity .6s ease, transform .6s ease; }
+  .ft-card.wide { grid-column: span 2; }
+  .ft-card.full { grid-column: 1 / -1; }
+  .ft-card::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s;
+    background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 7%, transparent), transparent 70%); }
+  .ft-card:hover { border-color: var(--line-2); }
+  .ft-card { box-shadow: var(--shadow); }
+  .ft-card:hover::before { opacity: 1; }
+  .ft-n { font-family: var(--mono); font-size: 12px; color: var(--accent); }
+  h3 { font-size: 18.5px; margin: 10px 0 8px; }
+  p { color: var(--muted); font-size: 15px; }
+  @media (max-width: 960px) { .ft-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 600px) { .ft-grid { grid-template-columns: 1fr; } .ft-card.wide { grid-column: auto; } }
+  @media (max-width: 960px) and (min-width: 601px) { .ft-card.wide { grid-column: auto; } }
+</style>

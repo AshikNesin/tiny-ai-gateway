@@ -740,6 +740,7 @@ tiny-ai-gateway/
     migrations/        NNN-name.sql, embedded
   docs/                PRD.md, DESIGN.md, adr/
   learn/               the course, the journal, the research
+  website/             the project website: a static Astro site, its own npm package (ADR-0020)
   gateway.example.yaml
   Dockerfile  Makefile  AGENTS.md
 ```

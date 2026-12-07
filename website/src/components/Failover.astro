@@ -1,0 +1,252 @@
+---
+// A simulation of the retry loop and circuit breaker (docs/DESIGN.md §11):
+// two attempts on a single-deployment route, then its fallback; five failures
+// in a row open the breaker; a 429 cools the deployment down without opening it.
+---
+<section id="failover">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">Reliability</span>
+      <h2>A provider has a bad day. Your app does not notice.</h2>
+      <p>
+        Six lines of YAML give a model a fallback. Break Anthropic below and keep sending: the gateway retries, falls
+        back, and after five failures in a row stops asking Anthropic at all until it recovers.
+      </p>
+    </div>
+
+    <div class="fo panel reveal" id="fo">
+      <div class="fo-left">
+        <span class="label">gateway.yaml</span>
+        <pre class="code"><span class="k">routes</span>:
+  <span class="k">smart</span>:
+    deployments: [&#123;model: <span class="s">sonnet</span>&#125;]
+    fallback: [<span class="s">gpt</span>]   <span class="c"># if Anthropic is limited or down</span></pre>
+
+        <span class="label fo-gap">Anthropic is…</span>
+        <div class="seg" id="fo-status">
+          <button type="button" data-v="ok" aria-pressed="true">Healthy</button>
+          <button type="button" data-v="down" aria-pressed="false">Failing (503)</button>
+          <button type="button" data-v="limited" aria-pressed="false">Rate limited (429)</button>
+        </div>
+
+        <div class="fo-send">
+          <button class="btn primary" id="fo-send" type="button">Send a request to <code>smart</code></button>
+          <span class="fo-hint" id="fo-hint">Try it healthy first, then break it.</span>
+        </div>
+
+        <div class="fo-app">
+          <span class="label">What your app saw</span>
+          <div class="fo-app-row"><b id="fo-code">—</b><span id="fo-served">no requests yet</span></div>
+          <div class="fo-counts"><span><b id="fo-n">0</b> requests</span><span><b id="fo-err">0</b> errors reached the app</span></div>
+        </div>
+      </div>
+
+      <div class="fo-right">
+        <div class="fo-dep" id="fo-dep-a" data-state="closed">
+          <div class="fo-dep-top">
+            <span><i class="dot" style="color:#d4622e"></i> sonnet <small>anthropic · first choice</small></span>
+            <span class="tag ok" id="fo-breaker">breaker closed</span>
+          </div>
+          <div class="fo-pips" aria-label="Failures in a row"><i></i><i></i><i></i><i></i><i></i><small id="fo-pips-t">0 of 5 failures in a row</small></div>
+          <div class="fo-cool"><div id="fo-cool-bar"></div></div>
+        </div>
+        <div class="fo-dep" id="fo-dep-b">
+          <div class="fo-dep-top">
+            <span><i class="dot" style="color:#0f9a6a"></i> gpt <small>openai · fallback</small></span>
+            <span class="tag ok">healthy</span>
+          </div>
+        </div>
+
+        <span class="label fo-gap">Inside the gateway, last request</span>
+        <ol class="fo-trace" id="fo-trace" aria-live="polite"><li class="c">Waiting for a request.</li></ol>
+      </div>
+    </div>
+    <p class="sim-note">Simulated. The breaker's real cooldown is 30 s, then doubling; here it runs five times faster.</p>
+  </div>
+</section>
+
+<script>
+  const $ = (id: string) => document.getElementById(id)!;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, still ? 0 : ms));
+  const SPEED = 5;
+
+  let status: 'ok' | 'down' | 'limited' = 'ok';
+  const breaker = { state: 'closed' as 'closed' | 'open' | 'half', fails: 0, until: 0, cooldown: 30 };
+  let limitedUntil = 0;
+  let sent = 0;
+  let busy = false;
+
+  const statusButtons = document.querySelectorAll<HTMLButtonElement>('#fo-status button');
+  statusButtons.forEach((b) =>
+    b.addEventListener('click', () => {
+      status = b.dataset.v as typeof status;
+      statusButtons.forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+      $('fo-hint').textContent =
+        status === 'ok' ? 'Healthy again. Send one to let the breaker close.' : status === 'down' ? 'Send three or four and watch the breaker.' : 'Send a couple in a row.';
+    }),
+  );
+
+  function paint() {
+    const dep = $('fo-dep-a');
+    const tag = $('fo-breaker');
+    const cooling = Date.now() < limitedUntil;
+    dep.dataset.state = cooling && breaker.state === 'closed' ? 'cooling' : breaker.state;
+    dep.querySelectorAll('.fo-pips i').forEach((p, i) => p.classList.toggle('hit', i < breaker.fails));
+    $('fo-pips-t').textContent = `${Math.min(breaker.fails, 5)} of 5 failures in a row`;
+    if (breaker.state === 'open') {
+      tag.className = 'tag err';
+      tag.textContent = `breaker open · ${breaker.cooldown} s cooldown`;
+    } else if (breaker.state === 'half') {
+      tag.className = 'tag warn';
+      tag.textContent = 'half-open · next request is a probe';
+    } else if (cooling) {
+      tag.className = 'tag warn';
+      tag.textContent = 'cooling down after 429';
+    } else {
+      tag.className = 'tag ok';
+      tag.textContent = 'breaker closed';
+    }
+  }
+
+  function startBar(ms: number) {
+    const bar = $('fo-cool-bar');
+    bar.style.transition = 'none';
+    bar.style.width = '100%';
+    void bar.offsetWidth;
+    bar.style.transition = `width ${ms}ms linear`;
+    bar.style.width = '0%';
+  }
+
+  function open() {
+    breaker.state = 'open';
+    const ms = (breaker.cooldown * 1000) / SPEED;
+    breaker.until = Date.now() + ms;
+    startBar(ms);
+  }
+
+  // Cooldowns end by the clock, not by a request.
+  setInterval(() => {
+    if (breaker.state === 'open' && Date.now() >= breaker.until) breaker.state = 'half';
+    paint();
+  }, 200);
+
+  async function line(cls: string, html: string, wait = 520) {
+    const li = document.createElement('li');
+    li.className = cls;
+    li.innerHTML = html;
+    $('fo-trace').append(li);
+    await sleep(wait);
+  }
+
+  async function send() {
+    if (busy) return;
+    busy = true;
+    ($('fo-send') as HTMLButtonElement).disabled = true;
+    $('fo-trace').innerHTML = '';
+    let served = 'anthropic';
+
+    const fallback = async () => {
+      served = 'openai';
+      await line('ok', '<b>fallback</b> gpt on openai <span class="tag ok">200</span>');
+    };
+
+    if (breaker.state === 'open') {
+      await line('skip', '<b>skip</b> sonnet: breaker is open, no time wasted on it');
+      await fallback();
+    } else if (Date.now() < limitedUntil) {
+      await line('skip', '<b>skip</b> sonnet: still cooling down after the 429');
+      await fallback();
+    } else {
+      const probe = breaker.state === 'half';
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        const label = probe ? 'probe' : `attempt ${attempt}`;
+        if (status === 'ok') {
+          await line('ok', `<b>${label}</b> sonnet on anthropic <span class="tag ok">200</span>`);
+          breaker.fails = 0;
+          breaker.state = 'closed';
+          breaker.cooldown = 30;
+          break;
+        }
+        if (status === 'limited') {
+          await line('bad', `<b>${label}</b> sonnet on anthropic <span class="tag warn">429</span> cool it down for its Retry-After`);
+          limitedUntil = Date.now() + 5000;
+          startBar(5000);
+          await fallback();
+          break;
+        }
+        await line('bad', `<b>${label}</b> sonnet on anthropic <span class="tag err">503</span>`);
+        breaker.fails++;
+        if (probe) {
+          breaker.cooldown = Math.min(breaker.cooldown * 2, 240);
+          open();
+          await line('skip', `<b>breaker</b> probe failed: open again, cooldown doubled to ${breaker.cooldown} s`);
+        } else if (breaker.fails >= 5) {
+          open();
+          await line('skip', '<b>breaker</b> five failures in a row: open');
+        }
+        paint();
+        if (breaker.state === 'open' || attempt === 2) {
+          await fallback();
+          break;
+        }
+        await line('wait', '<b>backoff</b> a short random wait, so retries do not arrive in a herd', 700);
+      }
+    }
+    paint();
+    sent++;
+    $('fo-n').textContent = String(sent);
+    $('fo-code').textContent = '200 OK';
+    $('fo-served').innerHTML = `X-Gateway-Provider: <b>${served}</b>`;
+    $('fo-code').parentElement!.classList.remove('flash');
+    void $('fo-code').offsetWidth;
+    $('fo-code').parentElement!.classList.add('flash');
+    busy = false;
+    ($('fo-send') as HTMLButtonElement).disabled = false;
+  }
+  $('fo-send').addEventListener('click', send);
+  paint();
+</script>
+
+<style is:global>
+  .fo { padding: 24px; display: grid; grid-template-columns: 1fr 1.1fr; gap: 32px; }
+  .fo > div { min-width: 0; }
+  .fo-gap { margin-top: 22px; }
+  .fo-send { margin-top: 22px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .fo-send code { font-weight: 600; }
+  .fo-hint { color: var(--muted); font-size: 13.5px; }
+  .fo-app { margin-top: 26px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-2); }
+  .fo-app-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 14px; }
+  .fo-app-row > b { font-family: var(--mono); font-size: 30px; color: var(--ok); }
+  .fo-app-row span { font-family: var(--mono); font-size: 13.5px; color: var(--muted); }
+  .fo-app-row span b { color: var(--text); }
+  .fo-app-row.flash > b { animation: fo-flash .7s ease; }
+  @keyframes fo-flash { from { text-shadow: 0 0 14px color-mix(in srgb, var(--ok) 45%, transparent); } to { text-shadow: none; } }
+  .fo-counts { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 8px; color: var(--muted); font-size: 13.5px; }
+  .fo-counts b { color: var(--text); font-family: var(--mono); }
+
+  .fo-dep { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: var(--bg-2); transition: border-color .3s, opacity .3s; }
+  .fo-dep + .fo-dep { margin-top: 10px; }
+  .fo-dep-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-family: var(--mono); font-size: 14px; font-weight: 600; }
+  .fo-dep small { color: var(--dim); font-weight: 400; margin-left: 6px; }
+  .fo-pips { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+  .fo-pips i { width: 26px; height: 6px; border-radius: 3px; background: var(--line-2); transition: background .25s; }
+  .fo-pips i.hit { background: var(--err); }
+  .fo-pips small { margin-left: 8px; font-family: var(--sans); }
+  .fo-cool { height: 3px; border-radius: 2px; margin-top: 12px; background: transparent; overflow: hidden; }
+  .fo-cool div { height: 100%; width: 0; background: var(--warn); }
+  .fo-dep[data-state='open'] { border-color: color-mix(in srgb, var(--err) 55%, transparent); }
+  .fo-dep[data-state='open'] .fo-cool div { background: var(--err); }
+  .fo-dep[data-state='half'], .fo-dep[data-state='cooling'] { border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+
+  .fo-trace { list-style: none; margin: 0; padding: 0; min-height: 190px; font-size: 14px; }
+  .fo-trace li { padding: 8px 0 8px 18px; border-left: 2px solid var(--line-2); margin-left: 4px; animation: fo-in .3s ease; color: var(--muted); }
+  .fo-trace li b { font-family: var(--mono); font-weight: 600; color: var(--text); margin-right: 6px; }
+  .fo-trace li.c { color: var(--dim); border-color: transparent; padding-left: 0; }
+  .fo-trace li.ok { border-color: var(--ok); }
+  .fo-trace li.bad { border-color: var(--err); }
+  .fo-trace li.skip { border-color: var(--warn); }
+  @keyframes fo-in { from { opacity: 0; transform: translateX(-6px); } }
+
+  @media (max-width: 900px) { .fo { grid-template-columns: 1fr; padding: 16px; } }
+</style>

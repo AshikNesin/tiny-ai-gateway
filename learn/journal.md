@@ -222,3 +222,56 @@ To support this:
   (no valid signature).
 - The golden-file and SDK conformance tests from the previous entry are
   still to do. The SDK checks above were run by hand and are not in CI.
+
+## 2026-12-07: a website for the project
+
+**Asked:** "create a slick and interactive website for this AI gateway in
+astro", one that makes the advantages of the gateway clear.
+
+**Done:** a one-page static site in `website/` (ADR-0020). Astro builds it
+into plain HTML, CSS and a little JavaScript. Its sections, in order:
+
+- **Hero:** the pitch, and a terminal that types the quick start.
+- **Why:** four apps and four providers drawn two ways, with a switch:
+  sixteen direct lines, or eight through the gateway.
+- **Playground:** pick a client and a model, send, and watch the request
+  pass each stage. It shows whether the body is forwarded or translated,
+  the `X-Gateway-*` headers, and a usage log that adds up cost.
+- **Failover:** break Anthropic (503 or 429) and keep sending to the
+  `smart` route. Retries, the fallback and the circuit breaker are shown
+  step by step, next to what the app saw: always 200.
+- **Keys and limits:** two sliders set a key's requests per minute and
+  monthly budget; buttons send requests until the key is refused.
+- **Features, quick start, docs, and what the gateway is not.**
+
+**Why simulations:** a live demo would need a public gateway holding real
+provider keys. The demos instead follow the rules in the code (ADR-0009,
+0010, 0019) and say on the page that they are simulated.
+
+**Checked:** built the site and drove it in a headless browser at desktop
+and phone widths: no console errors, no sideways scrolling, and each demo
+reaches the states it should (breaker opens after five failures, a key at
+6 per minute serves 6 of 20, a spent budget refuses with
+`insufficient_quota`).
+
+**Learned:**
+
+- A component's scoped styles in Astro do not reach elements a script
+  creates later. The demos build rows and chips at run time, so their
+  styles are global, with a prefix per demo (`pg-`, `fo-`, `kl-`).
+- "Start when it scrolls into view" needs a target that fits on a phone
+  screen. Watching the whole panel for 60% visibility never fired on a
+  phone, because the panel is taller than the screen.
+
+**Not done:** the site is not deployed. The numbers on it (prices, flags,
+status codes) are copied by hand from the README, the example config and the
+code, so they need a look whenever those change.
+
+**Next:** pick a host for the site and point the GitHub repository's
+website field at it.
+
+**Later the same day:** the owner asked for light mode only. The colours
+all live in CSS variables in `website/src/styles/global.css`, so the switch
+was mostly new values there, plus a few hard-coded colours (provider dots,
+the favicon, shadows tuned for a dark page). `color-scheme: light` is set,
+so the page stays light even when the visitor's system prefers dark.

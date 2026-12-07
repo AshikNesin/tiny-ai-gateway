@@ -1,0 +1,58 @@
+---
+import { doc, repo } from '../data/site';
+const reads = [
+  { k: '14 chapters', t: 'A course, from scratch', d: 'HTTP proxies, streaming, translation, rate limiting, circuit breakers: each concept explained with a worked example and an experiment to run.', href: `${repo}/tree/main/learn` },
+  { k: '19 decisions', t: 'Every choice, with its alternatives', d: 'One short record per decision: what was chosen, what was rejected, and when to think again.', href: `${repo}/tree/main/docs/adr` },
+  { k: '1 design doc', t: 'How it all fits', d: 'The request lifecycle, the provider adapters, the data model. Kept in step with the code.', href: doc('docs/DESIGN.md') },
+];
+const not = [
+  'A hosted service: you run it',
+  'Built for a fleet: one instance, no shared state',
+  'A team product: no accounts, roles or SSO',
+  'A prompt cache, guardrail or eval tool',
+  'An adapter for Bedrock, Vertex AI or Azure OpenAI (yet)',
+];
+---
+<section id="understand">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">No black box</span>
+      <h2>Small enough to read. Documented enough to understand.</h2>
+      <p>The gateway sees every prompt you send, so you should be able to know exactly what it does. Three runtime dependencies, standard-library HTTP, and the reasoning written down.</p>
+    </div>
+    <div class="un-grid">
+      {reads.map((r) => (
+        <a class="un-card reveal" href={r.href}>
+          <span class="un-k">{r.k}</span>
+          <h3>{r.t}</h3>
+          <p>{r.d}</p>
+          <span class="un-go">Read on GitHub →</span>
+        </a>
+      ))}
+    </div>
+
+    <div class="un-not panel reveal">
+      <div>
+        <h3>What it is not</h3>
+        <p>Being honest about scope is a feature. If you need one of these, a bigger gateway will serve you better.</p>
+      </div>
+      <ul>{not.map((n) => <li>{n}</li>)}</ul>
+    </div>
+  </div>
+</section>
+
+<style>
+  .un-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .un-card { display: flex; flex-direction: column; padding: 26px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); text-decoration: none; transition: border-color .2s, transform .2s, opacity .6s ease; }
+  .un-card:hover { border-color: var(--accent); transform: translateY(-3px); }
+  .un-k { font-family: var(--mono); font-size: 26px; font-weight: 700; color: var(--accent); }
+  h3 { font-size: 19px; margin: 12px 0 8px; }
+  p { color: var(--muted); font-size: 15px; }
+  .un-go { margin-top: auto; padding-top: 18px; font-size: 14px; color: var(--text); }
+  .un-not { margin-top: 14px; padding: 26px; display: grid; grid-template-columns: 1fr 1.3fr; gap: 28px; align-items: center; }
+  .un-not h3 { margin-top: 0; }
+  ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+  li { color: var(--muted); font-size: 15px; padding-left: 22px; position: relative; }
+  li::before { content: '×'; position: absolute; left: 2px; color: var(--dim); font-family: var(--mono); }
+  @media (max-width: 860px) { .un-grid, .un-not { grid-template-columns: 1fr; } }
+</style>
