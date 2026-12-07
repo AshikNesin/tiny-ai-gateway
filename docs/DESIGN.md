@@ -39,7 +39,8 @@ Decisions at a glance:
 | Deployment shape | One binary, one process, SQLite as the only store | [0003](adr/0003-single-binary-sqlite.md) |
 | Internal request shape | OpenAI Chat Completions as the canonical schema | [0004](adr/0004-canonical-schema.md) |
 | First thing built | Native passthrough routes, then translation | [0005](adr/0005-passthrough-first.md) |
-| Configuration | YAML for topology, SQLite for runtime state, one immutable snapshot | [0006](adr/0006-config-and-snapshot.md) |
+| Configuration | Everything in SQLite, edited on the admin page; one immutable snapshot; YAML only for import and export | [0006](adr/0006-config-and-snapshot.md), [0021](adr/0021-config-in-sqlite.md) |
+| Provider keys at rest | `env:`/`file:` references by default; a pasted key is stored AES-GCM encrypted with `TINYGW_SECRET_KEY` | [0022](adr/0022-provider-keys-at-rest.md) |
 | Virtual keys | `tgw_<id>_<secret>`, stored as SHA-256 | [0007](adr/0007-virtual-keys.md) |
 | Streaming | Hand-written SSE parser, one read-translate-write loop | [0008](adr/0008-streaming-loop-and-sse-parser.md) |
 | Retries | Only before the first byte reaches the client | [0009](adr/0009-retries-and-breakers.md) |
@@ -81,7 +82,7 @@ flowchart TB
     E[Edge middleware<br/>request id, body cap, key lookup, rate limit] --> R[Router<br/>alias to deployment, breakers, fallback]
     R --> A[Adapter or passthrough<br/>translate, or swap auth only]
     A --> U[Upstream client and stream loop<br/>pooled conns, timeouts, read-translate-write-flush]
-    S[Config snapshot<br/>gateway.yaml + keys from SQLite<br/>immutable, atomic swap] -.read-only.-> E
+    S[Config snapshot<br/>config + keys from SQLite<br/>immutable, atomic swap] -.read-only.-> E
     S -.-> R
     S -.-> A
     L[Live state<br/>rate buckets, breakers, latency] <--> R
@@ -98,7 +99,7 @@ There are two planes in one process:
 - The **data plane** is the request path: the four boxes on the left. It reads
   only memory.
 - The **control plane** is everything that decides what the data plane does:
-  the config file, the keys table, the CLI and later the admin UI. It produces
+  the config and keys tables in SQLite, the admin page and the CLI. It produces
   a new snapshot; the data plane picks it up with one pointer load.
 
 The process listens on two ports (ADR-0014): a data port (default `:8080`) for
@@ -164,11 +165,12 @@ forwarded as received, and a tap on the response extracts usage.
 | `GET /health` | data, admin | Liveness check. |
 | `GET /` | admin | The admin page (ADR-0017). |
 | `/api/*` | admin | Keys, usage summary, recent requests, running config, reload. |
+| `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `POST models/{name}/test`. Every change carries the version it was based on (section 8). |
 | `GET /metrics` | admin | Prometheus metrics. |
 | `/debug/pprof/*` | admin | Go profiler. |
 
-The unified API accepts three kinds of model name: a route from
-`gateway.yaml`, a model from `gateway.yaml`, or `provider/model` (for example
+The unified API accepts three kinds of model name: a saved route,
+a saved model, or `provider/model` (for example
 `anthropic/claude-sonnet-4-5`), which needs no configuration. On
 `/v1/messages` only, a bare name that matches none of these means
 `anthropic/<name>`, so Claude Code's default model names work.
@@ -369,16 +371,40 @@ How a stream ends:
 
 *Learn: [05](../learn/05-config-and-snapshots.md). ADR: 0006.*
 
-Configuration lives in two places, split by who changes it and how often.
+Configuration lives in SQLite (ADR-0021). The admin page is where it is
+edited; a YAML file is only an import and export format.
 
 | What | Where | Changed by |
 | --- | --- | --- |
 | Built-in providers (OpenAI, Anthropic, Gemini, OpenRouter) | Enabled by their key variable, e.g. `ANTHROPIC_API_KEY` (ADR-0018) | The deploy platform |
-| Other providers, models, prices, routes, default limits | `gateway.yaml` (optional), kept in git | Editing the file; reload on SIGHUP or file change (mtime polled every 2 s) |
-| Provider API keys | Environment variables or files, referenced as `env:NAME`, `file:/path` (or `value:...` for tests) | The deploy platform |
-| Virtual keys and their limits and budgets | SQLite | CLI, later the admin UI |
+| Other providers, models, prices, routes, default limits | SQLite, table `config` | The admin page, or `config import`; reload when `config_meta.version` changes (polled every second) or on SIGHUP |
+| Provider API keys | References `env:NAME`, `file:/path` (or `value:...` for tests); or pasted and stored as `enc:...` (ADR-0022) | The deploy platform, or the admin page |
+| Virtual keys and their limits and budgets | SQLite, table `keys` | The admin page or the CLI |
 | Request log and spend | SQLite | The gateway itself |
-| Process settings (ports, paths) | Flags with `TINYGW_*` environment overrides | The deploy platform |
+| Process settings (ports, paths, `TINYGW_SECRET_KEY`) | Flags with `TINYGW_*` environment overrides | The deploy platform |
+
+**Changing the config.** Every edit, from the admin page or the CLI, goes
+through `State.Change` in `internal/server/state.go`:
+
+1. Load the stored config into a `config.File` in memory.
+2. Check that the stored version is the one the editor read. If not, 409.
+3. Apply the edit to the in-memory `File`.
+4. Build a snapshot from it (section 8.1). If that fails, 422 with every
+   error; nothing is written.
+5. Save all rows and bump `config_meta.version` in one transaction. The
+   `UPDATE ... WHERE version = ?` is the real check: if another writer got
+   there first, it changes no row and the answer is 409.
+6. Swap in the snapshot that was built in step 4.
+
+This is optimistic concurrency: no lock is held while a person thinks, and a
+lost update is impossible. Deleting a provider, model or route that something
+still uses is refused, with the users named.
+
+**First start.** With an empty config (version 0), a YAML file given by
+`-config` or `TINYGW_CONFIG` is imported once and its path recorded in
+`config_meta.imported_from`. After that the file is not read; a warning is
+logged if it is still configured. With no file and no saved config, the
+gateway starts from the built-in catalog alone.
 
 ### 8.1 The snapshot
 
@@ -411,6 +437,10 @@ connection pools live outside the snapshot, in registries keyed by stable ids
 inside the snapshot, every reload would reset every limit, which is a bypass.
 
 ### 8.3 Example
+
+The import and export format (`config export`, `config import FILE`, the
+admin page's Export button). The database holds the same structure as JSON
+rows.
 
 ```yaml
 providers:
@@ -448,7 +478,8 @@ defaults:
   retry_budget_ratio: 0.2
 ```
 
-`gateway.example.yaml` in the repository root is a commented version.
+`gateway.example.yaml` in the repository root is a commented version, ready
+for `tiny-ai-gateway config import`.
 
 ## 9. Data model
 
@@ -465,7 +496,7 @@ CREATE TABLE api_keys (
   secret_hash       BLOB NOT NULL,           -- SHA-256 of the secret
   name              TEXT NOT NULL,           -- "blog-summarizer", "claude-code-laptop"
   models            TEXT NOT NULL DEFAULT '[]', -- JSON list; empty = all
-  rpm               INTEGER,                 -- NULL = default from gateway.yaml
+  rpm               INTEGER,                 -- NULL = default from the settings
   tpm               INTEGER,
   max_concurrency   INTEGER,
   budget_usd_month  REAL,
@@ -503,6 +534,21 @@ CREATE TABLE spend (
   key_id TEXT NOT NULL, month TEXT NOT NULL,  -- "2026-12"
   cost_usd REAL NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
   PRIMARY KEY (key_id, month)
+);
+
+-- 002-config.sql: the config itself (ADR-0021)
+CREATE TABLE config (
+  kind     TEXT NOT NULL,     -- provider | model | route | settings
+  name     TEXT NOT NULL,
+  position INTEGER NOT NULL,  -- keeps the editor's order
+  body     TEXT NOT NULL,     -- JSON of the config.File piece
+  PRIMARY KEY (kind, name)
+);
+CREATE TABLE config_meta (
+  id            INTEGER PRIMARY KEY CHECK (id = 1),
+  version       INTEGER NOT NULL,  -- bumped by every save; 0 = never saved
+  updated_at    TEXT,
+  imported_from TEXT               -- the YAML file imported on first start
 );
 ```
 
@@ -639,7 +685,7 @@ sent and the record is marked `usage_estimated`.
 
 **Cost** = input x input price + cached input x cached price + output
 (including reasoning) x output price, from the model's prices in
-`gateway.yaml`.
+the stored config.
 
 **Pipeline.**
 
@@ -684,7 +730,7 @@ default, after v1 unless needed sooner.
 *Learn: [12](../learn/12-security.md).*
 
 - **SSRF.** A gateway makes outbound requests on demand, so every outbound
-  request is restricted. Base URLs come only from `gateway.yaml`. A custom
+  request is restricted. Base URLs come only from the stored config, which only the admin port and the CLI can change. A custom
   `net.Dialer` `Control` function checks the resolved IP at connect time and
   refuses loopback, link-local (including `169.254.0.0/16`, the cloud metadata
   range), private, CGNAT and multicast addresses, and their IPv6 equivalents.
@@ -710,19 +756,32 @@ default, after v1 unless needed sooner.
   passthrough, the provider's error body is returned unchanged.
 - **Transport.** TLS is terminated by a reverse proxy in front. The admin port
   binds to `127.0.0.1` by default.
+- **Provider keys at rest** (ADR-0022). Prefer `env:` or `file:` references.
+  A key pasted on the admin page is sealed with AES-256-GCM (key: SHA-256 of
+  `TINYGW_SECRET_KEY`, a random 12-byte nonce per value) and stored as
+  `enc:base64url(nonce|ciphertext|tag)`. Without `TINYGW_SECRET_KEY` pasting
+  is refused. The admin API never returns a key; it shows `env:NAME`,
+  `file:/path` or "stored (encrypted)".
+- **The admin page in a browser.** Requests that change state must have
+  `Content-Type: application/json` (415 otherwise), so a cross-site form post
+  (CSRF) cannot reach them and a script needs a CORS preflight the gateway
+  never grants. Without an admin token, the `Host` header must be a loopback
+  name or address (403 otherwise), which defeats DNS rebinding.
 
 ## 15. Code layout
 
 ```
 tiny-ai-gateway/
   cmd/
-    tiny-ai-gateway/   serve | check | keys create|list|revoke; flags with TINYGW_* env overrides; signals
+    tiny-ai-gateway/   serve | check | keys create|list|revoke | config import|export; flags with TINYGW_* env overrides; signals
     mockllm/           the mock provider as a program
     loadgen/           open-loop load generator (p50/p99)
   internal/
     server/            both route tables, request lifecycle (call.go), retry loop (run.go),
-                       unified.go, passthrough.go, admin.go + admin.html, metrics.go, state.go (reload)
-    config/            parse, validate, compile to Snapshot; built-in catalog; provider/model resolution
+                       unified.go, passthrough.go, admin.go + admin.html, adminconfig.go (config editing API),
+                       metrics.go, state.go (snapshot, Change, reload)
+    config/            File structs, validate and compile to Snapshot; store.go (rows, YAML export);
+                       built-in catalog; provider/model resolution
     auth/              virtual key generation, parsing, constant-time check
     schema/            canonical types; imports nothing else in this module
     edge/              client formats: OpenAI and Anthropic Messages parsing and encoding
@@ -732,16 +791,16 @@ tiny-ai-gateway/
     reliability/       breaker and cooldown per deployment, weighted pick, backoff, retry budget
     limits/            GCRA buckets, concurrency, spend per key
     usage/             cost, the async request log and SQLite writer
-    secret/            Secret type, env:/file:/value: references
+    secret/            Secret type, env:/file:/value:/enc: references; sealed.go (AES-GCM)
     mockllm/           the mock provider (OpenAI, Anthropic, Gemini formats)
   db/
     db.go              Open (WAL pragmas on the DSN), migrations
-    keys.go, requests.go  hand-written queries
+    keys.go, requests.go, config.go  hand-written queries
     migrations/        NNN-name.sql, embedded
   docs/                PRD.md, DESIGN.md, adr/
   learn/               the course, the journal, the research
   website/             the project website: a static Astro site, its own npm package (ADR-0020)
-  gateway.example.yaml
+  gateway.example.yaml  an example to import with `config import`
   Dockerfile  Makefile  AGENTS.md
 ```
 
@@ -753,7 +812,7 @@ What is borrowed from release-hub and what differs:
 | --- | --- |
 | `http.ServeMux` with method patterns; one canonical route table | Two listeners: data and admin |
 | `modernc.org/sqlite`, WAL, embedded numbered migrations | SQLite is written only by a background batcher; hand-written SQL instead of sqlc |
-| Flags with environment overrides | Topology in a hot-reloaded YAML file |
+| Flags with environment overrides | Topology in SQLite, edited on the admin page and hot-reloaded |
 | `Options` struct injected into `New` | `internal/` packages per concept instead of one `srv` package |
 | Multi-stage Dockerfile, `CGO_ENABLED=0`, `/health` | Distroless or scratch runtime image |
 | UI embedded with `go:embed` | One plain HTML file instead of React (ADR-0017) |
@@ -901,8 +960,9 @@ ones are settled:
    markers and parsed only when they carry usage or a finish reason.
 2. **Lazy field reads in passthrough.** `peek` decodes into a two-field
    struct. No new dependency; measured overhead is small.
-3. **File watching.** SIGHUP plus polling the file's mtime every 2 s. No
-   dependency.
+3. **Noticing changes.** SIGHUP plus polling `config_meta.version` and the
+   keys version every second. No dependency. (Before ADR-0021 this polled the
+   YAML file's mtime.)
 4. **Admin auth.** A static admin token; the page sends it as a bearer token.
    A session login is not needed for one operator.
 

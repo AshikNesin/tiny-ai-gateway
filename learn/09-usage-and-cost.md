@@ -57,7 +57,9 @@ cost = input x input_price
      + (output + reasoning) x output_price
 ```
 
-Prices are per million tokens and live in `gateway.yaml` next to each model.
+Prices are per million tokens and are stored with each model, set on the
+admin page's Models tab. That tab also lists models that served traffic
+without a price.
 They are config, not code, because providers change them. Example with
 made-up prices of $3 and $15 per million: 1,834 input and 612 output tokens
 cost `1834 x 3 / 1e6 + 612 x 15 / 1e6` = $0.0055 + $0.0092 = $0.0147.
@@ -135,7 +137,7 @@ sqlite3 data/gateway.db "select key_id, round(sum(cost_usd),4), sum(input_tokens
 
 Compare the month's total with the provider's own dashboard. They should
 agree closely; if they do not, find out which requests differ. A cost of 0
-means the model has no price in `gateway.yaml`; `usage_estimated = 1` means
+means the model has no price set; `usage_estimated = 1` means
 the provider sent no counts and the gateway estimated from bytes.
 
 ## Check yourself

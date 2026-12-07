@@ -39,13 +39,29 @@ Both reach every provider: name the model `provider/model`, for example
 `claude --model openai/<model>` or `"model": "anthropic/<model>"` in an
 OpenAI SDK call. In Claude Code, bare names such as its defaults go to
 Anthropic unchanged; on the OpenAI route a bare name must be a route or
-model from your config file. To talk to one provider's own API with nothing
+model from your config. To talk to one provider's own API with nothing
 translated, use its passthrough prefix instead: `http://localhost:8080/anthropic`,
 `http://localhost:8080/openai/v1`.
 
-A config file (see [gateway.example.yaml](gateway.example.yaml)) adds
-aliases, fallbacks, prices and limits. The admin page and API listen on
-`127.0.0.1:8081`.
+Open the admin page at http://127.0.0.1:8081 to add providers, models
+(with prices), routes with fallbacks, and default limits. Changes take
+effect at once, with no restart. The config is stored in the SQLite file
+next to the keys. To paste a provider key on the page instead of
+referencing an environment variable, start the gateway with
+`TINYGW_SECRET_KEY` set; the key is stored encrypted with it.
+
+To move a config between machines or keep it in git:
+
+```bash
+./bin/tiny-ai-gateway config export > gateway.yaml
+```
+
+```bash
+./bin/tiny-ai-gateway config import -replace gateway.yaml
+```
+
+A `gateway.yaml` present on first start (see
+[gateway.example.yaml](gateway.example.yaml)) is imported once.
 
 ## Start here
 

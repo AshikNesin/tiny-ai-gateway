@@ -19,14 +19,51 @@ Think in terms of what an attacker could want:
 
 ### 1. Protecting keys
 
-- Provider keys enter through environment variables or files, never the
-  config file, never the database.
+- Provider keys are best kept outside the gateway: the config holds a
+  reference such as `env:OPENAI_API_KEY` or `file:/run/secrets/openai`, and
+  the value is read when the snapshot is built.
+- A key pasted into the admin page has to be stored somewhere. It is stored
+  encrypted (below), and the page never shows it again.
 - In memory they are wrapped in a `Secret` type whose `String()` prints `***`.
   The compiler then helps you: you cannot accidentally log one with `%v`.
 - Virtual keys are stored only as hashes (chapter 06).
 - Logs record headers from an allowlist. Bodies are not logged.
 - Error bodies from providers are not echoed to clients on unified routes;
   they are normalised. Provider errors sometimes quote parts of the request.
+
+#### Encrypting keys at rest
+
+**Data at rest** is data sitting on a disk, as opposed to data moving over a
+network. The question is what someone learns who gets a copy of `gw.db`: a
+backup, a leaked volume, a laptop.
+
+The answer here is nothing useful, as long as they do not also have the
+**master key**: a secret set in the `TINYGW_SECRET_KEY` environment variable,
+never stored in the database. A pasted key is encrypted with
+**AES-GCM** before it is written
+([ADR-0022](../docs/adr/0022-provider-keys-at-rest.md)):
+
+- AES is the block cipher: it scrambles data with a 32-byte key. The gateway
+  derives that key as SHA-256 of the master key, so any length of secret
+  works.
+- GCM is the mode: it turns AES into something that encrypts a message of
+  any length *and* adds a 16-byte tag. Decryption checks the tag first. If
+  even one bit of the stored value was changed, or the master key is wrong,
+  decryption fails instead of returning garbage.
+- A **nonce** ("number used once") is 12 random bytes fed in with each
+  encryption. The same key encrypted twice gives two different outputs, so
+  nobody can tell that two providers share a key. Reusing a nonce with the
+  same AES key breaks GCM badly, which is why it is random every time.
+
+What is stored: `enc:` followed by base64url of nonce plus ciphertext plus
+tag. Worked example: pasting `sk-test-123` stores something like
+`enc:q2Vt...` (about 50 characters), and the admin page shows only
+"stored (encrypted)".
+
+What this does not protect against: someone who can read the gateway's
+environment or memory has the master key too. Encryption at rest protects the
+file, not a compromised running process. And if `TINYGW_SECRET_KEY` is lost,
+the stored keys are lost with it: paste them again.
 
 ### 2. Protecting money
 
@@ -112,6 +149,28 @@ which contains keys.
 TLS is handled by the reverse proxy in front (Caddy, Traefik). The gateway
 speaks plain HTTP on a private interface.
 
+#### Attacks through the browser
+
+The admin port is bound to localhost, but the browser of the person running
+the gateway is also on localhost. A web page they visit can make their
+browser send requests to `localhost:8081`. Two tricks matter:
+
+- **CSRF** (cross-site request forgery): a hostile page submits a form to
+  `http://localhost:8081/api/keys`. The browser sends it. The page cannot read
+  the answer, but the key may be created anyway. Defence: every request that
+  changes something must have `Content-Type: application/json`. A plain form
+  cannot set that; a script can only set it after a CORS preflight, which the
+  gateway never approves. So the request is refused with 415.
+- **DNS rebinding**: a hostile site `evil.example` first resolves to its own
+  server, then, a minute later, to `127.0.0.1`. To the browser it is still
+  the same site, so the page *can* read answers from the gateway. Defence:
+  without an admin token, the gateway checks the `Host` header and accepts
+  only `localhost`, `127.0.0.1` or `[::1]`. A rebinding page sends
+  `Host: evil.example` and gets 403.
+
+With an admin token both attacks fail anyway: the hostile page does not know
+the token.
+
 ## In this codebase
 
 - `internal/upstream/client.go`: the guarded dialer (`blockPrivate` runs on
@@ -121,7 +180,9 @@ speaks plain HTTP on a private interface.
 - `internal/server/call.go`: per-key body limits and a gateway-wide limit on
   body bytes held in memory.
 - `internal/server/passthrough.go`: the request header allowlist.
-- `internal/server/admin.go`: the admin token, or loopback only without one.
+- `internal/server/admin.go`: the admin token, or loopback only without one;
+  the JSON content-type check (CSRF) and the `Host` check (DNS rebinding).
+- `internal/secret/sealed.go`: AES-GCM sealing of pasted provider keys.
 
 ## Try it
 
@@ -134,6 +195,12 @@ speaks plain HTTP on a private interface.
    Expect `413`, and no jump in RSS.
 3. After a day of traffic, `grep` the gateway's logs and database for your
    provider key. Expect nothing.
+4. Paste a provider key on the admin page with `TINYGW_SECRET_KEY` set, then
+   `sqlite3 gw.db "select body from config where kind='provider'"`. You see
+   `enc:...`, never the key. Restart with a different `TINYGW_SECRET_KEY`:
+   `./bin/tiny-ai-gateway check` reports that the key cannot be decrypted.
+5. `curl -X POST localhost:8081/api/keys -d name=x` (a form post) gets 415.
+   `curl localhost:8081/api/keys -H 'Host: evil.example'` gets 403.
 
 ## Check yourself
 
@@ -143,6 +210,9 @@ speaks plain HTTP on a private interface.
 3. Why forward headers by allowlist?
 4. What could an attacker learn from an exposed `/debug/pprof`?
 5. Name four resources that are capped, and what happens at each cap.
+6. Why does every encryption use a fresh random nonce?
+7. What does encrypting keys at rest protect against, and what not?
+8. Why does requiring a JSON content type stop a cross-site form post?
 
 ## Go deeper
 

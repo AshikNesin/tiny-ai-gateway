@@ -275,3 +275,64 @@ all live in CSS variables in `website/src/styles/global.css`, so the switch
 was mostly new values there, plus a few hard-coded colours (provider dots,
 the favicon, shadows tuned for a dark page). `color-scheme: light` is set,
 so the page stays light even when the visitor's system prefers dark.
+
+## 2026-12-07 (later): providers, models and routes move into the app
+
+**Asked:** a control plane, then "move everything inside the app, not YAML",
+the way hosted gateways do it. Provider keys: references by default, an
+optional pasted key stored encrypted.
+
+**First attempt, replaced:** an admin-page editor that rewrote
+`gateway.yaml` in place, splicing changed lines so comments and blank lines
+survived, with a diff to review before saving. It worked, but it kept two
+writers on one file (the person with an editor, the page) and a lot of code
+to keep YAML formatting intact. When the owner chose "everything in the
+app", it was deleted.
+
+**Done:**
+
+- `config` and `config_meta` tables (migration 002). Each provider, model,
+  route and the settings are one JSON row; every save rewrites all rows and
+  bumps a version, in one transaction (ADR-0021, superseding the YAML half
+  of ADR-0006).
+- `State.Change`: load, check version, apply, build the snapshot, save,
+  swap. A config that cannot be built is never saved (422); a save based on
+  an old version is refused (409).
+- The admin page has Providers, Models, Routes and Settings tabs with
+  forms, a Test button per model, a list of models that served traffic
+  without a price, and Export. Deleting something still in use is refused
+  and names who uses it.
+- An existing `gateway.yaml` is imported once into an empty database.
+  `config export` and `config import [-replace]` move a config in and out.
+- Pasted provider keys are sealed with AES-256-GCM under
+  `TINYGW_SECRET_KEY` and stored as `enc:...`; the page never shows them
+  again (ADR-0022). Without the master key, pasting is refused.
+- The admin API now refuses non-JSON writes (CSRF) and, without a token,
+  non-loopback `Host` headers (DNS rebinding).
+- Docs: chapters 05 and 12, glossary, DESIGN sections 8, 9, 14 and 15, PRD,
+  README, the example config, the website text.
+
+**Checked:** `make test` (and `-race`). In a headless browser from an empty
+start: add a provider with a pasted key, a model, a route, press Test, save
+settings; no console errors. The pasted key appears in neither the database
+file nor the log. `config import -replace` into a running gateway is served
+within a second.
+
+**Learned:**
+
+- Validating by building the real snapshot before saving means there is one
+  definition of "valid", shared by reload, import and the page.
+- Optimistic concurrency is one `WHERE version = ?` on the update. The
+  affected-row count is the whole check.
+- A localhost-only admin port is still reachable from any web page the
+  operator opens. The two cheap defences are a JSON content type and a
+  `Host` check.
+- The OpenAI adapter forwards the client's raw body when formats match, so
+  a request built in code for the Test button needs one: build it by parsing
+  JSON, the same way a real request arrives.
+
+**Not done:** no key rotation for `TINYGW_SECRET_KEY` (changing it means
+pasting keys again); no history of config versions, only the current one.
+
+**Next:** the owner reviews the branch; a PR when asked. Possibly keep the
+last few config versions so a bad change can be rolled back from the page.

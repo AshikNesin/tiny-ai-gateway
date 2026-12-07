@@ -151,7 +151,8 @@ for each attempt (up to max_attempts, while the retry budget allows):
 
 ## Try it
 
-Add to the lab config:
+Add to `/tmp/lab.yaml` and load it with `config import -replace` (chapter
+00), or add the same models and route on the admin page:
 
 ```yaml
 models:

@@ -9,18 +9,17 @@
       <span class="eyebrow">Reliability</span>
       <h2>A provider has a bad day. Your app does not notice.</h2>
       <p>
-        Six lines of YAML give a model a fallback. Break Anthropic below and keep sending: the gateway retries, falls
+        One field on the admin page gives a route a fallback. Break Anthropic below and keep sending: the gateway retries, falls
         back, and after five failures in a row stops asking Anthropic at all until it recovers.
       </p>
     </div>
 
     <div class="fo panel reveal" id="fo">
       <div class="fo-left">
-        <span class="label">gateway.yaml</span>
-        <pre class="code"><span class="k">routes</span>:
-  <span class="k">smart</span>:
-    deployments: [&#123;model: <span class="s">sonnet</span>&#125;]
-    fallback: [<span class="s">gpt</span>]   <span class="c"># if Anthropic is limited or down</span></pre>
+        <span class="label">Admin page · Routes</span>
+        <pre class="code"><span class="k">Route</span>        <span class="s">smart</span>
+<span class="k">Deployments</span>  <span class="s">sonnet</span>
+<span class="k">Fallback</span>     <span class="s">gpt</span>   <span class="c"># if Anthropic is limited or down</span></pre>
 
         <span class="label fo-gap">Anthropic is…</span>
         <div class="seg" id="fo-status">
