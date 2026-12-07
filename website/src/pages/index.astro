@@ -1,0 +1,30 @@
+---
+import Base from '../layouts/Base.astro';
+import Nav from '../components/Nav.astro';
+import Hero from '../components/Hero.astro';
+import Why from '../components/Why.astro';
+import Playground from '../components/Playground.astro';
+import Failover from '../components/Failover.astro';
+import Keys from '../components/Keys.astro';
+import Features from '../components/Features.astro';
+import QuickStart from '../components/QuickStart.astro';
+import Understand from '../components/Understand.astro';
+import Footer from '../components/Footer.astro';
+---
+<Base
+  title="tiny-ai-gateway: one self-hosted endpoint for every LLM provider"
+  description="A small, self-hosted AI gateway in Go. One binary between your apps and Anthropic, OpenAI, Gemini and OpenRouter: virtual keys, limits, fallbacks and cost tracking."
+>
+  <Nav />
+  <main>
+    <Hero />
+    <Why />
+    <Playground />
+    <Failover />
+    <Keys />
+    <Features />
+    <QuickStart />
+    <Understand />
+  </main>
+  <Footer />
+</Base>

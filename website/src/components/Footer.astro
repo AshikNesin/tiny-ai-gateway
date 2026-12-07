@@ -1,0 +1,40 @@
+---
+import { repo, doc } from '../data/site';
+---
+<section class="end">
+  <div class="wrap end-in reveal">
+    <h2>One endpoint for every model you pay for.</h2>
+    <p>Clone it, set one key, and point your tools at <code>localhost:8080</code>.</p>
+    <div class="cta">
+      <a class="btn primary" href="#start">Quick start</a>
+      <a class="btn" href={repo}>View the source</a>
+    </div>
+  </div>
+</section>
+<footer>
+  <div class="wrap foot">
+    <span class="mono">tiny-ai-gateway</span>
+    <nav aria-label="Project links">
+      <a href={doc('README.md')}>README</a>
+      <a href={doc('docs/DESIGN.md')}>Design</a>
+      <a href={doc('docs/PRD.md')}>PRD</a>
+      <a href={`${repo}/tree/main/learn`}>Learn</a>
+      <a href={repo}>GitHub</a>
+    </nav>
+  </div>
+</footer>
+
+<style>
+  .end { text-align: center; padding: 110px 0; overflow: hidden; }
+  .end::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(520px 260px at 50% 60%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 70%); }
+  .end-in { position: relative; }
+  h2 { font-size: clamp(30px, 5vw, 50px); max-width: 16em; margin: 0 auto; }
+  p { color: var(--muted); font-size: 18px; margin-top: 16px; }
+  .cta { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
+  footer { border-top: 1px solid var(--line); padding: 26px 0; }
+  .foot { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; justify-content: space-between; color: var(--dim); font-size: 14px; }
+  .mono { font-family: var(--mono); }
+  nav { display: flex; flex-wrap: wrap; gap: 20px; }
+  nav a { color: var(--muted); text-decoration: none; }
+  nav a:hover { color: var(--text); }
+</style>

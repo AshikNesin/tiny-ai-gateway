@@ -2,10 +2,10 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: help build test race bench run mock load check docker clean
+.PHONY: help build test race bench run mock load check docker site site-dev clean
 
 help: ## list targets
-	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-9s %s\n", $$1, $$2}'
 
 build: ## build all binaries into bin/
 	CGO_ENABLED=0 go build -ldflags '$(LDFLAGS)' -o bin/ ./cmd/...
@@ -34,6 +34,12 @@ check: build ## validate gateway.yaml
 
 docker: ## build the container image
 	docker build --build-arg VERSION=$(VERSION) -t tiny-ai-gateway:$(VERSION) .
+
+site: ## build the project website into website/dist (needs Node)
+	cd website && npm ci && npm run build
+
+site-dev: ## run the website locally with live reload
+	cd website && npm install && npm run dev
 
 clean:
 	rm -rf bin

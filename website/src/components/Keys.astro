@@ -1,0 +1,185 @@
+---
+// A simulation of per-key limits (docs/DESIGN.md §12). The rate limiter here is
+// the same GCRA rule as internal/limits: a full minute's worth may arrive at
+// once, then one request is earned back every 60/rpm seconds, in real time.
+---
+<section id="keys">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">Virtual keys</span>
+      <h2>Give every app its own key, with a ceiling</h2>
+      <p>
+        Apps never hold a provider key. Each gets a <code>tgw_</code> key with its own rate limit, monthly budget and
+        model list. A runaway script hits its ceiling, not your credit card. Set the limits, then try to break them.
+      </p>
+    </div>
+
+    <div class="kl panel reveal" id="kl">
+      <div class="kl-left">
+        <div class="kl-slider">
+          <label for="kl-rpm"><span>Requests per minute</span><b id="kl-rpm-v">6</b></label>
+          <input id="kl-rpm" type="range" min="3" max="30" step="1" value="6" />
+        </div>
+        <div class="kl-slider">
+          <label for="kl-budget"><span>Budget per month</span><b id="kl-budget-v">$1.00</b></label>
+          <input id="kl-budget" type="range" min="0.5" max="5" step="0.5" value="1" />
+        </div>
+        <span class="label kl-gap">The one command that makes this key</span>
+        <pre class="code" id="kl-cmd"></pre>
+        <p class="kl-fine">The secret is shown once and only its hash is stored. Revoke it and it stops working within about a second, with no restart.</p>
+      </div>
+
+      <div class="kl-right">
+        <div class="kl-meter">
+          <div class="kl-meter-h"><span>Requests available right now</span><b id="kl-avail-t">6 of 6</b></div>
+          <div class="kl-bar"><div id="kl-avail" class="ok"></div></div>
+        </div>
+        <div class="kl-meter">
+          <div class="kl-meter-h"><span>Spent this month</span><b id="kl-spend-t">$0.00 of $1.00</b></div>
+          <div class="kl-bar"><div id="kl-spend"></div></div>
+        </div>
+
+        <div class="kl-actions">
+          <button class="btn primary small" id="kl-one" type="button">Send 1</button>
+          <button class="btn small" id="kl-ten" type="button">Send 10 at once</button>
+          <button class="btn small" id="kl-reset" type="button">New month</button>
+          <span class="kl-tally"><b id="kl-okn">0</b> served · <b id="kl-non">0</b> refused</span>
+        </div>
+
+        <div class="kl-chips" id="kl-chips" aria-hidden="true"></div>
+        <div class="kl-legend"><span><i class="ok"></i>served</span><span><i class="rate"></i>rate limited</span><span><i class="budget"></i>over budget</span></div>
+        <pre class="code kl-last" id="kl-last" aria-live="polite"><span class="c">Each request shows up here as a square. Refusals show the response the app gets.</span></pre>
+      </div>
+    </div>
+    <p class="sim-note">Simulated, in real time: at 6 per minute a refused key earns one request back every 10 seconds. Each pretend request costs 4 to 22 cents.</p>
+  </div>
+</section>
+
+<script>
+  const $ = (id: string) => document.getElementById(id)!;
+  const rpmEl = $('kl-rpm') as HTMLInputElement;
+  const budgetEl = $('kl-budget') as HTMLInputElement;
+  const MINUTE = 60_000;
+
+  let rpm = 6;
+  let budget = 1;
+  let tat = 0; // GCRA's one number: the time at which the key is "caught up"
+  let spend = 0;
+  let served = 0;
+  let refused = 0;
+
+  const available = () => Math.max(0, Math.floor((MINUTE - Math.max(0, tat - Date.now())) / (MINUTE / rpm) + 1e-6));
+
+  function paint() {
+    const a = available();
+    $('kl-rpm-v').textContent = String(rpm);
+    $('kl-budget-v').textContent = '$' + budget.toFixed(2);
+    $('kl-avail-t').textContent = `${a} of ${rpm}`;
+    $('kl-avail').style.width = (a / rpm) * 100 + '%';
+    $('kl-avail').className = a === 0 ? 'err' : 'ok';
+    $('kl-spend-t').textContent = `$${spend.toFixed(2)} of $${budget.toFixed(2)}`;
+    $('kl-spend').style.width = Math.min(100, (spend / budget) * 100) + '%';
+    $('kl-spend').className = spend >= budget ? 'err' : spend >= budget * 0.8 ? 'warn' : 'acc';
+    $('kl-cmd').innerHTML =
+      `./tiny-ai-gateway keys create \\\n    -name <span class="s">ci-bot</span> \\\n    -rpm <span class="k">${rpm}</span> \\\n    -budget <span class="k">${budget}</span> \\\n    -models <span class="s">smart,gpt</span>`;
+    $('kl-okn').textContent = String(served);
+    $('kl-non').textContent = String(refused);
+  }
+
+  function chip(cls: string, title: string) {
+    const c = document.createElement('i');
+    c.className = cls;
+    c.title = title;
+    const box = $('kl-chips');
+    box.append(c);
+    while (box.children.length > 60) box.firstElementChild!.remove();
+  }
+
+  // One request through admission: budget first, then the rate limit.
+  function request() {
+    const now = Date.now();
+    if (spend >= budget) {
+      refused++;
+      chip('budget', '429 insufficient_quota');
+      return `HTTP/1.1 <span class="k">429</span> Too Many Requests\n\n{"error": {"type": "<span class="k">insufficient_quota</span>",\n  "message": "monthly budget for this key is used up"}}`;
+    }
+    const interval = MINUTE / rpm;
+    const next = Math.max(tat, now) + interval;
+    if (next - now > MINUTE) {
+      refused++;
+      chip('rate', '429 rate_limit_exceeded');
+      const wait = Math.ceil((next - now - MINUTE) / 1000);
+      return `HTTP/1.1 <span class="k">429</span> Too Many Requests\nRetry-After: <span class="k">${wait}</span>\n\n{"error": {"type": "<span class="k">rate_limit_exceeded</span>",\n  "message": "requests per minute limit reached"}}`;
+    }
+    tat = next;
+    const cost = 0.04 + Math.random() * 0.18;
+    spend += cost;
+    served++;
+    chip('ok', '200');
+    return `HTTP/1.1 <span class="s">200</span> OK\n\n<span class="c">Served. This one cost $${cost.toFixed(2)}.</span>`;
+  }
+
+  function send(n: number) {
+    let last = '';
+    for (let i = 0; i < n; i++) last = request();
+    $('kl-last').innerHTML = last;
+    paint();
+  }
+
+  $('kl-one').addEventListener('click', () => send(1));
+  $('kl-ten').addEventListener('click', () => send(10));
+  $('kl-reset').addEventListener('click', () => {
+    spend = 0;
+    tat = 0;
+    $('kl-last').innerHTML = '<span class="c">A new calendar month: spend starts again from zero.</span>';
+    paint();
+  });
+  rpmEl.addEventListener('input', () => {
+    rpm = Number(rpmEl.value);
+    tat = 0;
+    paint();
+  });
+  budgetEl.addEventListener('input', () => {
+    budget = Number(budgetEl.value);
+    paint();
+  });
+  setInterval(paint, 500); // the bar refills as time passes
+  paint();
+</script>
+
+<style is:global>
+  .kl { padding: 24px; display: grid; grid-template-columns: 1fr 1.15fr; gap: 36px; }
+  .kl > div { min-width: 0; }
+  .kl-gap { margin-top: 22px; }
+  .kl-slider + .kl-slider { margin-top: 20px; }
+  .kl-slider label { display: flex; justify-content: space-between; align-items: baseline; font-size: 14.5px; color: var(--muted); margin-bottom: 8px; }
+  .kl-slider b { font-family: var(--mono); font-size: 18px; color: var(--accent); }
+  .kl input[type='range'] { width: 100%; accent-color: var(--accent); height: 22px; cursor: pointer; }
+  .kl-fine { color: var(--muted); font-size: 13.5px; margin-top: 12px; }
+
+  .kl-meter + .kl-meter { margin-top: 16px; }
+  .kl-meter-h { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); margin-bottom: 7px; }
+  .kl-meter-h b { color: var(--text); font-family: var(--mono); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .kl-bar { height: 10px; border-radius: 5px; background: var(--bg-2); border: 1px solid var(--line); overflow: hidden; }
+  .kl-bar div { height: 100%; width: 0; border-radius: 5px; transition: width .35s ease, background .3s; }
+  .kl-bar .ok { background: var(--ok); }
+  .kl-bar .acc { background: var(--accent); }
+  .kl-bar .warn { background: var(--warn); }
+  .kl-bar .err { background: var(--err); }
+
+  .kl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 22px; }
+  .kl-tally { margin-left: auto; font-size: 13.5px; color: var(--muted); }
+  .kl-tally b { color: var(--text); font-family: var(--mono); }
+  .kl-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 16px; min-height: 34px; }
+  .kl-chips i { width: 14px; height: 14px; border-radius: 4px; animation: kl-pop .25s ease; }
+  .kl i.ok { background: var(--ok); }
+  .kl i.rate { background: var(--warn); }
+  .kl i.budget { background: var(--err); }
+  .kl-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 12.5px; color: var(--dim); }
+  .kl-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .kl-legend i { width: 10px; height: 10px; border-radius: 3px; }
+  @keyframes kl-pop { from { transform: scale(0); } }
+  .kl-last { margin-top: 12px; min-height: 124px; white-space: pre-wrap; }
+
+  @media (max-width: 900px) { .kl { grid-template-columns: 1fr; padding: 16px; } .kl-tally { margin-left: 0; width: 100%; } }
+</style>

@@ -1,0 +1,307 @@
+---
+// A simulation of one request through the gateway. Nothing is sent anywhere:
+// the rules it shows (forward when formats match, translate when they differ)
+// are the ones in docs/adr/0019.
+const stages = [
+  ['client', 'Client'],
+  ['key', 'Check key'],
+  ['limits', 'Limits & budget'],
+  ['route', 'Pick route'],
+  ['mode', 'Forward'],
+  ['provider', 'Provider'],
+  ['usage', 'Record usage'],
+];
+---
+<section id="playground">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">Playground</span>
+      <h2>Any client, any model. Pick a pair and send it.</h2>
+      <p>
+        The model name says where a request goes: <code>provider/model</code>. When client and provider speak the same
+        format the gateway forwards the body untouched, so nothing is lost. When they differ, it translates.
+      </p>
+    </div>
+
+    <div class="pg panel reveal" id="pg">
+      <div class="pg-controls">
+        <div>
+          <span class="label">Client</span>
+          <div class="seg" data-group="client">
+            <button type="button" data-v="cc" aria-pressed="true">Claude Code</button>
+            <button type="button" data-v="an" aria-pressed="false">Anthropic SDK</button>
+            <button type="button" data-v="oa" aria-pressed="false">OpenAI SDK</button>
+          </div>
+        </div>
+        <div>
+          <span class="label">Model</span>
+          <div class="seg" data-group="model">
+            <button type="button" data-v="gpt" aria-pressed="true">openai/gpt-5</button>
+            <button type="button" data-v="sonnet" aria-pressed="false">anthropic/claude-sonnet-4-5</button>
+            <button type="button" data-v="flash" aria-pressed="false">gemini/gemini-2.5-flash</button>
+            <button type="button" data-v="or" aria-pressed="false">openrouter/…</button>
+            <button type="button" data-v="smart" aria-pressed="false" title="A route from gateway.yaml">smart <small>route</small></button>
+          </div>
+        </div>
+      </div>
+
+      <ol class="pg-flow" aria-label="Path of the request">
+        {stages.map(([id, text]) => <li data-stage={id}><span>{text}</span></li>)}
+      </ol>
+      <p class="pg-caption" id="pg-caption" aria-live="polite">Press send to follow one request through the gateway.</p>
+
+      <div class="pg-cols">
+        <div>
+          <div class="pg-h"><span class="label">What you write</span><button class="btn primary small" id="pg-send" type="button">Send request</button></div>
+          <pre class="code" id="pg-snippet"></pre>
+        </div>
+        <div>
+          <div class="pg-h"><span class="label">What comes back</span><span class="tag" id="pg-verdict">waiting</span></div>
+          <pre class="code pg-resp" id="pg-resp"><span class="c">Nothing yet.</span></pre>
+        </div>
+      </div>
+
+      <div class="pg-log">
+        <div class="pg-h">
+          <span class="label">Usage log · every request lands here</span>
+          <span class="pg-total"><b id="pg-count">0</b> requests · <b id="pg-spend">$0.0000</b> spent</span>
+        </div>
+        <div class="pg-table">
+          <table>
+            <thead><tr><th>Key</th><th>Client</th><th>Model asked</th><th>Served by</th><th>Path</th><th class="n">Tokens in → out</th><th class="n">Cost</th></tr></thead>
+            <tbody id="pg-rows"><tr class="empty"><td colspan="7">No requests yet.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+      <p class="sim-note">Simulated in your browser with the example prices from <code>gateway.example.yaml</code>. No request leaves this page.</p>
+    </div>
+  </div>
+</section>
+
+<script>
+  type Fmt = 'anthropic' | 'openai' | 'gemini';
+  const fmtName: Record<Fmt, string> = {
+    anthropic: 'Anthropic Messages',
+    openai: 'OpenAI Chat Completions',
+    gemini: 'Gemini generateContent',
+  };
+  const clients = {
+    cc: { name: 'Claude Code', fmt: 'anthropic' as Fmt, path: '/v1/messages' },
+    an: { name: 'Anthropic SDK', fmt: 'anthropic' as Fmt, path: '/v1/messages' },
+    oa: { name: 'OpenAI SDK', fmt: 'openai' as Fmt, path: '/v1/chat/completions' },
+  };
+  type Model = { ask: string; provider: string; pname: string; upstream: string; fmt: Fmt; inP?: number; outP?: number; route?: boolean };
+  const models: Record<string, Model> = {
+    sonnet: { ask: 'anthropic/claude-sonnet-4-5', provider: 'anthropic', pname: 'Anthropic', upstream: 'claude-sonnet-4-5', fmt: 'anthropic', inP: 3, outP: 15 },
+    gpt: { ask: 'openai/gpt-5', provider: 'openai', pname: 'OpenAI', upstream: 'gpt-5', fmt: 'openai', inP: 1.25, outP: 10 },
+    flash: { ask: 'gemini/gemini-2.5-flash', provider: 'gemini', pname: 'Gemini', upstream: 'gemini-2.5-flash', fmt: 'gemini', inP: 0.3, outP: 2.5 },
+    or: { ask: 'openrouter/meta-llama/llama-3.3-70b-instruct', provider: 'openrouter', pname: 'OpenRouter', upstream: 'meta-llama/llama-3.3-70b-instruct', fmt: 'openai' },
+    smart: { ask: 'smart', provider: 'anthropic', pname: 'Anthropic', upstream: 'claude-sonnet-4-5', fmt: 'anthropic', inP: 3, outP: 15, route: true },
+  };
+  const replies = [
+    'Here is the fix: the loop skipped the last item because the range stopped one short.',
+    'Done. I renamed the function and updated the three call sites that used it.',
+    'The test fails because the mock returns a string where the code expects a number.',
+  ];
+
+  const $ = (id: string) => document.getElementById(id)!;
+  const root = $('pg');
+  const state = { client: 'cc' as keyof typeof clients, model: 'gpt' };
+  const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, still ? 0 : ms));
+  const rand = (a: number, b: number) => Math.round(a + Math.random() * (b - a));
+  let run = 0;
+  let count = 0;
+  let spend = 0;
+
+  function snippet() {
+    const m = `<span class="k">${esc(models[state.model].ask)}</span>`;
+    const key = '<span class="s">tgw_your_virtual_key</span>';
+    if (state.client === 'cc')
+      return `<span class="c"># the only two settings Claude Code needs</span>\nexport ANTHROPIC_BASE_URL=http://localhost:8080\nexport ANTHROPIC_API_KEY=${key}\n\nclaude --model ${m}`;
+    if (state.client === 'an')
+      return `from anthropic import Anthropic\n\nclient = Anthropic(\n    base_url="http://localhost:8080",\n    api_key="${key}",\n)\nclient.messages.create(\n    model="${m}",\n    max_tokens=1024,\n    messages=[{"role": "user", "content": "Fix this bug"}],\n)`;
+    return `from openai import OpenAI\n\nclient = OpenAI(\n    base_url="http://localhost:8080/v1",\n    api_key="${key}",\n)\nclient.chat.completions.create(\n    model="${m}",\n    messages=[{"role": "user", "content": "Fix this bug"}],\n)`;
+  }
+
+  function render() {
+    const c = clients[state.client];
+    const m = models[state.model];
+    const same = c.fmt === m.fmt;
+    $('pg-snippet').innerHTML = snippet();
+    const mode = root.querySelector<HTMLElement>('[data-stage="mode"]')!;
+    mode.querySelector('span')!.textContent = same ? 'Forward as is' : 'Translate';
+    mode.dataset.kind = same ? 'ok' : 'tr';
+    root.querySelector('[data-stage="client"] span')!.textContent = c.name;
+    root.querySelector('[data-stage="provider"] span')!.textContent = m.pname;
+  }
+
+  function captions() {
+    const c = clients[state.client];
+    const m = models[state.model];
+    const same = c.fmt === m.fmt;
+    return {
+      client: `${c.name} sends POST ${c.path} with its virtual key. It has never seen a provider key.`,
+      key: 'The virtual key is checked. Revoked or unknown keys stop here with a 401.',
+      limits: 'Requests per minute, tokens per minute and the monthly budget are checked before anything is sent.',
+      route: m.route
+        ? 'smart is a route from gateway.yaml: Claude Sonnet first, GPT as the fallback if Anthropic is down.'
+        : `${m.ask} needs no config: provider ${m.provider}, model ${m.upstream}.`,
+      mode: same
+        ? `Both sides speak ${fmtName[c.fmt]}, so the body is forwarded as it is. Only the model name and the key are swapped.`
+        : `${fmtName[c.fmt]} in, ${fmtName[m.fmt]} out: the request is translated, and the answer is translated back event by event.`,
+      provider: `${m.pname} answers with the gateway's real key. Tokens stream back as they arrive.`,
+      usage: 'Tokens and cost are queued for SQLite. The request never waits for the write.',
+    } as Record<string, string>;
+  }
+
+  function mark(active: number) {
+    root.querySelectorAll<HTMLElement>('.pg-flow li').forEach((li, i) => {
+      li.classList.toggle('on', i === active);
+      li.classList.toggle('done', i < active);
+    });
+  }
+
+  async function send() {
+    const me = ++run;
+    const c = clients[state.client];
+    const m = models[state.model];
+    const same = c.fmt === m.fmt;
+    const cap = captions();
+    const ids = ['client', 'key', 'limits', 'route', 'mode', 'provider', 'usage'];
+    const verdict = $('pg-verdict');
+    const resp = $('pg-resp');
+    verdict.className = 'tag';
+    verdict.textContent = 'in flight';
+    resp.innerHTML = '<span class="c">…</span>';
+
+    const tin = rand(900, 2600);
+    const tout = rand(140, 520);
+    const head =
+      `HTTP/1.1 200 OK\n` +
+      `X-Gateway-Request-Id: <span class="c">${Math.random().toString(16).slice(2, 14)}</span>\n` +
+      `X-Gateway-Provider: <span class="k">${m.provider}</span>\n` +
+      `X-Gateway-Model: <span class="k">${esc(m.upstream)}</span>\n\n`;
+
+    for (let i = 0; i < ids.length; i++) {
+      if (me !== run) return;
+      mark(i);
+      $('pg-caption').textContent = cap[ids[i]];
+      if (ids[i] === 'provider') {
+        // The answer streams while this stage is lit.
+        resp.innerHTML = head;
+        const text = document.createElement('span');
+        text.className = 's';
+        resp.append(text);
+        for (const w of replies[count % replies.length].split(' ')) {
+          if (me !== run) return;
+          text.textContent += w + ' ';
+          await sleep(55);
+        }
+        verdict.className = 'tag ' + (same ? 'ok' : 'tr');
+        verdict.innerHTML = `<i class="dot"></i>${same ? 'forwarded untouched' : 'translated both ways'}`;
+        await sleep(500);
+      } else {
+        await sleep(i === 0 ? 700 : 950);
+      }
+    }
+    if (me !== run) return;
+    mark(ids.length);
+
+    const cost = m.inP != null ? (tin * m.inP + tout * m.outP!) / 1e6 : null;
+    count++;
+    if (cost != null) spend += cost;
+    $('pg-count').textContent = String(count);
+    $('pg-spend').textContent = '$' + spend.toFixed(4);
+    const rows = $('pg-rows');
+    rows.querySelector('.empty')?.remove();
+    const tr = document.createElement('tr');
+    tr.className = 'new';
+    tr.innerHTML =
+      `<td>laptop</td><td>${c.name}</td><td><code>${esc(m.ask)}</code></td><td>${m.pname}</td>` +
+      `<td><span class="tag ${same ? 'ok' : 'tr'}">${same ? 'forwarded' : 'translated'}</span></td>` +
+      `<td class="n">${tin.toLocaleString('en-US')} → ${tout}</td>` +
+      `<td class="n">${cost != null ? '$' + cost.toFixed(4) : '<span class="c" title="Add a price for this model in gateway.yaml to track its cost">no price set</span>'}</td>`;
+    rows.prepend(tr);
+    while (rows.children.length > 6) rows.lastElementChild!.remove();
+  }
+
+  root.querySelectorAll<HTMLElement>('[data-group]').forEach((group) => {
+    const buttons = group.querySelectorAll<HTMLButtonElement>('button');
+    buttons.forEach((b) =>
+      b.addEventListener('click', () => {
+        (state as Record<string, string>)[group.dataset.group!] = b.dataset.v!;
+        buttons.forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+        render();
+        send();
+      }),
+    );
+  });
+  $('pg-send').addEventListener('click', send);
+  render();
+
+  // Run once by itself when the playground first comes into view.
+  const io = new IntersectionObserver(
+    ([e]) => {
+      if (e.isIntersecting) {
+        io.disconnect();
+        send();
+      }
+    },
+    { threshold: 0.5 },
+  );
+  io.observe(root.querySelector('.pg-flow')!);
+</script>
+
+<style is:global>
+  .pg { padding: 24px; }
+  .pg-controls { display: flex; flex-wrap: wrap; gap: 20px 32px; }
+  .pg-controls small { color: var(--dim); font-size: 11px; margin-left: 4px; }
+  .pg-controls .seg button { font-family: var(--mono); font-size: 12.5px; }
+  .pg-controls [data-group='client'] button { font-family: var(--sans); font-size: 13.5px; }
+
+  .pg-flow { list-style: none; margin: 28px 0 0; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); gap: 18px; }
+  .pg-flow li { position: relative; text-align: center; padding: 14px 6px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-2); font-size: 13.5px; color: var(--dim); transition: all .3s; }
+  .pg-flow li:not(:last-child)::after { content: ''; position: absolute; left: 100%; top: 50%; width: 18px; height: 1px; background: var(--line-2); }
+  .pg-flow li:first-child, .pg-flow li:nth-child(6) { border-style: dashed; }
+  .pg-flow li.done { color: var(--muted); border-color: var(--line-2); }
+  .pg-flow li.done:not(:last-child)::after { background: var(--accent); }
+  .pg-flow li.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); box-shadow: 0 0 28px -4px color-mix(in srgb, var(--accent) 60%, transparent); font-weight: 600; transform: translateY(-2px); }
+  .pg-flow li[data-kind='ok'].on { background: var(--ok); border-color: var(--ok); box-shadow: 0 0 28px -4px var(--ok); }
+  .pg-flow li[data-kind='tr'].on { background: var(--tr); border-color: var(--tr); box-shadow: 0 0 28px -4px var(--tr); }
+  .pg-flow li[data-kind='ok'].done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+  .pg-flow li[data-kind='tr'].done { color: var(--tr); border-color: color-mix(in srgb, var(--tr) 45%, transparent); }
+  .pg-caption { margin-top: 16px; min-height: 3.2em; color: var(--text); font-size: 15.5px; text-align: center; max-width: 46em; margin-inline: auto; }
+
+  .pg-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 14px; }
+  .pg-cols > div { min-width: 0; }
+  .pg-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; min-height: 34px; }
+  .pg-h .label { margin: 0; }
+  .pg-cols .code { min-height: 252px; }
+  .pg-resp { white-space: pre-wrap; }
+
+  .pg-log { margin-top: 24px; }
+  .pg-total { font-size: 13.5px; color: var(--muted); }
+  .pg-total b { color: var(--text); font-family: var(--mono); font-weight: 600; }
+  .pg-table { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+  .pg-table table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 700px; }
+  .pg-table th { text-align: left; font-weight: 500; color: var(--dim); font-size: 12px; padding: 9px 12px; background: var(--bg-2); border-bottom: 1px solid var(--line); }
+  .pg-table td { padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .pg-table tr:last-child td { border-bottom: 0; }
+  .pg-table .n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .pg-table .empty td { color: var(--dim); text-align: center; padding: 22px; }
+  .pg-table .c { color: var(--dim); }
+  .pg-table tr.new { animation: pg-new 1.6s ease; }
+  @keyframes pg-new { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }
+
+  @media (max-width: 900px) {
+    .pg { padding: 16px; }
+    .pg-flow { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .pg-flow li::after { display: none; }
+    .pg-flow li:last-child { grid-column: 1 / -1; }
+    .pg-cols { grid-template-columns: 1fr; }
+    .pg-cols .code { min-height: 0; }
+    .pg-caption { min-height: 4.8em; }
+  }
+</style>

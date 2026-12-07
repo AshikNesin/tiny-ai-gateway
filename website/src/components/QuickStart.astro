@@ -1,0 +1,86 @@
+---
+import { repo } from '../data/site';
+const steps = [
+  { t: 'Build it', note: 'Needs Go and make. The result is one file in bin/.', code: `git clone ${repo}\ncd tiny-ai-gateway && make build` },
+  { t: 'Start it with a provider key', note: 'Any of ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY. Each one you set turns that provider on.', code: `export ANTHROPIC_API_KEY=sk-ant-...\n./bin/tiny-ai-gateway serve` },
+  { t: 'Make a key for your app', note: 'In another terminal. The key is printed once, and the running gateway notices it within a second.', code: `./bin/tiny-ai-gateway keys create -name laptop` },
+];
+const clients = [
+  { id: 'cc', name: 'Claude Code', code: `export ANTHROPIC_BASE_URL=http://localhost:8080\nexport ANTHROPIC_API_KEY=tgw_...        # the virtual key\n\nclaude                                  # Anthropic models, as before\nclaude --model openai/gpt-5             # or any other provider` },
+  { id: 'oa', name: 'OpenAI SDK', code: `from openai import OpenAI\n\nclient = OpenAI(base_url="http://localhost:8080/v1", api_key="tgw_...")\nclient.chat.completions.create(\n    model="anthropic/claude-sonnet-4-5",\n    messages=[{"role": "user", "content": "hello"}],\n)` },
+  { id: 'an', name: 'Anthropic SDK', code: `from anthropic import Anthropic\n\nclient = Anthropic(base_url="http://localhost:8080", api_key="tgw_...")\nclient.messages.create(\n    model="gemini/gemini-2.5-flash",\n    max_tokens=1024,\n    messages=[{"role": "user", "content": "hello"}],\n)` },
+  { id: 'curl', name: 'curl', code: `curl http://localhost:8080/v1/chat/completions \\\n  -H "Authorization: Bearer tgw_..." \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "anthropic/claude-sonnet-4-5",\n       "messages": [{"role": "user", "content": "hello"}]}'` },
+];
+---
+<section id="start">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="eyebrow">Quick start</span>
+      <h2>Running in four steps</h2>
+      <p>No account, no config file, no database to set up.</p>
+    </div>
+
+    <ol class="qs">
+      {steps.map((s, i) => (
+        <li class="reveal">
+          <span class="qs-n">{i + 1}</span>
+          <div class="qs-body">
+            <h3>{s.t}</h3>
+            <p>{s.note}</p>
+            <div class="qs-code"><pre class="code">{s.code}</pre><button class="btn small qs-copy" type="button" data-copy={s.code}>Copy</button></div>
+          </div>
+        </li>
+      ))}
+      <li class="reveal">
+        <span class="qs-n">4</span>
+        <div class="qs-body" id="qs-clients">
+          <h3>Point your client at it</h3>
+          <p>Change the base URL and swap the provider key for the virtual key. That is the whole migration.</p>
+          <div class="seg" role="tablist">
+            {clients.map((c, i) => <button type="button" role="tab" data-tab={c.id} aria-pressed={i === 0 ? 'true' : 'false'}>{c.name}</button>)}
+          </div>
+          {clients.map((c, i) => (
+            <div class="qs-code" data-panel={c.id} hidden={i !== 0}><pre class="code">{c.code}</pre><button class="btn small qs-copy" type="button" data-copy={c.code}>Copy</button></div>
+          ))}
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll<HTMLButtonElement>('.qs-copy').forEach((b) =>
+    b.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(b.dataset.copy!);
+        b.textContent = 'Copied';
+      } catch {
+        b.textContent = 'Select and copy';
+      }
+      setTimeout(() => (b.textContent = 'Copy'), 1400);
+    }),
+  );
+  const box = document.getElementById('qs-clients')!;
+  const tabs = box.querySelectorAll<HTMLButtonElement>('[data-tab]');
+  tabs.forEach((t) =>
+    t.addEventListener('click', () => {
+      tabs.forEach((o) => o.setAttribute('aria-pressed', String(o === t)));
+      box.querySelectorAll<HTMLElement>('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== t.dataset.tab));
+    }),
+  );
+</script>
+
+<style>
+  .qs { list-style: none; margin: 0; padding: 0; max-width: 860px; }
+  .qs li { display: grid; grid-template-columns: 44px 1fr; gap: 20px; padding-bottom: 34px; position: relative; }
+  .qs li:not(:last-child)::before { content: ''; position: absolute; left: 21px; top: 48px; bottom: 4px; width: 1px; background: var(--line); }
+  .qs-n { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-family: var(--mono); font-weight: 600; color: var(--accent); background: var(--panel); border: 1px solid var(--line-2); }
+  .qs-body { min-width: 0; }
+  h3 { font-size: 20px; margin-top: 8px; }
+  p { color: var(--muted); font-size: 15px; margin: 6px 0 14px; }
+  .seg { margin-bottom: 10px; }
+  .qs-code { position: relative; }
+  .qs-code .code { padding-right: 84px; }
+  .qs-copy { position: absolute; top: 9px; right: 9px; }
+  @media (max-width: 560px) { .qs li { grid-template-columns: 1fr; gap: 10px; } .qs li::before { display: none; } }
+</style>

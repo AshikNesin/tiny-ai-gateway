@@ -58,6 +58,20 @@ aliases, fallbacks, prices and limits. The admin page and API listen on
 | What happened in each working session | [learn/journal.md](learn/journal.md) |
 | The research this design started from | [learn/research/](learn/research/2026-11-25-ai-gateway-first-principles.md) |
 
+## The website
+
+`website/` holds a one-page site that shows what the gateway is for, with
+three demos you can click through: which requests are forwarded and which
+are translated, what happens when a provider fails, and how a key's limits
+behave. The demos are simulations that run in the browser.
+
+```bash
+make site-dev
+```
+
+`make site` builds it into `website/dist/`, ready for any static host
+(ADR-0020).
+
 ## The shape of it
 
 - Go, standard-library `net/http`, no web framework.

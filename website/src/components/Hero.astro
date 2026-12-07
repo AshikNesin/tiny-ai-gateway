@@ -1,0 +1,130 @@
+---
+import { repo } from '../data/site';
+const facts = [
+  ['1', 'binary to run'],
+  ['1', 'SQLite file of state'],
+  ['4', 'providers built in'],
+  ['0', 'lines of config to start'],
+];
+---
+<section class="hero" id="top">
+  <div class="glow" aria-hidden="true"></div>
+  <div class="wrap grid">
+    <div>
+      <span class="eyebrow">Self-hosted · Go · open source</span>
+      <h1>Every model.<br />One endpoint.<br /><em>On your own machine.</em></h1>
+      <p class="lede">
+        A small gateway that sits between your apps and Anthropic, OpenAI, Gemini and OpenRouter.
+        Apps hold a key you can revoke. You get one place for limits, fallbacks and the bill.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="#playground">Try the playground</a>
+        <a class="btn" href="#start">Quick start</a>
+        <a class="btn" href={repo}>Source</a>
+      </div>
+    </div>
+
+    <div class="term panel" aria-label="Terminal showing the three commands that start the gateway">
+      <div class="bar"><i></i><i></i><i></i><span>zsh</span></div>
+      <pre id="term-out" aria-hidden="true"></pre>
+      <button class="replay" id="term-replay" type="button">Replay</button>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <ul class="facts">
+      {facts.map(([n, t]) => <li><b>{n}</b><span>{t}</span></li>)}
+    </ul>
+  </div>
+</section>
+
+<script>
+  // Types the quick start, one line at a time.
+  const lines: { text: string; kind: 'cmd' | 'note' }[] = [
+    { text: 'export ANTHROPIC_API_KEY=sk-ant-…', kind: 'cmd' },
+    { text: 'export OPENAI_API_KEY=sk-…', kind: 'cmd' },
+    { text: './tiny-ai-gateway serve', kind: 'cmd' },
+    { text: '# no config file: both providers are on', kind: 'note' },
+    { text: './tiny-ai-gateway keys create -name laptop', kind: 'cmd' },
+    { text: '# prints tgw_… once. That is the only key your app needs', kind: 'note' },
+    { text: 'claude --model openai/gpt-5', kind: 'cmd' },
+    { text: '# Claude Code, talking to an OpenAI model', kind: 'note' },
+  ];
+  const out = document.getElementById('term-out')!;
+  const replay = document.getElementById('term-replay')!;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let run = 0;
+
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  async function play() {
+    const me = ++run;
+    out.textContent = '';
+    for (const l of lines) {
+      const row = document.createElement('div');
+      row.className = l.kind;
+      out.append(row);
+      if (l.kind === 'note' || still) {
+        row.textContent = l.text;
+        if (!still) await sleep(450);
+      } else {
+        for (const ch of l.text) {
+          if (me !== run) return;
+          row.textContent += ch;
+          await sleep(16 + Math.random() * 26);
+        }
+        await sleep(280);
+      }
+      if (me !== run) return;
+    }
+    const cur = document.createElement('div');
+    cur.className = 'cmd cursor';
+    out.append(cur);
+  }
+  replay.addEventListener('click', play);
+  play();
+</script>
+
+<style>
+  .hero { padding: 84px 0 56px; overflow: hidden; }
+  .glow { position: absolute; inset: -200px 0 auto 0; height: 640px; pointer-events: none;
+    background:
+      radial-gradient(600px 320px at 22% 30%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
+      radial-gradient(520px 300px at 82% 20%, color-mix(in srgb, var(--tr) 13%, transparent), transparent 70%);
+  }
+  .hero::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .5;
+    background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 56px 56px; mask-image: radial-gradient(ellipse 80% 70% at 50% 0%, #000 20%, transparent 75%);
+  }
+  .grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; position: relative; }
+  h1 { font-size: clamp(40px, 6.4vw, 72px); font-weight: 700; }
+  h1 em { font-style: normal; color: var(--accent); }
+  .lede { color: var(--muted); font-size: clamp(17px, 1.6vw, 20px); margin-top: 24px; max-width: 34em; }
+  .cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 32px; }
+
+  .term { position: relative; box-shadow: 0 30px 80px -30px #000, 0 0 0 1px #ffffff08 inset; overflow: hidden; }
+  .bar { display: flex; align-items: center; gap: 7px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--line-2); }
+  .bar span { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+  pre { margin: 0; padding: 18px 18px 22px; min-height: 292px; font-size: 13.5px; line-height: 1.85; white-space: pre-wrap; word-break: break-word; }
+  pre :global(.cmd)::before { content: '$ '; color: var(--accent); }
+  pre :global(.note) { color: var(--dim); }
+  pre :global(.cursor)::after { content: '▍'; color: var(--accent); animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .replay { position: absolute; right: 12px; bottom: 10px; border: 0; background: none; color: var(--dim); font-size: 12.5px; font-family: var(--mono); }
+  .replay:hover { color: var(--text); }
+
+  .facts { list-style: none; padding: 0; margin: 64px 0 0; display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--panel) 70%, transparent); position: relative; }
+  .facts li { padding: 20px 24px; display: flex; align-items: baseline; gap: 12px; border-left: 1px solid var(--line); }
+  .facts li:first-child { border-left: 0; }
+  .facts b { font-size: 30px; font-weight: 700; color: var(--accent); font-family: var(--mono); }
+  .facts span { color: var(--muted); font-size: 14.5px; }
+
+  @media (max-width: 900px) {
+    .grid { grid-template-columns: 1fr; gap: 36px; }
+    .facts { grid-template-columns: repeat(2, 1fr); }
+    .facts li:nth-child(3) { border-left: 0; }
+    .facts li:nth-child(n + 3) { border-top: 1px solid var(--line); }
+    pre { min-height: 320px; }
+  }
+</style>
