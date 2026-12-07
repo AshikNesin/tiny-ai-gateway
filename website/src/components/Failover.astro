@@ -44,7 +44,7 @@
       <div class="fo-right">
         <div class="fo-dep" id="fo-dep-a" data-state="closed">
           <div class="fo-dep-top">
-            <span><i class="dot" style="color:#e0845f"></i> sonnet <small>anthropic · first choice</small></span>
+            <span><i class="dot" style="color:#d4622e"></i> sonnet <small>anthropic · first choice</small></span>
             <span class="tag ok" id="fo-breaker">breaker closed</span>
           </div>
           <div class="fo-pips" aria-label="Failures in a row"><i></i><i></i><i></i><i></i><i></i><small id="fo-pips-t">0 of 5 failures in a row</small></div>
@@ -52,7 +52,7 @@
         </div>
         <div class="fo-dep" id="fo-dep-b">
           <div class="fo-dep-top">
-            <span><i class="dot" style="color:#3fcf9e"></i> gpt <small>openai · fallback</small></span>
+            <span><i class="dot" style="color:#0f9a6a"></i> gpt <small>openai · fallback</small></span>
             <span class="tag ok">healthy</span>
           </div>
         </div>
@@ -221,7 +221,7 @@
   .fo-app-row span { font-family: var(--mono); font-size: 13.5px; color: var(--muted); }
   .fo-app-row span b { color: var(--text); }
   .fo-app-row.flash > b { animation: fo-flash .7s ease; }
-  @keyframes fo-flash { from { text-shadow: 0 0 22px var(--ok); } to { text-shadow: none; } }
+  @keyframes fo-flash { from { text-shadow: 0 0 14px color-mix(in srgb, var(--ok) 45%, transparent); } to { text-shadow: none; } }
   .fo-counts { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 8px; color: var(--muted); font-size: 13.5px; }
   .fo-counts b { color: var(--text); font-family: var(--mono); }
 

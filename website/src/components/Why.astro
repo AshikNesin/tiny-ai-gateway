@@ -106,13 +106,13 @@ const rows = [
   .direct path { stroke: var(--err); }
   .via path { stroke: var(--accent); stroke-width: 2; }
   .gw { opacity: 0; transform: scale(.9); transform-origin: 50% 50%; transform-box: fill-box; transition: opacity .4s, transform .4s; }
-  .gw rect { fill: var(--panel-2); stroke: var(--accent); stroke-width: 1.5; }
+  .gw rect { fill: var(--panel); stroke: var(--accent); stroke-width: 1.5; filter: drop-shadow(0 6px 14px rgb(201 79 12 / 18%)); }
   .gw-t { fill: var(--accent); font-family: var(--mono); font-size: 14px; font-weight: 600; }
   .gw-s { fill: var(--muted); font-family: var(--mono); font-size: 10.5px; }
-  .node rect { fill: var(--bg-2); stroke: var(--line-2); }
+  .node rect { fill: var(--panel); stroke: var(--line-2); }
   .node text { fill: var(--text); font-size: 13.5px; font-family: var(--sans); }
 
-  [data-mode='before'] .direct path, [data-mode='after'] .via path { stroke-dashoffset: 0; opacity: .75; }
+  [data-mode='before'] .direct path, [data-mode='after'] .via path { stroke-dashoffset: 0; opacity: .7; }
   [data-mode='after'] .gw { opacity: 1; transform: none; transition-delay: .15s; }
 
   .rows { margin: 18px 0 0; display: grid; gap: 0; border-top: 1px solid var(--line); }

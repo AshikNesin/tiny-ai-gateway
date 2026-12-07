@@ -48,8 +48,9 @@ const items = [
   .ft-card.wide { grid-column: span 2; }
   .ft-card.full { grid-column: 1 / -1; }
   .ft-card::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s;
-    background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%); }
+    background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 7%, transparent), transparent 70%); }
   .ft-card:hover { border-color: var(--line-2); }
+  .ft-card { box-shadow: var(--shadow); }
   .ft-card:hover::before { opacity: 1; }
   .ft-n { font-family: var(--mono); font-size: 12px; color: var(--accent); }
   h3 { font-size: 18.5px; margin: 10px 0 8px; }

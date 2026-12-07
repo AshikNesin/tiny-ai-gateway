@@ -269,3 +269,9 @@ code, so they need a look whenever those change.
 
 **Next:** pick a host for the site and point the GitHub repository's
 website field at it.
+
+**Later the same day:** the owner asked for light mode only. The colours
+all live in CSS variables in `website/src/styles/global.css`, so the switch
+was mostly new values there, plus a few hard-coded colours (provider dots,
+the favicon, shadows tuned for a dark page). `color-scheme: light` is set,
+so the page stays light even when the visitor's system prefers dark.
