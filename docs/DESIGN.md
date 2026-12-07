@@ -40,7 +40,7 @@ Decisions at a glance:
 | Internal request shape | OpenAI Chat Completions as the canonical schema | [0004](adr/0004-canonical-schema.md) |
 | First thing built | Native passthrough routes, then translation | [0005](adr/0005-passthrough-first.md) |
 | Configuration | Everything in SQLite, edited on the admin page; one immutable snapshot; YAML only for import and export | [0006](adr/0006-config-and-snapshot.md), [0021](adr/0021-config-in-sqlite.md) |
-| Provider keys at rest | `env:`/`file:` references by default; a pasted key is stored AES-GCM encrypted with `TINYGW_SECRET_KEY` | [0022](adr/0022-provider-keys-at-rest.md) |
+| Provider keys at rest | `env:`/`file:` references by default; a pasted key is stored AES-GCM encrypted with `TINY_AIGW_SECRET_KEY` | [0022](adr/0022-provider-keys-at-rest.md) |
 | Virtual keys | `tgw_<id>_<secret>`, stored as SHA-256 | [0007](adr/0007-virtual-keys.md) |
 | Streaming | Hand-written SSE parser, one read-translate-write loop | [0008](adr/0008-streaming-loop-and-sse-parser.md) |
 | Retries | Only before the first byte reaches the client | [0009](adr/0009-retries-and-breakers.md) |
@@ -381,7 +381,8 @@ edited; a YAML file is only an import and export format.
 | Provider API keys | References `env:NAME`, `file:/path` (or `value:...` for tests); or pasted and stored as `enc:...` (ADR-0022) | The deploy platform, or the admin page |
 | Virtual keys and their limits and budgets | SQLite, table `keys` | The admin page or the CLI |
 | Request log and spend | SQLite | The gateway itself |
-| Process settings (ports, paths, `TINYGW_SECRET_KEY`) | Flags with `TINYGW_*` environment overrides | The deploy platform |
+| Process settings (ports, paths) | Flags with `TINYGW_*` environment overrides | The deploy platform |
+| The master key for stored provider keys | `TINY_AIGW_SECRET_KEY` environment variable only, no flag (ADR-0022) | The deploy platform |
 
 **Changing the config.** Every edit, from the admin page or the CLI, goes
 through `State.Change` in `internal/server/state.go`:
@@ -758,8 +759,8 @@ default, after v1 unless needed sooner.
   binds to `127.0.0.1` by default.
 - **Provider keys at rest** (ADR-0022). Prefer `env:` or `file:` references.
   A key pasted on the admin page is sealed with AES-256-GCM (key: SHA-256 of
-  `TINYGW_SECRET_KEY`, a random 12-byte nonce per value) and stored as
-  `enc:base64url(nonce|ciphertext|tag)`. Without `TINYGW_SECRET_KEY` pasting
+  `TINY_AIGW_SECRET_KEY`, a random 12-byte nonce per value) and stored as
+  `enc:base64url(nonce|ciphertext|tag)`. Without `TINY_AIGW_SECRET_KEY` pasting
   is refused. The admin API never returns a key; it shows `env:NAME`,
   `file:/path` or "stored (encrypted)".
 - **The admin page in a browser.** Requests that change state must have

@@ -38,7 +38,7 @@ network. The question is what someone learns who gets a copy of `gw.db`: a
 backup, a leaked volume, a laptop.
 
 The answer here is nothing useful, as long as they do not also have the
-**master key**: a secret set in the `TINYGW_SECRET_KEY` environment variable,
+**master key**: a secret set in the `TINY_AIGW_SECRET_KEY` environment variable,
 never stored in the database. A pasted key is encrypted with
 **AES-GCM** before it is written
 ([ADR-0022](../docs/adr/0022-provider-keys-at-rest.md)):
@@ -62,7 +62,7 @@ tag. Worked example: pasting `sk-test-123` stores something like
 
 What this does not protect against: someone who can read the gateway's
 environment or memory has the master key too. Encryption at rest protects the
-file, not a compromised running process. And if `TINYGW_SECRET_KEY` is lost,
+file, not a compromised running process. And if `TINY_AIGW_SECRET_KEY` is lost,
 the stored keys are lost with it: paste them again.
 
 ### 2. Protecting money
@@ -195,9 +195,9 @@ the token.
    Expect `413`, and no jump in RSS.
 3. After a day of traffic, `grep` the gateway's logs and database for your
    provider key. Expect nothing.
-4. Paste a provider key on the admin page with `TINYGW_SECRET_KEY` set, then
+4. Paste a provider key on the admin page with `TINY_AIGW_SECRET_KEY` set, then
    `sqlite3 gw.db "select body from config where kind='provider'"`. You see
-   `enc:...`, never the key. Restart with a different `TINYGW_SECRET_KEY`:
+   `enc:...`, never the key. Restart with a different `TINY_AIGW_SECRET_KEY`:
    `./bin/tiny-ai-gateway check` reports that the key cannot be decrypted.
 5. `curl -X POST localhost:8081/api/keys -d name=x` (a form post) gets 415.
    `curl localhost:8081/api/keys -H 'Host: evil.example'` gets 403.

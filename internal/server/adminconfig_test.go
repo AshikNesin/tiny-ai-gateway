@@ -117,7 +117,7 @@ func TestAdminEditProviders(t *testing.T) {
 	g := newGateway(t)
 	mockURL := g.st.Load().Providers["oai"].BaseURL
 	t.Setenv("TEST_LOCAL_KEY", "sk-local")
-	t.Setenv("TINYGW_SECRET_KEY", "")
+	t.Setenv("TINY_AIGW_SECRET_KEY", "")
 	put := func(version int, keys string) (int, map[string]any) {
 		return g.adminCall(t, "PUT", "/api/config/providers/local", fmt.Sprintf(
 			`{"version":%d,"provider":{"kind":"openai_compatible","base_url":%q,"allow_private":true,"keys":[%s]}}`, version, mockURL, keys))
@@ -126,10 +126,10 @@ func TestAdminEditProviders(t *testing.T) {
 		t.Fatalf("env key: %d %v", code, out)
 	}
 	// Pasting a key needs a master key to encrypt it with.
-	if code, out := put(2, `{"paste":"sk-pasted-secret"}`); code != 422 || !strings.Contains(out["error"].(string), "TINYGW_SECRET_KEY") {
+	if code, out := put(2, `{"paste":"sk-pasted-secret"}`); code != 422 || !strings.Contains(out["error"].(string), "TINY_AIGW_SECRET_KEY") {
 		t.Fatalf("paste without master key: %d %v", code, out)
 	}
-	t.Setenv("TINYGW_SECRET_KEY", "test master key")
+	t.Setenv("TINY_AIGW_SECRET_KEY", "test master key")
 	if code, out := put(2, `{"keep":0},{"paste":"sk-pasted-secret","weight":2}`); code != 200 {
 		t.Fatalf("paste: %d %v", code, out)
 	}

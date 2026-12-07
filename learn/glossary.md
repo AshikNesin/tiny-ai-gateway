@@ -49,7 +49,7 @@ appears in a chapter.
 | HTTP/2 multiplexing | Many independent request streams over one connection | 01 |
 | Immutable | Never modified after it is built | 05 |
 | Jitter | Randomness added to retry delays so clients do not retry in step | 07 |
-| Master key | The secret (`TINYGW_SECRET_KEY`) that encrypts stored provider keys; it is never stored itself | 12 |
+| Master key | The secret (`TINY_AIGW_SECRET_KEY`) that encrypts stored provider keys; it is never stored itself | 12 |
 | Mock (`mockllm`) | A fake provider with controllable timing and failures | 11 |
 | Nonce | A number used once: random bytes that make each encryption of the same data different | 12 |
 | Open-loop load | Load sent on a fixed schedule whatever the server's speed, which avoids coordinated omission | 11 |
