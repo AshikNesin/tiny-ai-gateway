@@ -479,7 +479,8 @@ func TestAdminAPI(t *testing.T) {
 	g := newGateway(t)
 	call := func(method, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.RemoteAddr = "127.0.0.1:5000"
+		req.RemoteAddr, req.Host = "127.0.0.1:5000", "127.0.0.1:8081"
+		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		g.admin.ServeHTTP(w, req)
 		return w

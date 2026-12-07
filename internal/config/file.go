@@ -63,61 +63,61 @@ type QuirksFile struct {
 
 // TimeoutsFile holds the three stream timeouts (learn/03-streaming-and-sse.md). Zero = default.
 type TimeoutsFile struct {
-	Connect Duration `yaml:"connect"`
-	Headers Duration `yaml:"headers"`
-	Idle    Duration `yaml:"idle"`
-	Total   Duration `yaml:"total"`
+	Connect Duration `yaml:"connect,omitempty" json:"connect,omitempty"`
+	Headers Duration `yaml:"headers,omitempty" json:"headers,omitempty"`
+	Idle    Duration `yaml:"idle,omitempty" json:"idle,omitempty"`
+	Total   Duration `yaml:"total,omitempty" json:"total,omitempty"`
 }
 
 // ModelFile is one model a client can name.
 type ModelFile struct {
-	Name             string         `yaml:"name"`
-	Provider         string         `yaml:"provider"`
-	UpstreamModel    string         `yaml:"upstream_model"`
-	Caps             CapsFile       `yaml:"caps"`
-	Price            PriceFile      `yaml:"price"`
-	Timeouts         TimeoutsFile   `yaml:"timeouts"`
-	ReasoningBudgets map[string]int `yaml:"reasoning_budgets"` // effort -> thinking tokens
-	DefaultMaxTokens int            `yaml:"default_max_tokens"`
+	Name             string         `yaml:"name" json:"name"`
+	Provider         string         `yaml:"provider" json:"provider"`
+	UpstreamModel    string         `yaml:"upstream_model,omitempty" json:"upstream_model,omitempty"`
+	Caps             CapsFile       `yaml:"caps,omitempty" json:"caps"`
+	Price            PriceFile      `yaml:"price,omitempty" json:"price"`
+	Timeouts         TimeoutsFile   `yaml:"timeouts,omitempty" json:"timeouts"`
+	ReasoningBudgets map[string]int `yaml:"reasoning_budgets,omitempty" json:"reasoning_budgets,omitempty"` // effort -> thinking tokens
+	DefaultMaxTokens int            `yaml:"default_max_tokens,omitempty" json:"default_max_tokens,omitempty"`
 }
 
 // CapsFile declares what a model can do. Unset means "assume yes"; only an
 // explicit false removes the model from candidates.
 type CapsFile struct {
-	Tools     *bool `yaml:"tools"`
-	Vision    *bool `yaml:"vision"`
-	Reasoning *bool `yaml:"reasoning"`
-	Embedding bool  `yaml:"embedding"`
+	Tools     *bool `yaml:"tools,omitempty" json:"tools,omitempty"`
+	Vision    *bool `yaml:"vision,omitempty" json:"vision,omitempty"`
+	Reasoning *bool `yaml:"reasoning,omitempty" json:"reasoning,omitempty"`
+	Embedding bool  `yaml:"embedding,omitempty" json:"embedding,omitempty"`
 }
 
 // PriceFile is USD per million tokens. Cached and cache-write prices
 // default to the input price.
 type PriceFile struct {
-	InputPerMTok       float64  `yaml:"input_per_mtok"`
-	OutputPerMTok      float64  `yaml:"output_per_mtok"`
-	CachedInputPerMTok *float64 `yaml:"cached_input_per_mtok"`
-	CacheWritePerMTok  *float64 `yaml:"cache_write_per_mtok"`
+	InputPerMTok       float64  `yaml:"input_per_mtok,omitempty" json:"input_per_mtok"`
+	OutputPerMTok      float64  `yaml:"output_per_mtok,omitempty" json:"output_per_mtok"`
+	CachedInputPerMTok *float64 `yaml:"cached_input_per_mtok,omitempty" json:"cached_input_per_mtok,omitempty"`
+	CacheWritePerMTok  *float64 `yaml:"cache_write_per_mtok,omitempty" json:"cache_write_per_mtok,omitempty"`
 }
 
 // RouteFile maps an alias to weighted deployments.
 type RouteFile struct {
-	Deployments []RouteTargetFile `yaml:"deployments"`
-	Retry       RetryFile         `yaml:"retry"`
-	Fallback    []string          `yaml:"fallback"`
-	FallbackOn  []string          `yaml:"fallback_on"`
+	Deployments []RouteTargetFile `yaml:"deployments" json:"deployments"`
+	Retry       RetryFile         `yaml:"retry,omitempty" json:"retry"`
+	Fallback    []string          `yaml:"fallback,omitempty" json:"fallback,omitempty"`
+	FallbackOn  []string          `yaml:"fallback_on,omitempty" json:"fallback_on,omitempty"`
 }
 
 // RouteTargetFile is one weighted model in a route.
 type RouteTargetFile struct {
-	Model  string `yaml:"model"`
-	Weight int    `yaml:"weight"`
+	Model  string `yaml:"model" json:"model"`
+	Weight int    `yaml:"weight,omitempty" json:"weight,omitempty"`
 }
 
 // RetryFile tunes retries for a route.
 type RetryFile struct {
-	MaxAttempts int      `yaml:"max_attempts"`
-	BackoffBase Duration `yaml:"backoff_base"`
-	BackoffMax  Duration `yaml:"backoff_max"`
+	MaxAttempts int      `yaml:"max_attempts,omitempty" json:"max_attempts,omitempty"`
+	BackoffBase Duration `yaml:"backoff_base,omitempty" json:"backoff_base,omitempty"`
+	BackoffMax  Duration `yaml:"backoff_max,omitempty" json:"backoff_max,omitempty"`
 }
 
 // DefaultsFile holds gateway-wide defaults.
@@ -158,6 +158,24 @@ func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 	}
 	*d = Duration(v)
 	return nil
+}
+
+// MarshalYAML writes a Duration back as "30s", so an edited file stays readable.
+func (d Duration) MarshalYAML() (any, error) { return time.Duration(d).String(), nil }
+
+// MarshalJSON and UnmarshalJSON use the same "30s" form in the admin API.
+func (d Duration) MarshalJSON() ([]byte, error) {
+	return strconv.AppendQuote(nil, time.Duration(d).String()), nil
+}
+
+func (d *Duration) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return fmt.Errorf("duration must be a string such as \"30s\"")
+	}
+	v, err := time.ParseDuration(s)
+	*d = Duration(v)
+	return err
 }
 
 // ByteSize is a size written as "25MB", "512KB" or a plain number of bytes.

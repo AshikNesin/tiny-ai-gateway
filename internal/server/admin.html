@@ -22,6 +22,19 @@
   .muted { color:var(--muted); } .bad { color:var(--bad); } .ok { color:var(--ok); }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0; }
   code.key { display:block; padding:10px; background:var(--card); border:1px solid var(--accent); word-break:break-all; }
+  h2 { font-size:15px; margin:28px 0 4px; } h2 + p { margin:0 0 8px; }
+  .note { padding:8px 12px; border:1px solid var(--line); background:var(--card); margin:8px 0; }
+  .note.warn { border-color:var(--bad); }
+  dialog { border:1px solid var(--line); background:var(--card); color:var(--fg); padding:20px; width:min(720px, 92vw); }
+  dialog::backdrop { background:rgb(0 0 0 / 35%); }
+  dialog h3 { margin:0 0 12px; font-size:15px; }
+  .form { display:grid; grid-template-columns:150px 1fr; gap:8px 12px; align-items:center; }
+  .form .full { grid-column:1 / -1; }
+  .lines > div { display:flex; gap:6px; margin-bottom:4px; }
+  pre.diff { background:var(--bg); border:1px solid var(--line); padding:8px; overflow:auto; max-height:300px; margin:12px 0 0; }
+  pre.diff .add { color:var(--ok); } pre.diff .del { color:var(--bad); } pre.diff .gap { color:var(--muted); }
+  .actions { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
+  button.primary { background:var(--accent); color:#fff; border:1px solid var(--accent); }
 </style>
 </head>
 <body>
@@ -31,6 +44,8 @@
     <button data-tab="usage" class="on">Usage</button>
     <button data-tab="keys">Keys</button>
     <button data-tab="requests">Requests</button>
+    <button data-tab="models">Models</button>
+    <button data-tab="routes">Routes</button>
     <button data-tab="config">Config</button>
   </nav>
   <span style="flex:1"></span>
@@ -58,8 +73,32 @@
     <table id="keysTable"></table>
   </section>
   <section id="requests"><table id="reqTable"></table></section>
+  <section id="models">
+    <div id="fileNote"></div>
+    <div class="row"><button class="act" id="mAdd">Add model</button></div>
+    <table id="modelsTable"></table>
+    <h2>Used in the last 30 days, with no price</h2>
+    <p class="muted">Requests to these went through, but their cost is recorded as $0. Add a price to track it.</p>
+    <table id="unpricedTable"></table>
+  </section>
+  <section id="routes">
+    <div class="row"><button class="act" id="rAdd">Add route</button></div>
+    <table id="routesTable"></table>
+    <p class="muted">A route is a name clients use that can try several models, and fall back to another route or model when they fail.</p>
+  </section>
   <section id="config"><pre id="cfg"></pre></section>
 </main>
+<dialog id="editor">
+  <h3 id="edTitle"></h3>
+  <div id="edForm"></div>
+  <p id="edErr" class="bad"></p>
+  <pre id="edDiff" class="diff" hidden></pre>
+  <div class="actions">
+    <button class="act" id="edCancel">Cancel</button>
+    <button class="act" id="edReview">Review change</button>
+    <button class="act primary" id="edSave" hidden>Save to gateway.yaml</button>
+  </div>
+</dialog>
 <script>
 const $ = (id) => document.getElementById(id);
 $("token").value = localStorage.getItem("tinygw_token") || "";
@@ -130,7 +169,202 @@ async function loadRequests() {
 
 async function loadConfig() { $("cfg").textContent = JSON.stringify(await api("/api/config"), null, 2); }
 
-const loaders = { usage: loadUsage, keys: loadKeys, requests: loadRequests, config: loadConfig };
+// ---- Models and routes: an editor for gateway.yaml (ADR-0021) ----
+// Every change is first sent as a dry run, which returns the diff to the
+// file. Saving sends it again with the file's version; if the file changed
+// in between, the server answers 409 and nothing is overwritten.
+
+let file = null; // GET /api/config/file
+
+function el(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+}
+function button(label, onclick) { return el("button", { className: "act", textContent: label, onclick }); }
+const price = (v) => v ? "$" + v : "";
+
+async function loadFile() {
+  file = await api("/api/config/file");
+  const notes = [];
+  if (file.error) notes.push(el("div", { className: "note warn", textContent: "gateway.yaml does not parse, so it cannot be edited here: " + file.error }));
+  if (!file.writable) notes.push(el("div", { className: "note warn", textContent:
+    "The gateway cannot write " + file.path + " (" + file.not_writable + "). You can still review a change and copy the new file." }));
+  notes.push(el("div", { className: "muted", textContent: "Editing " + file.path + ". Comments and layout in the file are kept." }));
+  $("fileNote").replaceChildren(...notes);
+}
+
+async function loadModels() {
+  await loadFile();
+  table($("modelsTable"), [["Name", m => m.name], ["Provider", m => m.provider], ["Upstream model", m => m.upstream_model || m.name],
+    ["In $/M", m => price(m.price.input_per_mtok)], ["Out $/M", m => price(m.price.output_per_mtok)],
+    ["Cached $/M", m => price(m.price.cached_input_per_mtok)], ["Used by", m => m.used_by.join(", ") || "—"],
+    ["", m => { const out = el("span"), res = el("span", { className: "muted" });
+      out.append(button("Edit", () => editModel(m)), " ", button("Test", () => testModel(m.name, res)));
+      if (!m.used_by.length) out.append(" ", button("Delete", () => removeEntry("models", m.name)));
+      out.append(" ", res); return out; }]], file.models || []);
+  table($("unpricedTable"), [["Provider", u => u.provider], ["Upstream model", u => u.upstream_model], ["Requests", u => num(u.requests)],
+    ["Tokens in → out", u => num(u.input_tokens) + " → " + num(u.output_tokens)], ["Last seen", u => u.last_seen.slice(0, 10)],
+    ["", u => button(u.model ? "Set price" : "Add price", () => {
+      const existing = (file.models || []).find(m => m.name === u.model);
+      editModel(existing || { name: u.upstream_model.replace(/[\/:]/g, "-"), provider: u.provider, upstream_model: u.upstream_model, price: {}, caps: {}, timeouts: {} }, !existing);
+    })]], file.unpriced || []);
+}
+
+async function testModel(name, out) {
+  out.className = "muted"; out.textContent = "testing…";
+  try {
+    const r = await api("/api/config/models/" + encodeURIComponent(name) + "/test", { method: "POST", body: "{}" });
+    out.className = r.ok ? "ok" : "bad";
+    out.textContent = r.ok ? `${r.status} in ${r.ms} ms, ${r.output_tokens} tokens, ${usd(r.cost_usd)}` : `${r.status}: ${r.error} (${r.ms} ms)`;
+  } catch (e) { out.className = "bad"; out.textContent = e.message; }
+}
+
+async function loadRoutes() {
+  await loadFile();
+  const names = (rt) => rt.route.deployments.map(d => d.model + (d.weight > 1 ? " ×" + d.weight : "")).join(", ");
+  table($("routesTable"), [["Name", r => r.name], ["Models", names], ["Falls back to", r => (r.route.fallback || []).join(", ") || "—"],
+    ["When", r => (r.route.fallback || []).length ? (r.route.fallback_on || ["rate_limited", "unavailable"]).join(", ") : ""],
+    ["Max attempts", r => r.route.retry.max_attempts || "auto"], ["Used by", r => r.used_by.join(", ") || "—"],
+    ["", r => { const out = el("span"); out.append(button("Edit", () => editRoute(r)));
+      if (!r.used_by.length) out.append(" ", button("Delete", () => removeEntry("routes", r.name))); return out; }]], file.routes || []);
+}
+
+// The editor dialog. build() fills the form and returns a function that
+// reads it back into the request body.
+let pending = null; // { url, method, body }
+function openEditor(title, build) {
+  $("edTitle").textContent = title;
+  $("edErr").textContent = "";
+  $("edDiff").hidden = true; $("edSave").hidden = true; $("edReview").hidden = false;
+  const form = el("div", { className: "form" });
+  const read = build(form);
+  $("edForm").replaceChildren(form);
+  $("edForm").oninput = () => { $("edDiff").hidden = true; $("edSave").hidden = true; }; // a review is for what was reviewed
+  $("edReview").onclick = async () => {
+    $("edErr").textContent = "";
+    try {
+      pending = read();
+      const r = await api(pending.url, { method: pending.method, body: JSON.stringify({ ...pending.body, version: file.version, dry_run: true }) });
+      showDiff(r.diff);
+      pending.yaml = r.yaml;
+      $("edSave").hidden = false;
+      $("edSave").textContent = file.writable ? "Save to gateway.yaml" : "Copy new gateway.yaml";
+    } catch (e) { $("edErr").textContent = e.message; }
+  };
+  $("edSave").onclick = async () => {
+    if (!file.writable) { await navigator.clipboard.writeText(pending.yaml); $("edSave").textContent = "Copied"; return; }
+    try {
+      await api(pending.url, { method: pending.method, body: JSON.stringify({ ...pending.body, version: file.version }) });
+      $("editor").close(); load();
+    } catch (e) { $("edErr").textContent = e.message; }
+  };
+  $("editor").showModal();
+}
+$("edCancel").onclick = () => $("editor").close();
+
+function showDiff(lines) {
+  const pre = $("edDiff");
+  pre.replaceChildren(...(lines.length ? lines : [{ op: "~", text: "no change" }]).map(d =>
+    el("div", { className: { "+": "add", "-": "del", "~": "gap" }[d.op] || "", textContent: d.op === "~" ? (d.text || "⋯") : d.op + " " + d.text })));
+  pre.hidden = false;
+}
+
+function field(form, label, input) { form.append(el("label", { textContent: label }), input); return input; }
+function numOrNull(input) { return input.value.trim() === "" ? null : Number(input.value); }
+
+function editModel(m, isNew = false) {
+  m = m || { name: "", provider: file.providers[0], upstream_model: "", price: {}, caps: {}, timeouts: {} };
+  isNew = isNew || !m.name;
+  openEditor(isNew ? "Add model" : "Edit model " + m.name, (form) => {
+    const name = field(form, "Name clients use", el("input", { value: m.name, disabled: !isNew }));
+    const prov = field(form, "Provider", el("select", {}, ...file.providers.map(p => el("option", { value: p, textContent: p, selected: p === m.provider }))));
+    const up = field(form, "Upstream model", el("input", { value: m.upstream_model || "", placeholder: "the provider's own name for it" }));
+    const p = m.price || {};
+    const inp = field(form, "Input $ / M tokens", el("input", { type: "number", step: "any", min: 0, value: p.input_per_mtok ?? "" }));
+    const outp = field(form, "Output $ / M tokens", el("input", { type: "number", step: "any", min: 0, value: p.output_per_mtok ?? "" }));
+    const cached = field(form, "Cached input $ / M", el("input", { type: "number", step: "any", min: 0, value: p.cached_input_per_mtok ?? "", placeholder: "same as input" }));
+    const write = field(form, "Cache write $ / M", el("input", { type: "number", step: "any", min: 0, value: p.cache_write_per_mtok ?? "", placeholder: "same as input" }));
+    form.append(el("p", { className: "muted full", textContent: "Other settings for this model in the file (capabilities, timeouts) are kept as they are." }));
+    return () => {
+      const model = { ...m, provider: prov.value, upstream_model: up.value.trim(),
+        price: { input_per_mtok: numOrNull(inp) || 0, output_per_mtok: numOrNull(outp) || 0 } };
+      if (numOrNull(cached) !== null) model.price.cached_input_per_mtok = numOrNull(cached);
+      if (numOrNull(write) !== null) model.price.cache_write_per_mtok = numOrNull(write);
+      delete model.used_by;
+      model.name = name.value.trim();
+      if (!model.name) throw new Error("a model needs a name");
+      return { url: "/api/config/models/" + encodeURIComponent(model.name), method: "PUT", body: { model } };
+    };
+  });
+}
+
+// A list of selects (and optional weights) with add and remove buttons.
+function pickList(options, rows, withWeight) {
+  const box = el("div", { className: "lines" });
+  const add = (v = options[0], w = 1) => {
+    const sel = el("select", {}, ...options.map(o => el("option", { value: o, textContent: o, selected: o === v })));
+    const line = el("div", {}, sel);
+    if (withWeight) line.append(el("label", { className: "muted", textContent: "weight" }), el("input", { type: "number", min: 1, value: w || 1, size: 3, style: "width:60px" }));
+    line.append(button("×", () => { line.remove(); box.dispatchEvent(new Event("input", { bubbles: true })); }));
+    box.insertBefore(line, more);
+  };
+  const more = button("+ add", () => add());
+  box.append(more);
+  rows.forEach(r => add(r.v, r.w));
+  box.values = () => [...box.querySelectorAll(":scope > div")].map(d => ({ v: d.querySelector("select").value, w: Number(d.querySelector("input")?.value || 1) }));
+  return box;
+}
+
+function editRoute(r) {
+  const isNew = !r;
+  r = r || { name: "", route: { deployments: [], retry: {} } };
+  const modelNames = (file.models || []).map(m => m.name);
+  if (!modelNames.length) { $("err").textContent = "Add a model first: a route is made of models from gateway.yaml."; return; }
+  openEditor(isNew ? "Add route" : "Edit route " + r.name, (form) => {
+    const name = field(form, "Name clients use", el("input", { value: r.name, disabled: !isNew }));
+    const deps = field(form, "Models", pickList(modelNames, r.route.deployments.map(d => ({ v: d.model, w: d.weight })), true));
+    if (isNew) deps.querySelector("button:last-child").click();
+    const targets = [...modelNames, ...(file.routes || []).map(x => x.name)].filter(n => n !== r.name);
+    const fb = field(form, "Fall back to", pickList(targets, (r.route.fallback || []).map(v => ({ v })), false));
+    const on = new Set(r.route.fallback_on || ["rate_limited", "unavailable"]);
+    const boxes = file.fallback_classes.map(c => el("label", {}, el("input", { type: "checkbox", value: c, checked: on.has(c) }), " " + c.replaceAll("_", " "), "  "));
+    field(form, "Fall back when", el("div", {}, ...boxes));
+    const attempts = field(form, "Max attempts", el("input", { type: "number", min: 1, value: r.route.retry.max_attempts || "", placeholder: "auto (2 or 3)" }));
+    const preview = el("p", { className: "muted full" });
+    form.append(preview);
+    const show = () => {
+      const d = deps.values().map(x => x.v), f = fb.values().map(x => x.v);
+      preview.textContent = "Tries: " + (d.join(" or ") || "—") + (f.length ? " → then " + f.join(" → ") : "");
+    };
+    form.addEventListener("input", show); form.addEventListener("click", () => setTimeout(show)); show();
+    return () => {
+      const route = { ...r.route, deployments: deps.values().map(x => ({ model: x.v, ...(x.w > 1 ? { weight: x.w } : {}) })),
+        retry: { ...r.route.retry, max_attempts: numOrNull(attempts) || undefined } };
+      const f = fb.values().map(x => x.v);
+      route.fallback = f.length ? f : undefined;
+      const classes = boxes.map(b => b.querySelector("input")).filter(i => i.checked).map(i => i.value);
+      const isDefault = classes.length === 2 && classes.includes("rate_limited") && classes.includes("unavailable");
+      route.fallback_on = f.length && !isDefault ? classes : undefined;
+      const n = name.value.trim();
+      if (!n) throw new Error("a route needs a name");
+      return { url: "/api/config/routes/" + encodeURIComponent(n), method: "PUT", body: { route } };
+    };
+  });
+}
+
+async function removeEntry(kind, name) {
+  if (!confirm(`Delete ${name} from gateway.yaml?`)) return;
+  try {
+    await api(`/api/config/${kind}/${encodeURIComponent(name)}`, { method: "DELETE", body: JSON.stringify({ version: file.version }) });
+    load();
+  } catch (e) { $("err").textContent = e.message; }
+}
+
+$("mAdd").onclick = () => editModel(null);
+$("rAdd").onclick = () => editRoute(null);
+
+const loaders = { usage: loadUsage, keys: loadKeys, requests: loadRequests, models: loadModels, routes: loadRoutes, config: loadConfig };
 let tab = "usage";
 async function load() {
   $("err").textContent = "";
