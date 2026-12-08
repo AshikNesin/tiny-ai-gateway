@@ -195,7 +195,7 @@ function ProviderDialog({ cfg, provider, onClose }: { cfg: ConfigAll; provider?:
   const catalog = cfg.catalog.find((c) => c.name === (provider?.name ?? preset?.name));
 
   const firstLine = (p?: Preset) =>
-    p?.noKey ? [] : [cfg.can_store_keys ? newLine("paste") : newLine("env", p?.env ?? "")];
+    p?.noKey ? [] : [newLine("paste")];
 
   const [name, setName] = useState(provider?.name ?? preset?.name ?? "");
   const [kind, setKind] = useState(provider?.kind ?? preset?.kind ?? "openai_compatible");
@@ -248,11 +248,7 @@ function ProviderDialog({ cfg, provider, onClose }: { cfg: ConfigAll; provider?:
 
   let keyNote: string;
   if (preset?.noKey) keyNote = "A local server usually needs no key.";
-  else if (cfg.can_store_keys)
-    keyNote = "A pasted key is encrypted with TINY_AIGW_SECRET_KEY before it is saved, and is never shown again.";
-  else
-    keyNote =
-      "To paste a key here, start the gateway with TINY_AIGW_SECRET_KEY set (any long random text). Until then, name an environment variable or a file.";
+  else keyNote = "A pasted key is encrypted with TINY_AIGW_SECRET_KEY before it is saved, and is never shown again.";
   if (catalog && !preset?.noKey) keyNote += ` With no key here, ${catalog.env} is used if it is set.`;
 
   const title = isAdd
@@ -350,7 +346,7 @@ function ProviderDialog({ cfg, provider, onClose }: { cfg: ConfigAll; provider?:
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setLines((ls) => [...ls, newLine(cfg.can_store_keys ? "paste" : "env")])}
+            onClick={() => setLines((ls) => [...ls, newLine("paste")])}
           >
             <Plus />
             Add key

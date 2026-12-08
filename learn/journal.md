@@ -456,3 +456,32 @@ across reloads, log out. No console errors; the new key is not in the log.
 
 **Next:** the master-key question from the previous entry is still open.
 
+## 2026-12-08: `TINY_AIGW_SECRET_KEY` is required
+
+**Asked:** settle the open question from the end-to-end run. First answer:
+generate the key if it is not set on the first run. After seeing it built,
+the owner changed course: no generated key; the variable is mandatory and
+the server does not start without it.
+
+**Done:**
+
+- `serve` calls `secret.RequireMasterKey` before opening the database or a
+  port. Without the variable it exits with what the key is for and how to
+  make one (`openssl rand -base64 32`).
+- The admin page lost its "cannot store keys" mode and the API its
+  `can_store_keys` field: a pasted key is always encrypted.
+- ADR-0025 amends ADR-0022 and records the generated key file as tried and
+  rejected (it would put the locked keys and their key in one folder).
+- The quick start (README, website), the labs in chapters 00 and 14, the
+  Dockerfile, DESIGN and chapter 12 set the variable.
+
+**Checked:** `make test`; by hand, `serve` without the variable prints the
+message and exits 1 before binding a port; with it, the gateway starts and a
+pasted key is stored as `enc:...`.
+
+**Learned:** building the convenient option first made its cost concrete:
+the key file sat in the same folder as the database it protects.
+
+**Next:** a key rotation command, so changing the master key does not mean
+pasting every provider key again.
+

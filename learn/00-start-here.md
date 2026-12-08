@@ -115,6 +115,7 @@ gateway, no real API keys. Set it up once (from the repository root):
 
 ```bash
 make build
+export TINY_AIGW_SECRET_KEY=lab-only-not-secret   # required to start; any text for a lab
 ./bin/mockllm &                                   # fake provider on :9999
 cat > /tmp/lab.yaml <<'EOF'
 auto_providers: false

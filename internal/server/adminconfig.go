@@ -130,7 +130,6 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 		"providers": provs, "models": models, "routes": routes,
 		"settings":         config.Settings{AutoProviders: f.AutoProviders, Passthrough: f.Passthrough, Defaults: f.Defaults},
 		"unpriced":         s.unpriced(snap),
-		"can_store_keys":   secret.CanSeal(),
 		"catalog":          catalogView(),
 		"public_url":       s.public,
 		"provider_kinds":   []string{config.KindOpenAI, config.KindAnthropic, config.KindGemini},

@@ -2,7 +2,7 @@
 import { repo } from '../data/site';
 const steps = [
   { t: 'Build it', note: 'Needs Go and make. The result is one file in bin/.', code: `git clone ${repo}\ncd tiny-ai-gateway && make build` },
-  { t: 'Start it with a provider key', note: 'Any of ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY. Each one you set turns that provider on.', code: `export ANTHROPIC_API_KEY=sk-ant-...\n./bin/tiny-ai-gateway serve` },
+  { t: 'Start it with a provider key', note: 'TINY_AIGW_SECRET_KEY is required: it encrypts provider keys pasted on the admin page, so keep a copy. Then any of ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY; each one you set turns that provider on.', code: `export TINY_AIGW_SECRET_KEY=$(openssl rand -base64 32)\nexport ANTHROPIC_API_KEY=sk-ant-...\n./bin/tiny-ai-gateway serve` },
   { t: 'Make a key for your app', note: 'In another terminal. The key is printed once, and the running gateway notices it within a second.', code: `./bin/tiny-ai-gateway keys create -name laptop` },
 ];
 const clients = [

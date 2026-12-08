@@ -22,8 +22,9 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/tiny-ai-gateway /tiny-ai-gateway
 # Data (SQLite, including the config) lives in a volume. TINY_AIGW_CONFIG is
 # imported once, on first start, if the file exists; provider keys can come
-# from environment variables alone. Set TINY_AIGW_SECRET_KEY to allow pasting
-# provider keys on the admin page (stored encrypted).
+# from environment variables alone. TINY_AIGW_SECRET_KEY is required (pass
+# it with -e or the platform's secrets): it encrypts provider keys pasted on
+# the admin page, and the gateway does not start without it.
 ENV TINY_AIGW_DB=/data/gateway.db TINY_AIGW_CONFIG=/config/gateway.yaml \
     TINY_AIGW_ADDR=:8080 TINY_AIGW_ADMIN_ADDR=:8081
 VOLUME /data

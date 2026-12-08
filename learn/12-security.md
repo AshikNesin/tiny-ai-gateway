@@ -39,7 +39,9 @@ backup, a leaked volume, a laptop.
 
 The answer here is nothing useful, as long as they do not also have the
 **master key**: a secret set in the `TINY_AIGW_SECRET_KEY` environment variable,
-never stored in the database. A pasted key is encrypted with
+never stored in the database. The gateway does not start without it
+([ADR-0025](../docs/adr/0025-master-key-required.md)), so a pasted key is
+always encrypted and the page behaves the same on every install. A pasted key is encrypted with
 **AES-GCM** before it is written
 ([ADR-0022](../docs/adr/0022-provider-keys-at-rest.md)):
 
@@ -64,6 +66,13 @@ What this does not protect against: someone who can read the gateway's
 environment or memory has the master key too. Encryption at rest protects the
 file, not a compromised running process. And if `TINY_AIGW_SECRET_KEY` is lost,
 the stored keys are lost with it: paste them again.
+
+Why not let the gateway make the master key itself, in a file next to the
+database? It was tried. It removes a setup step, but then the data folder
+holds the locked keys and the key that opens them side by side, and a copy
+of the folder (a backup, a moved volume) is as good as the keys. Keeping the
+master key in the environment means it lives somewhere else by default: the
+deploy platform's secrets, or your password manager.
 
 ### 2. Protecting money
 
@@ -195,7 +204,8 @@ the token.
    Expect `413`, and no jump in RSS.
 3. After a day of traffic, `grep` the gateway's logs and database for your
    provider key. Expect nothing.
-4. Paste a provider key on the admin page with `TINY_AIGW_SECRET_KEY` set, then
+4. Start the gateway with `TINY_AIGW_SECRET_KEY` unset and read the message.
+   Then set it, paste a provider key on the admin page, and run
    `sqlite3 gw.db "select body from config where kind='provider'"`. You see
    `enc:...`, never the key. Restart with a different `TINY_AIGW_SECRET_KEY`:
    `./bin/tiny-ai-gateway check` reports that the key cannot be decrypted.

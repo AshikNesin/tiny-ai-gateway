@@ -41,6 +41,7 @@ const facts = [
 <script>
   // Types the quick start, one line at a time.
   const lines: { text: string; kind: 'cmd' | 'note' }[] = [
+    { text: 'export TINY_AIGW_SECRET_KEY=$(openssl rand -base64 32)', kind: 'cmd' },
     { text: 'export ANTHROPIC_API_KEY=sk-ant-…', kind: 'cmd' },
     { text: 'export OPENAI_API_KEY=sk-…', kind: 'cmd' },
     { text: './tiny-ai-gateway serve', kind: 'cmd' },

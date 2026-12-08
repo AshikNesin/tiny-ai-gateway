@@ -143,7 +143,6 @@ export interface ConfigAll {
   routes: RouteEntry[];
   settings: Settings;
   unpriced: Unpriced[];
-  can_store_keys: boolean;
   catalog: CatalogEntry[];
   public_url: string;
   provider_kinds: string[];
