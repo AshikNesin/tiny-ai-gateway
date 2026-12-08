@@ -39,6 +39,7 @@ Rules:
 | [0022](0022-provider-keys-at-rest.md) | Provider keys: environment references, or pasted and stored encrypted | Accepted |
 | [0023](0023-errors-that-name-the-fix.md) | A provider refusing the gateway's key is a 502, and errors name the fix | Accepted |
 | [0024](0024-react-admin-ui.md) | The admin UI is a React app built like release-hub's, embedded in the binary | Accepted |
+| [0025](0025-master-key-required.md) | The gateway does not start without `TINY_AIGW_SECRET_KEY` | Accepted (amends 0022) |
 
 0006 and 0012 were "Proposed" until the owner accepted the recommended
 answers to the PRD's open questions on 2026-12-06.

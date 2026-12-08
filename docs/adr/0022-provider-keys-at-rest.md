@@ -1,6 +1,6 @@
 # 0022. Provider keys: environment references, or pasted and stored encrypted
 
-- Status: Accepted
+- Status: Accepted; amended by [0025](0025-master-key-required.md): the variable is now required to start
 - Date: 2026-12-07
 - Learn: [12 Security](../../learn/12-security.md)
 

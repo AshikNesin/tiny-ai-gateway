@@ -31,6 +31,9 @@ func TestSealRoundTrip(t *testing.T) {
 		t.Fatalf("wrong master key: %v", err)
 	}
 	t.Setenv(MasterKeyEnv, "")
+	if err := RequireMasterKey(); err == nil || !strings.Contains(err.Error(), "openssl rand") {
+		t.Fatalf("start without a master key: %v", err)
+	}
 	if _, err := Seal("x"); err != ErrNoMasterKey {
 		t.Fatalf("no master key: %v", err)
 	}

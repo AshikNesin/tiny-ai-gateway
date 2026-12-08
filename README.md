@@ -20,9 +20,14 @@ make build
 ```
 
 ```bash
+export TINY_AIGW_SECRET_KEY=$(openssl rand -base64 32)   # required; keep a copy somewhere safe
 export ANTHROPIC_API_KEY=sk-ant-...   # any of OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY
 ./bin/tiny-ai-gateway serve
 ```
+
+`TINY_AIGW_SECRET_KEY` encrypts the provider keys you paste on the admin
+page. The gateway does not start without it, and stored keys cannot be read
+with a different one, so save it in a password manager.
 
 No config file is needed: each provider whose key is set in the environment
 is turned on. Then open the admin page at http://127.0.0.1:8081. A
@@ -55,9 +60,8 @@ translated, use its passthrough prefix instead: `http://localhost:8080/anthropic
 Open the admin page at http://127.0.0.1:8081 to add providers, models
 (with prices), routes with fallbacks, and default limits. Changes take
 effect at once, with no restart. The config is stored in the SQLite file
-next to the keys. To paste a provider key on the page instead of
-referencing an environment variable, start the gateway with
-`TINY_AIGW_SECRET_KEY` set; the key is stored encrypted with it.
+next to the keys. A provider key pasted on the page is stored encrypted
+with `TINY_AIGW_SECRET_KEY`.
 
 To move a config between machines or keep it in git:
 

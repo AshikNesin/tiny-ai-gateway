@@ -13,8 +13,9 @@ import (
 
 // Provider keys pasted into the admin page are stored in SQLite encrypted,
 // as "enc:..." references (ADR-0022). The encryption key comes from the
-// TINY_AIGW_SECRET_KEY environment variable, so a copy of the database file
-// or a backup alone does not reveal provider keys.
+// TINY_AIGW_SECRET_KEY environment variable, which the gateway requires to
+// start (ADR-0025), so a copy of the database file or a backup alone does
+// not reveal provider keys.
 //
 // The cipher is AES-256-GCM from the standard library. GCM both hides the
 // text and detects tampering: a changed byte makes decryption fail instead
@@ -30,6 +31,18 @@ var ErrNoMasterKey = errors.New("secret: set " + MasterKeyEnv + " to store provi
 
 // CanSeal reports whether a master key is configured.
 func CanSeal() bool { return os.Getenv(MasterKeyEnv) != "" }
+
+// RequireMasterKey is checked before the gateway starts: without the master
+// key it does not start at all (ADR-0025). The message says how to make one.
+func RequireMasterKey() error {
+	if CanSeal() {
+		return nil
+	}
+	return errors.New(MasterKeyEnv + " is not set. The gateway needs it to encrypt the provider keys\n" +
+		"you paste on the admin page. Set it to a long random secret, and keep a copy somewhere\n" +
+		"safe: stored keys cannot be read without it. For example:\n\n" +
+		"  export " + MasterKeyEnv + "=$(openssl rand -base64 32)")
+}
 
 // aead builds the cipher from the master key. Any length of text works:
 // SHA-256 turns it into the 32 bytes AES-256 needs. It should be long and

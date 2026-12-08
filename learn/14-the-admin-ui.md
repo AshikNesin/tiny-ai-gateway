@@ -166,7 +166,8 @@ Reloading the Keys page:
 ## Try it
 
 1. Build without the UI and look: `rm -rf web/dist/assets web/dist/index.html
-   && make go && ./bin/tiny-ai-gateway serve`, then open
+   && make go && ./bin/tiny-ai-gateway serve` (with `TINY_AIGW_SECRET_KEY`
+   set, as always), then open
    http://127.0.0.1:8081. You get the "not built" page; `curl
    127.0.0.1:8081/api/keys` still works. Run `make build` to get the UI back.
 2. Watch the caching: `curl -sI 127.0.0.1:8081/keys` and `curl -sI

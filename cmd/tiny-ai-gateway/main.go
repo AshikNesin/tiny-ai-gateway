@@ -33,6 +33,7 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/secret"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/server"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/upstream"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
@@ -104,6 +105,9 @@ func serve(args []string) error {
 	adminAddr := fs.String("admin-addr", env("ADMIN_ADDR", "127.0.0.1:8081"), "admin listen address (TINY_AIGW_ADMIN_ADDR)")
 	logRequests := fs.Bool("log-requests", env("LOG_REQUESTS", "true") == "true", "print one JSON line per request (TINY_AIGW_LOG_REQUESTS)")
 	fs.Parse(args)
+	if err := secret.RequireMasterKey(); err != nil {
+		return err
+	}
 	token := os.Getenv("TINY_AIGW_ADMIN_TOKEN")
 
 	d, err := openDB(*c.db)
