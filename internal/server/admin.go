@@ -2,7 +2,6 @@ package server
 
 import (
 	"crypto/subtle"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"net"
@@ -20,18 +19,10 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
 )
 
-//go:embed admin.html
-var adminHTML []byte
-
 // AdminHandler is the private admin port's route table (ADR-0014).
 func (s *Server) AdminHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'")
-		w.Write(adminHTML)
-	})
 	mux.HandleFunc("GET /api/keys", s.adminListKeys)
 	mux.HandleFunc("POST /api/keys", s.adminCreateKey)
 	mux.HandleFunc("DELETE /api/keys/{id}", s.adminRevokeKey)
@@ -46,13 +37,16 @@ func (s *Server) AdminHandler() http.Handler {
 	mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
 	mux.HandleFunc("GET /debug/pprof/symbol", pprof.Symbol)
 	mux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
+	// Everything else is the admin UI (ADR-0024).
+	mux.Handle("/", spaHandler(s.ui))
 	return s.adminAuth(mux)
 }
 
 // adminAuth requires the admin token. With no token configured, only
 // loopback clients are allowed, so a mistakenly public admin port is not
-// an open door. The page itself and /health need no token: the page asks
-// for it and sends it with every API call.
+// an open door. Only the API, /metrics and /debug/ are guarded: the UI's
+// files and /health hold nothing secret, and the UI asks for the token and
+// sends it with every API call.
 //
 // Two more checks stop a web page in the operator's own browser from using
 // the API (learn/12-security.md):
@@ -66,7 +60,7 @@ func (s *Server) AdminHandler() http.Handler {
 //     still sends its own name as the Host.
 func (s *Server) adminAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" || r.URL.Path == "/health" {
+		if !guarded(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -95,6 +89,11 @@ func (s *Server) adminAuth(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// guarded reports whether a path on the admin port needs the admin token.
+func guarded(p string) bool {
+	return strings.HasPrefix(p, "/api/") || p == "/metrics" || strings.HasPrefix(p, "/debug/")
 }
 
 type keyView struct {

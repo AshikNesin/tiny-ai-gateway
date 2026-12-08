@@ -1,10 +1,20 @@
-# Two stages: build with the Go toolchain, run from a tiny image with no
+# Three stages: build the admin UI with Node, build the binary with the Go
+# toolchain (the UI is embedded into it), run from a tiny image with no
 # shell. The SQLite driver is pure Go, so the binary needs no C library.
+FROM node:22-alpine AS ui
+WORKDIR /src/web
+RUN corepack enable
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY web/ ./
+RUN pnpm build
+
 FROM golang:1.26 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+COPY --from=ui /src/web/dist ./web/dist
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -ldflags "-s -w -X main.version=${VERSION}" -o /out/tiny-ai-gateway ./cmd/tiny-ai-gateway
 

@@ -60,7 +60,8 @@ func (s *Server) run(ctx context.Context, c *call, chain []*config.Route, ok fun
 			if d == nil {
 				if last == nil || n == 0 {
 					last = &schema.UpstreamError{Status: http.StatusServiceUnavailable, Class: schema.ClassUnavailable,
-						Message: "no available deployment for " + rt.Name}
+						Message: rt.Name + " is paused after recent failures and is tried again shortly; " +
+							"the admin page's Status tab shows why"}
 				}
 				break
 			}

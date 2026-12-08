@@ -5,6 +5,7 @@ appears in a chapter.
 
 | Term | Meaning | Chapter |
 | --- | --- | --- |
+| 502 Bad Gateway | The status a proxy returns when the server behind it failed; the gateway uses it when a provider refuses the gateway's own key | 06 |
 | Adapter | The package that converts between the canonical schema and one provider's wire format | 04 |
 | ADR | Architecture decision record: one file per decision, with the alternatives rejected | docs/adr |
 | AES-GCM | A standard way to encrypt data with a key so that any change to the stored result is detected | 12 |
@@ -17,14 +18,19 @@ appears in a chapter.
 | Bounded | Having a fixed maximum size | 10 |
 | Budget | A cap on dollars spent by a key in a month | 08 |
 | Built-in catalog | The four providers the gateway knows without a config file, each turned on by its key's environment variable | 00 |
+| Bundler | A build tool (here Vite) that follows the imports from one entry file and writes a few files a browser can load | 14 |
 | Canonical schema | The single internal shape all requests and responses are converted to and from | 04 |
 | Cardinality | The number of distinct time series a metric creates across its label values | 10 |
 | Circuit breaker | A switch that stops sending traffic to a deployment that keeps failing | 07 |
 | Client format | The wire format a client speaks on the unified API: OpenAI Chat Completions or Anthropic Messages | 04 |
+| Client-side routing | The page's own program choosing what to show from the address bar, so the server answers every page path with the same HTML | 14 |
 | Commit point | The moment the first response byte goes to the client; no retries after it | 07 |
 | Compare-and-swap | Store a new value only if the old one is unchanged since you read it | 08 |
+| Component | In React, a function that takes values and returns what to show; pages are built from them | 14 |
 | Connection pool | Open connections kept for reuse | 01 |
 | Content block | One piece of an Anthropic message (text, tool use, thinking), streamed as start, deltas and stop events | 04 |
+| Content hash | A short fingerprint of a file's bytes put in its name, so a changed file gets a new name and old copies can be cached forever | 14 |
+| Content-Security-Policy | A response header telling the browser which scripts, styles and frames a page may use; here, scripts only from the gateway itself | 14 |
 | Control plane | The parts that decide what the data plane should do: config, keys, UI | 00 |
 | Cooldown | Parking a deployment after a 429 until its `Retry-After` time | 07 |
 | Coordinated omission | A load-testing flaw where the tool sends less when the server slows, hiding the slowness | 11 |
@@ -41,6 +47,7 @@ appears in a chapter.
 | Gateway | A reverse proxy that understands LLM traffic | 00 |
 | GC | Garbage collector: the Go runtime's automatic memory reclamation | 11 |
 | GCRA | Generic cell rate algorithm: a token bucket stored as one timestamp | 08 |
+| go:embed | A Go directive that copies files into the binary at compile time | 14 |
 | Golden file | A stored expected output that a test compares against exactly | 13 |
 | Goroutine | A lightweight thread managed by the Go runtime | 01 |
 | Half-open | The breaker state after its open period: one probe request is let through to test the deployment | 07 |
@@ -58,11 +65,14 @@ appears in a chapter.
 | Passthrough | Forwarding a provider-native request with only auth replaced | 04 |
 | Provider | A company or server that runs models: OpenAI, Anthropic, Ollama | 02 |
 | `provider/model` | A model name that picks a provider and its upstream model directly, without a route in the config | 07 |
+| Query key | The name React Query caches an answer under, such as `["keys"]`; invalidating it fetches the answer again | 14 |
+| React Query | TanStack Query: a library that fetches, caches and refreshes server data for React components | 14 |
 | Reserve-then-settle | Charge an estimate at admission; correct it when the real usage is known | 08 |
 | Retry budget | A cap on retries as a share of normal traffic | 07 |
 | Reverse proxy | A server that accepts requests on behalf of another and forwards them | 00 |
 | Route | The model name a client asks for; maps to one or more deployments | 07 |
 | RSS | Resident set size: the memory the operating system charges to a process | 11 |
+| Single-page app (SPA) | A web UI that loads one HTML page and a program once, then asks the server only for data | 14 |
 | Snapshot | The complete, immutable, compiled configuration requests read | 05 |
 | SSE | Server-Sent Events: a line-based text format for streaming over HTTP | 03 |
 | SSRF | Server-side request forgery: making a server send requests an attacker chooses | 12 |

@@ -19,6 +19,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -124,8 +125,18 @@ func serve(args []string) error {
 	if err := rec.LoadSpend(usage.Month(time.Now())); err != nil {
 		return err
 	}
-	s := server.New(server.Options{State: st, DB: d, Limits: lim, Health: &reliability.Registry{}, Recorder: rec,
-		AdminToken: token, Version: version})
+
+	// Bind both ports before saying "started", so a port in use is the
+	// only message, not a success followed by a failure.
+	dataLn, err := net.Listen("tcp", *addr)
+	if err != nil {
+		return err
+	}
+	adminLn, err := net.Listen("tcp", *adminAddr)
+	if err != nil {
+		dataLn.Close()
+		return err
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -147,16 +158,23 @@ func serve(args []string) error {
 
 	// No WriteTimeout: it would cut long streams. Per-write deadlines are
 	// set while streaming instead (learn/03-streaming-and-sse.md).
-	data := &http.Server{Addr: *addr, Handler: s.DataHandler(), ReadHeaderTimeout: 10 * time.Second,
+	data := &http.Server{Addr: *addr, ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
-	admin := &http.Server{Addr: *adminAddr, Handler: s.AdminHandler(), ReadHeaderTimeout: 10 * time.Second}
+	admin := &http.Server{Addr: *adminAddr, ReadHeaderTimeout: 10 * time.Second}
+	s := server.New(server.Options{State: st, DB: d, Limits: lim, Health: &reliability.Registry{}, Recorder: rec,
+		AdminToken: token, Version: version, PublicURL: strings.TrimSuffix(localURL(dataLn.Addr()), "/")})
+	data.Handler, admin.Handler = s.DataHandler(), s.AdminHandler()
 	errc := make(chan error, 2)
-	go func() { errc <- data.ListenAndServe() }()
-	go func() { errc <- admin.ListenAndServe() }()
+	go func() { errc <- data.Serve(dataLn) }()
+	go func() { errc <- admin.Serve(adminLn) }()
 	if token == "" {
 		slog.Warn("TINY_AIGW_ADMIN_TOKEN is not set: the admin API only answers loopback clients")
 	}
 	slog.Info("tiny-ai-gateway started", "version", version, "addr", *addr, "admin", *adminAddr, "db", *c.db)
+	slog.Info("admin page: " + localURL(adminLn.Addr()))
+	if len(st.Load().Providers) == 0 {
+		slog.Warn("no providers yet: set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY, or add one on the admin page")
+	}
 
 	select {
 	case err := <-errc:
@@ -174,6 +192,16 @@ func serve(args []string) error {
 	rec.Wait()
 	slog.Info("stopped")
 	return nil
+}
+
+// localURL turns a listener's address into a URL to open in a browser:
+// an unspecified address (":8081", "0.0.0.0:8081") becomes localhost.
+func localURL(a net.Addr) string {
+	host, port, _ := net.SplitHostPort(a.String())
+	if ip := net.ParseIP(host); ip == nil || ip.IsUnspecified() {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/"
 }
 
 // prune deletes request rows older than the retention period, daily.
@@ -321,6 +349,8 @@ func keys(args []string) error {
 			return err
 		}
 		fmt.Printf("Created key %s (%s). Store it now; it cannot be shown again:\n\n  %s\n\n", rec.ID, rec.Name, full)
+		fmt.Println("Use it as the API key, with base URL http://localhost:8080/v1 (OpenAI SDKs)")
+		fmt.Println("or http://localhost:8080 (Anthropic SDKs, Claude Code: ANTHROPIC_BASE_URL).")
 		return nil
 	case "list":
 		asJSON := fs.Bool("json", false, "print JSON")

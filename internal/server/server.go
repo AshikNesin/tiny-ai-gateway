@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
+	"github.com/ashiknesin/tiny-ai-gateway/web"
 )
 
 // Options are the server's dependencies.
@@ -27,6 +29,8 @@ type Options struct {
 	Recorder   *usage.Recorder
 	AdminToken string // empty = admin API only from loopback
 	Version    string
+	PublicURL  string // the data port's URL, shown on the admin page in setup snippets
+	UI         fs.FS  // the built admin UI; nil = the one embedded from web/dist
 	Now        func() time.Time
 }
 
@@ -41,6 +45,8 @@ type Server struct {
 	m       *metrics
 	token   string
 	version string
+	public  string
+	ui      fs.FS
 	now     func() time.Time
 
 	inflightBody atomic.Int64 // bytes of request bodies held in memory
@@ -49,7 +55,10 @@ type Server struct {
 // New builds a Server.
 func New(o Options) *Server {
 	s := &Server{st: o.State, db: o.DB, lim: o.Limits, health: o.Health, rec: o.Recorder,
-		budget: reliability.NewBudget(), token: o.AdminToken, version: o.Version, now: o.Now}
+		budget: reliability.NewBudget(), token: o.AdminToken, version: o.Version, public: o.PublicURL, ui: o.UI, now: o.Now}
+	if s.ui == nil {
+		s.ui = web.Dist()
+	}
 	if s.now == nil {
 		s.now = time.Now
 	}

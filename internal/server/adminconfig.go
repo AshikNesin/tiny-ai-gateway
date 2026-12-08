@@ -131,10 +131,22 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 		"settings":         config.Settings{AutoProviders: f.AutoProviders, Passthrough: f.Passthrough, Defaults: f.Defaults},
 		"unpriced":         s.unpriced(snap),
 		"can_store_keys":   secret.CanSeal(),
-		"catalog":          sortedNames(config.Catalog),
+		"catalog":          catalogView(),
+		"public_url":       s.public,
 		"provider_kinds":   []string{config.KindOpenAI, config.KindAnthropic, config.KindGemini},
 		"fallback_classes": []string{"rate_limited", "unavailable", "timeout", "connect", "upstream_auth", "context_length_exceeded"},
 	})
+}
+
+// catalogView lists the built-in providers for the page's "Add provider"
+// presets: their API format, URL and key variable.
+func catalogView() []map[string]string {
+	out := make([]map[string]string, 0, len(config.Catalog))
+	for _, name := range sortedNames(config.Catalog) {
+		k := config.Catalog[name]
+		out = append(out, map[string]string{"name": name, "kind": k.Kind, "base_url": k.BaseURL, "env": k.Env[0]})
+	}
+	return out
 }
 
 // adminConfigExport returns the configuration as YAML, for a backup or to

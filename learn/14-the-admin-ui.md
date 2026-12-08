@@ -1,0 +1,211 @@
+# 14. The admin UI
+
+*Built: 2026-12-07. ADR: [0024](../docs/adr/0024-react-admin-ui.md), which
+replaced [0017](../docs/adr/0017-vanilla-admin-page.md).*
+
+## The problem
+
+The gateway is one Go binary. Its admin page has to be inside that binary,
+work from a fresh install with no internet, never leak a key, and stay
+correct while the data under it changes every second (new requests, someone
+else editing the config).
+
+The first page was one HTML file of plain JavaScript. It worked, but every
+screen was hand-written code that created table rows one by one, and after
+700 lines a change in one tab could break another. The owner's other tool,
+release-hub, already had a UI built from shared components. This chapter
+explains how that kind of UI is built and how the gateway serves it.
+
+## The idea
+
+### A single-page app
+
+A classic website asks the server for a new HTML page on every click. A
+**single-page app** (SPA) loads one HTML page once, plus a JavaScript program.
+After that, a click changes the address bar and redraws part of the page
+without asking the server for HTML again. The program asks the server only
+for data (JSON).
+
+The address bar still matters: `/keys` should show the Keys page after a
+reload, and a link to `/settings/limits` should work. So the program reads
+the address and picks the page itself. This is **client-side routing**;
+here, React Router does it (`web/src/App.tsx`, the `PAGES` list).
+
+That puts one rule on the server: for any path it does not know, answer with
+the same `index.html`. If the server answered 404 for `/keys`, a reload on
+the Keys page would break. Only two kinds of path are different:
+
+- real files (`/favicon.svg`, `/assets/index-Cb9lVfLf.js`): sent as they are;
+- a missing file under `/assets/`: a real 404. A browser tab still running an
+  old build may ask for a file the new build no longer has; sending it HTML
+  instead of JavaScript would fail in a confusing way.
+
+### Components
+
+React builds a page from **components**: functions that take values and
+return what to show. `TableCard` is a component that takes columns and rows
+and shows a table, or a loading skeleton, or "No keys yet", or an error with
+a Retry button. Every list page uses it, so all of them behave the same.
+When the values change, React works out what changed on screen and updates
+only that.
+
+React also escapes everything it shows. A key named `<script>alert(1)</script>`
+appears as that text, never as code. The old page had to remember to use
+`textContent` everywhere; here it is the default.
+
+### Building: from many files to a few
+
+The source is about 30 TypeScript files plus the groot kit and the libraries
+under `node_modules`. Browsers could load them one by one, but that is slow
+and TypeScript needs translating first. A **bundler** (Vite) reads the
+source from `main.tsx`, follows every import, and writes a few files to
+`web/dist`:
+
+```
+dist/index.html                      0.7 kB
+dist/assets/index-Bnbcf3O2.css     110   kB
+dist/assets/react-vendor-CQ8dZCih.js 258 kB
+dist/assets/index-Cb9lVfLf.js      686   kB
+```
+
+The odd part of each name is a **content hash**: a short fingerprint of the
+file's bytes. Change one character of the source and the name changes. That
+allows a simple caching rule: anything under `assets/` can be cached forever
+(`Cache-Control: immutable`), because a new version always has a new name.
+`index.html` is never cached (`no-cache`), and it names the current files.
+
+### Embedding the build in the binary
+
+Go's `//go:embed` copies files into the binary at compile time. `web/embed.go`
+embeds `web/dist`. Two details:
+
+- `go:embed` fails to compile if the folder has no files. `web/dist/.gitkeep`
+  is committed, so `go build` works before the UI is built. That binary then
+  shows "The admin page is not built into this binary" (`uiNotBuilt` in
+  `spa.go`).
+- So the order of a build matters: `make build` runs `make web` (pnpm builds
+  `web/dist`) and then `make go`. The Dockerfile does the same in two stages.
+
+### Talking to the API, and keeping it fresh
+
+The pages read data through **React Query** (TanStack Query). You give it a
+**query key** (`["keys"]`) and a function that fetches. It then:
+
+- caches the answer under that key, so two components asking for the keys
+  share one request;
+- refetches on a timer where asked (`refetchInterval: 5000` on Overview,
+  Requests and Status), and only while the browser tab is visible;
+- refetches after a change: a save calls `invalidateQueries(["config"])`,
+  which marks that answer stale and fetches it again.
+
+The changes go through the shell's `useAction`: ask for confirmation if
+needed, run, show a success or error toast, invalidate the keys it touched.
+Configuration dialogs (`ConfigDialog`) keep a refusal inside the dialog
+instead, so nothing typed is lost when the gateway answers 409 ("changed by
+someone else") or 422 ("a model on an unknown provider").
+
+### The admin token in the browser
+
+The admin API wants `Authorization: Bearer <token>` when
+`TINY_AIGW_ADMIN_TOKEN` is set, and nothing from a browser on the same
+machine when it is not. The UI does not know which, so it asks:
+`GET /api/keys` with the token it remembers (or none). 200 means signed in;
+401 means show the sign-in page. A remote browser with no token configured
+gets 403 and a sentence saying to set one. The token lives in the browser's
+`localStorage`; "Log out" deletes it.
+
+### A strict Content-Security-Policy
+
+The server sends `Content-Security-Policy: default-src 'self'; style-src
+'self' 'unsafe-inline'; ...` with the UI. This tells the browser: run
+scripts only from files on this server; never run inline `<script>` text or
+`eval`. If a bug ever let an attacker's text into the page as HTML, the
+browser would still refuse to run it. Inline styles stay allowed because
+the components position menus with `style` attributes, which cannot run
+code. `frame-ancestors 'none'` stops another site from showing the admin
+page inside a frame to trick clicks.
+
+A strict policy finds surprises. Zod (the form validation library) tests
+whether `eval` works by calling `new Function("")` inside a `try`. It
+catches the failure, but the browser still logs a violation.
+`web/src/lib/zod-config.ts` turns that test off, and `main.tsx` imports it
+before anything else, because schemas are built while modules load.
+
+## A worked example
+
+Reloading the Keys page:
+
+1. The browser asks the admin port for `GET /keys`.
+2. `adminAuth` sees the path is not `/api/`, `/metrics` or `/debug/`, so no
+   token is needed. The route table has no `/keys` row; `/` catches it.
+3. `spaHandler` finds no file named `keys`, so it sends `index.html` with
+   `no-cache`.
+4. The browser loads `/assets/index-Cb9lVfLf.js` (cached forever after the
+   first time).
+5. `App` calls `checkAuth`: `GET /api/keys` with the stored token. 200.
+6. React Router sees `/keys` and renders `Keys`. `useKeys()` asks React Query
+   for `["keys"]`. Nothing is cached yet (step 5 used plain `fetch` in the
+   auth store, outside React Query), so it fetches `/api/keys` once more and
+   draws the table. While it waits, `TableCard` shows a skeleton.
+
+## In this codebase
+
+- `web/`: the UI. `src/App.tsx` (pages, routes, the shell), `src/pages/`
+  (one file per screen), `src/components/TableCard.tsx` and
+  `ConfigDialog.tsx` (shared pieces), `src/lib/api.ts` (fetch, query keys,
+  hooks, the change calls), `src/lib/types.ts` (the API's JSON).
+- `web/vendor/groot/`: the groot UI kit and shell, copied from groot by
+  `scripts/sync-groot.sh`. Do not edit it, except the two overrides listed
+  in that script. `shell/src/store/auth.ts` is the admin-token store.
+- `web/embed.go`: `go:embed all:dist`.
+- `internal/server/spa.go`: the handler described above;
+  `internal/server/spa_test.go` checks each case.
+- `internal/server/admin.go`: `guarded` decides which paths need the token.
+- `Makefile` (`web`, `go`, `build`, `web-dev`), `Dockerfile` (`ui` stage).
+
+## Try it
+
+1. Build without the UI and look: `rm -rf web/dist/assets web/dist/index.html
+   && make go && ./bin/tiny-ai-gateway serve`, then open
+   http://127.0.0.1:8081. You get the "not built" page; `curl
+   127.0.0.1:8081/api/keys` still works. Run `make build` to get the UI back.
+2. Watch the caching: `curl -sI 127.0.0.1:8081/keys` and `curl -sI
+   127.0.0.1:8081/assets/$(ls web/dist/assets | grep '^index.*js$')`. Compare
+   `Cache-Control`.
+3. Ask for a chunk that does not exist: `curl -si
+   127.0.0.1:8081/assets/old.js | head -1`. Then `/no/such/page`. Why does
+   one give 404 and the other 200?
+4. Live editing: start the gateway, then `make web-dev` and open
+   http://localhost:5173. Change a word in `web/src/pages/Keys.tsx` and save:
+   the page updates without a reload. The Vite dev server sends `/api` calls
+   on to the gateway on :8081 (`web/vite.config.ts`).
+5. See React Query at work: open the browser's network panel on the Requests
+   page and watch `/api/requests` repeat every 5 seconds. Switch to another
+   browser tab for 20 seconds, then come back. What happened while you were
+   away?
+6. Break the policy on purpose: in the browser console on the admin page,
+   run `eval("1+1")`. Read the error.
+
+## Check yourself
+
+1. Why must the server answer `/keys` with `index.html`, but `/assets/x.js`
+   with 404?
+2. Why is it safe to cache `assets/index-Cb9lVfLf.js` forever, but not
+   `index.html`?
+3. `go build` works on a fresh clone with no Node installed. What does the
+   admin port show then, and why does it compile at all?
+4. After saving a route, the Routes table shows the change. Which line makes
+   that happen, and what would you see without it?
+5. A browser on another machine opens the admin port of a gateway with no
+   admin token set. Which status does `/api/keys` answer, and what does the
+   page show?
+6. Name one thing the Content-Security-Policy stops that React's escaping
+   alone does not.
+
+## Go deeper
+
+- Vite's guide, "Why Vite" and "Building for production".
+- TanStack Query's docs, "Important defaults" and "Query invalidation".
+- MDN, "Content Security Policy (CSP)".
+- release-hub's `web/` folder: the same setup, with sessions instead of a
+  token.

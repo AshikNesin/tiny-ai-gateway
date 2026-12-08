@@ -163,7 +163,7 @@ forwarded as received, and a tap on the response extracts usage.
 | `GET /v1/models` | data | Models and aliases the calling key may use. |
 | `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). `openai`, `anthropic` and `gemini` also work as aliases for the first configured provider of that kind. |
 | `GET /health` | data, admin | Liveness check. |
-| `GET /` | admin | The admin page (ADR-0017). |
+| `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/keys`, `/settings/limits`) survive a reload. |
 | `/api/*` | admin | Keys, usage summary, recent requests, running config, reload. |
 | `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `POST models/{name}/test`. Every change carries the version it was based on (section 8). |
 | `GET /metrics` | admin | Prometheus metrics. |
@@ -189,7 +189,12 @@ works by changing only its base URL and key.
 (`{"error":{"message","type","param","code"}}`) so SDKs raise their normal
 exception classes. Passthrough routes return the provider's error body
 unchanged; errors raised by the gateway itself on a passthrough route (401,
-429) use that provider's error shape.
+429) use that provider's error shape. On unified routes a provider's 401 or
+403 (the operator's provider key is wrong) becomes 502 with type
+`upstream_auth`, so the client is not told its own key is wrong (ADR-0023).
+Errors the gateway writes itself say what would work: an unknown model lists
+the providers and configured names; a key error says gateway keys start with
+`tgw_`; a paused route says it is tried again shortly.
 
 **Response headers added by the gateway.** `X-Gateway-Request-Id` on every
 response; on unified responses also `X-Gateway-Provider`, `X-Gateway-Model`
@@ -586,8 +591,20 @@ return `***`, so a stray log of a config struct cannot leak them. Several keys
 per provider are allowed, with weights, for rate-limit headroom and rotation.
 
 The admin API is protected by an admin token (`TINY_AIGW_ADMIN_TOKEN`). Without
-one it answers only loopback clients. The admin page asks for the token and
-keeps it in the browser's local storage.
+one it answers only loopback clients. Only `/api/`, `/metrics` and `/debug/`
+are guarded; the UI's files hold nothing secret. The UI checks the token
+with `GET /api/keys`, asks for it only when that answers 401, and keeps it in
+the browser's local storage.
+
+**The admin page** (`web/`, ADR-0024) is the main way to set the gateway up.
+It is a React app built like release-hub's (the groot UI kit, React Query),
+compiled by `make web` into `web/dist`, embedded by `web/embed.go` and served
+by `internal/server/spa.go`. Until a provider, a key and a first request
+exist, its Overview page shows a three-step checklist. "Add provider" offers presets (the
+built-in providers need only a key; Ollama and LM Studio fill in their local
+URL). A new key is shown once with copyable snippets (curl, OpenAI and
+Anthropic environment variables) that use the data port's URL, which `serve`
+passes in as `Options.PublicURL`. Usage and Requests refresh every 5 seconds.
 
 ## 11. Reliability
 
@@ -763,6 +780,10 @@ default, after v1 unless needed sooner.
   `enc:base64url(nonce|ciphertext|tag)`. Without `TINY_AIGW_SECRET_KEY` pasting
   is refused. The admin API never returns a key; it shows `env:NAME`,
   `file:/path` or "stored (encrypted)".
+- **The admin UI's own files** are served with a Content-Security-Policy
+  that allows scripts only from the gateway itself (no inline script, no
+  eval) and forbids framing, so an injected value cannot run as code and the
+  page cannot be clickjacked. React also escapes every value it renders.
 - **The admin page in a browser.** Requests that change state must have
   `Content-Type: application/json` (415 otherwise), so a cross-site form post
   (CSRF) cannot reach them and a script needs a CORS preflight the gateway
@@ -779,7 +800,7 @@ tiny-ai-gateway/
     loadgen/           open-loop load generator (p50/p99)
   internal/
     server/            both route tables, request lifecycle (call.go), retry loop (run.go),
-                       unified.go, passthrough.go, admin.go + admin.html, adminconfig.go (config editing API),
+                       unified.go, passthrough.go, admin.go, adminconfig.go (config editing API), spa.go (serves the UI),
                        metrics.go, state.go (snapshot, Change, reload)
     config/            File structs, validate and compile to Snapshot; store.go (rows, YAML export);
                        built-in catalog; provider/model resolution
@@ -798,6 +819,10 @@ tiny-ai-gateway/
     db.go              Open (WAL pragmas on the DSN), migrations
     keys.go, requests.go, config.go  hand-written queries
     migrations/        NNN-name.sql, embedded
+  web/                 the admin UI (ADR-0024): React + Vite + Tailwind, as in release-hub
+    src/               pages/ (one per screen), components/, lib/api.ts (admin API + React Query hooks)
+    vendor/groot/      the groot UI kit and shell, vendored (scripts/sync-groot.sh)
+    embed.go           package web: go:embed of dist/, the build output
   docs/                PRD.md, DESIGN.md, adr/
   learn/               the course, the journal, the research
   website/             the project website: a static Astro site, its own npm package (ADR-0020)
@@ -816,11 +841,12 @@ What is borrowed from release-hub and what differs:
 | Flags with environment overrides | Topology in SQLite, edited on the admin page and hot-reloaded |
 | `Options` struct injected into `New` | `internal/` packages per concept instead of one `srv` package |
 | Multi-stage Dockerfile, `CGO_ENABLED=0`, `/health` | Distroless or scratch runtime image |
-| UI embedded with `go:embed` | One plain HTML file instead of React (ADR-0017) |
+| React UI from the groot kit, built by pnpm, embedded with `go:embed` (ADR-0024) | The admin API stays plain JSON (`/api/...`) instead of the shell's `/api/v1` envelope; the token store replaces sessions |
 | `log/slog` | One JSON line per request with a fixed field set |
 
 Dependencies (ADR-0013): the standard library on the request path, plus
-`modernc.org/sqlite`, `gopkg.in/yaml.v3` and the Prometheus client.
+`modernc.org/sqlite`, `gopkg.in/yaml.v3` and the Prometheus client. The admin
+UI's JavaScript packages (`web/package.json`) are build-time only (ADR-0024).
 
 ## 16. Build plan
 

@@ -40,6 +40,7 @@ code landed. A chapter marked *built* matches code you can read; each one's
 | 11 | [Performance and memory](11-performance-and-memory.md) | What uses memory in a gateway and how to measure it honestly | M0, M11 | built |
 | 12 | [Security](12-security.md) | SSRF, header handling, limits and redaction | M2, M11 | built |
 | 13 | [Testing](13-testing.md) | Golden files, fuzzing and SDK conformance | M3 onward | built |
+| 14 | [The admin UI](14-the-admin-ui.md) | How a single-page app is built, embedded in a Go binary and kept fresh | after v1 | built |
 
 Also here:
 

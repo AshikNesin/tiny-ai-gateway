@@ -205,12 +205,12 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 		if u, err := url.Parse(p.BaseURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
 			bad("provider %q: base_url must be an http(s) URL without credentials", pf.Name)
 		} else if u.Scheme == "http" && !pf.AllowPrivate {
-			bad("provider %q: plain http is only allowed with allow_private: true", pf.Name)
+			bad("provider %q: plain http is only allowed for a private address: set allow_private (\"Private network\" on the admin page) or use https", pf.Name)
 		}
 		for j, kr := range pf.Keys {
 			sec, err := secret.Resolve(kr.Ref)
 			if err != nil {
-				bad("provider %q key %d: %v", pf.Name, j, err)
+				bad("provider %q key %d: %v", pf.Name, j+1, err)
 				continue
 			}
 			w := kr.Weight

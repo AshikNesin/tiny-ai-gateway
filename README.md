@@ -11,6 +11,10 @@ tests. Gaps that remain are listed at the end of
 
 ## Quick start
 
+Building needs Go 1.26, Node 22 and pnpm (`corepack enable` turns pnpm on).
+`make build` builds the admin UI in `web/`, then the binaries, with the UI
+inside them. `docker build .` needs none of these installed.
+
 ```bash
 make build
 ```
@@ -21,14 +25,19 @@ export ANTHROPIC_API_KEY=sk-ant-...   # any of OPENAI_API_KEY, GEMINI_API_KEY, O
 ```
 
 No config file is needed: each provider whose key is set in the environment
-is turned on. In another terminal, make a virtual key for an app:
+is turned on. Then open the admin page at http://127.0.0.1:8081. A
+checklist walks through the rest: add a provider if none is on yet, create a
+key for your app, and copy the ready-made snippet to send a first request.
+
+Prefer the terminal? Make a key with the CLI (a running gateway notices it
+within a second):
 
 ```bash
 ./bin/tiny-ai-gateway keys create -name laptop
 ```
 
-A running gateway notices the new key within a second. Then point a client at
-the gateway, with the virtual key in place of the provider key:
+Point a client at the gateway, with the gateway key in place of the provider
+key:
 
 | Client | Setting |
 | --- | --- |

@@ -346,3 +346,113 @@ Then every other environment variable followed: the prefix is now
 `TINY_AIGW_KEY` for the lab and `loadgen`, ...). The old `TINYGW_` names are
 no longer read. Metric names keep their `tinygw_` prefix; renaming them
 would break dashboards for no gain.
+
+## 2026-12-07 (evening): an end-to-end run as a new user, and the friction it found
+
+**Asked:** test the whole app end to end, find friction, fix it, and make the
+admin page as frictionless as possible.
+
+**How:** a fresh gateway with no config and no keys, the mock provider as an
+OpenAI-compatible server, and a headless browser driving the admin page at
+desktop and phone sizes. Every step was screenshotted: start, add a provider,
+add a model and a route, create a key, send requests (both formats,
+streaming, errors), read usage, sign in with a token.
+
+**Friction found, and what changed:**
+
+- The startup log did not say where the admin page is, or that nothing was
+  configured. It now prints the admin URL and, with no providers, what to do.
+  It also said "started" before binding the ports, so a port in use printed
+  success and then failure; it now binds first.
+- The Requests tab crashed on a new gateway ("rows is not iterable"): the
+  API returned `null` for an empty list. Empty lists are now `[]`.
+- A blank page on first visit. The Overview tab now has a three-step
+  checklist (provider, key, first request) until each is done.
+- A new key was shown with no hint of how to use it. It now comes with Copy
+  buttons and ready snippets (curl with a model that exists, OpenAI and
+  Anthropic environment variables) built from the data port's real URL. The
+  copied curl worked first time in the test.
+- "Add provider" needed knowing the API format and URL. It now has presets:
+  a built-in provider needs only its key; Ollama and LM Studio fill in their
+  local URL; any `http://localhost` or private address ticks "Private
+  network" by itself.
+- The admin token box was always in the header, even when not needed. The
+  page now asks for the token only when the API says 401.
+- Key IDs in tables, raw JSON on the Status tab, timestamps in UTC, weight
+  boxes next to a single key, a dialog wider than a phone, tabs not kept in
+  the URL. All fixed: names, readable tables, local times, weights only with
+  two or more entries, a narrow layout, `#tab` links that survive reloads.
+- Error messages that were right but unhelpful (ADR-0023): an unknown model
+  now lists what works; a provider key sent as the gateway key says so; a
+  provider refusing the gateway's own key is a 502 naming the provider, not
+  a 401 that blames the client; a paused route says why and where to look.
+
+**Checked:** `make test` (new `errors_test.go`), the full flow again in the
+browser from an empty database, no console errors, the pasted provider key
+absent from the database file and the logs.
+
+**Learned:**
+
+- A test of the empty state catches what every other test misses: all the
+  existing tests started with traffic.
+- Two keys on one request means two kinds of 401, and only one of them is
+  the client's to fix.
+- Asking "what does the person do next?" for each message found more than
+  reading the code did.
+
+**Not done:** pasting a provider key still needs `TINY_AIGW_SECRET_KEY` set
+before start. A generated key file next to the database would remove that
+step but weaken ADR-0022 (a copy of the data folder would hold both). That
+is the owner's call.
+
+**Next:** decide on the master-key question above; maybe a "Test" button per
+provider that lists its models.
+
+## 2026-12-07 (night): the admin page becomes a React app, as in release-hub
+
+**Asked:** make the UI like release-hub's. The owner chose the same stack
+over a look-alike in plain JavaScript.
+
+**Done:**
+
+- `web/` copies release-hub's setup: React 19, Vite, Tailwind 4, React
+  Router, React Query, react-hook-form and zod, and the groot UI kit and
+  shell vendored under `web/vendor/groot/`. pnpm builds it into `web/dist`;
+  `web/embed.go` embeds that into the binary.
+- Every screen of the old page was rebuilt: Overview (checklist, stats, usage
+  by model, key, provider, route or day), Keys (create dialog that shows the
+  key once with snippets), Requests, Providers (presets, key lines), Models
+  (Test, prices, unpriced models), Routes (weights, fallbacks, the "Tries"
+  preview), Status, Settings (limits, backup, theme) and a sign-in page.
+  Old links such as `/#providers` land on the new page.
+- `internal/server/spa.go` serves the app: files as they are, any other path
+  `index.html`, a missing `assets/` file 404. The admin token now guards only
+  `/api/`, `/metrics` and `/debug/`. The page has a strict
+  Content-Security-Policy. `admin.html` is gone.
+- The groot shell's auth store is overridden (as release-hub overrides it)
+  with a token store: it checks `GET /api/keys`, and knows when no token is
+  needed at all.
+- `make build` = `make web` + `make go`; `make web-dev` for live editing; the
+  Dockerfile has a `ui` stage.
+- ADR-0024 supersedes ADR-0017. New chapter: [14 The admin UI](14-the-admin-ui.md).
+
+**Checked:** `make test` (new `spa_test.go`); a headless browser from an
+empty database: add a provider ("Other OpenAI-compatible", private network
+ticked by itself), add and test a model, add a route, create a key and run
+its copied curl, see it in Requests and Overview, Status, save a setting and
+reload, revoke the key, an old `#tab` link, phone layout without sideways
+scrolling. Then with an admin token: wrong token refused, right token kept
+across reloads, log out. No console errors; the new key is not in the log.
+
+**Learned:**
+
+- The strict CSP caught a library (zod) probing for `eval`. Harmless, but it
+  showed as an error in the console; one line of configuration, loaded
+  before any schema, removes it.
+- A browser test that clicks "the last button named X" races the dialog
+  opening. Scope the search to the dialog.
+- Most of the old page's 700 lines were building table rows by hand; with a
+  shared `TableCard` each page is mostly its column list.
+
+**Next:** the master-key question from the previous entry is still open.
+
