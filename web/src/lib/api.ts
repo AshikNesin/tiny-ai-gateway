@@ -14,6 +14,9 @@ import type {
   UsageRow,
 } from "./types";
 
+/** Where the admin API lives on the gateway (ADR-0026). Paths below start at /api. */
+const ADMIN = "/admin";
+
 /**
  * Call the admin API. Errors are the shell's ApiError, with the gateway's own
  * sentence (`{"error": "..."}`) as the message, so toasts show it verbatim.
@@ -25,7 +28,7 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   if (token) headers.Authorization = `Bearer ${token}`;
   let res: Response;
   try {
-    res = await fetch(path, {
+    res = await fetch(ADMIN + path, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -118,7 +121,7 @@ export const gw = {
   /** The whole configuration as YAML, saved as a file. */
   exportConfig: async () => {
     const token = adminToken();
-    const res = await fetch("/api/config/export", {
+    const res = await fetch(ADMIN + "/api/config/export", {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) throw new Error(`Export failed: ${res.status} ${res.statusText}`);

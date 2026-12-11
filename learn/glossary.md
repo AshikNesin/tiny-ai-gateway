@@ -14,6 +14,7 @@ appears in a chapter.
 | Authorization | Deciding what an identified caller may do | 06 |
 | Backoff | Waiting between retries, longer each time | 07 |
 | Backpressure | A slow consumer slowing the producer, instead of the middle storing everything | 03 |
+| Base path | The path prefix a web app is served under (here `/admin/`); the build, the router and the server must all agree on it | 14 |
 | Borrowed slice | A slice pointing into someone else's buffer, valid only for a short, stated time | 04 |
 | Bounded | Having a fixed maximum size | 10 |
 | Budget | A cap on dollars spent by a key in a month | 08 |
@@ -43,6 +44,7 @@ appears in a chapter.
 | Fail open | Keep doing the main job when a supporting system breaks | 10 |
 | Fallback | Moving a request to a different route after its route is exhausted | 07 |
 | Flush | Forcing buffered response bytes onto the network now | 03 |
+| Forwarding header | A header a reverse proxy adds to say who the real client was (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`) | 12 |
 | Fuzzing | Testing with huge numbers of machine-generated inputs | 13 |
 | Gateway | A reverse proxy that understands LLM traffic | 00 |
 | GC | Garbage collector: the Go runtime's automatic memory reclamation | 11 |
@@ -76,6 +78,7 @@ appears in a chapter.
 | Snapshot | The complete, immutable, compiled configuration requests read | 05 |
 | SSE | Server-Sent Events: a line-based text format for streaming over HTTP | 03 |
 | SSRF | Server-side request forgery: making a server send requests an attacker chooses | 12 |
+| StripPrefix | Go's `http.StripPrefix`: cuts a path prefix off a request before passing it to the inner handler | 14 |
 | TAT | Theoretical arrival time: the single timestamp GCRA stores | 08 |
 | Token bucket | A rate limiter: tokens drip in at a steady rate; requests take them out | 08 |
 | Token | A piece of text as a model counts it; the unit of billing | 09 |

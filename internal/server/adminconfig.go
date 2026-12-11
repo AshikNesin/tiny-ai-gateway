@@ -131,7 +131,6 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 		"settings":         config.Settings{AutoProviders: f.AutoProviders, Passthrough: f.Passthrough, Defaults: f.Defaults},
 		"unpriced":         s.unpriced(snap),
 		"catalog":          catalogView(),
-		"public_url":       s.public,
 		"provider_kinds":   []string{config.KindOpenAI, config.KindAnthropic, config.KindGemini},
 		"fallback_classes": []string{"rate_limited", "unavailable", "timeout", "connect", "upstream_auth", "context_length_exceeded"},
 	})

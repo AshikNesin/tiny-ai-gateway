@@ -485,3 +485,40 @@ the key file sat in the same folder as the database it protects.
 **Next:** a key rotation command, so changing the master key does not mean
 pasting every provider key again.
 
+
+## 2026-12-11: one port, the admin side under `/admin/`
+
+**Asked:** drop the second listener; serve the admin API and UI on the main
+port under `/admin`.
+
+**Done:**
+
+- `Server.Handler` is the one route table. `/admin/` goes to the admin
+  table through `http.StripPrefix`, so the admin routes read as before
+  (`/api/keys`, `/metrics`, `/debug/pprof/`). `/admin` and `/` redirect to
+  `/admin/`. `admin` is now a reserved provider name.
+- `serve` opens one listener; `--admin-addr` / `TINY_AIGW_ADMIN_ADDR` are
+  gone, and the Dockerfile exposes only 8080.
+- Without an admin token the admin API also refuses requests that carry a
+  forwarding header: a reverse proxy on the same machine connects from
+  loopback and would otherwise pass the loopback check for everyone.
+- The UI: Vite `base: "/admin/"`, React Router `basename="/admin"`, API
+  calls at `/admin/api/...` (one `ADMIN` constant, plus the auth-store
+  override). Setup snippets use the page's own origin, so
+  `Options.PublicURL` and the `public_url` field are gone.
+- ADR-0026 supersedes ADR-0014. Chapter 14 explains base paths, chapter 12
+  "who is this machine"; README, DESIGN, PRD and the labs use the new URLs.
+
+**Checked:** `make test`, `pnpm --dir web typecheck`, `make web`; by hand,
+the built binary on one port: `/` and `/admin` redirect, `/admin/keys`
+reloads into the UI in a real browser with no console errors,
+`/admin/api/keys` answers locally, 403 with `X-Forwarded-For`, `/api/keys`
+is not the admin API.
+
+**Learned:** a prefix has to be taught to three programs that build URLs
+(server, bundler, router); `StripPrefix` keeps the Go side from repeating
+it. Moving the admin side onto the public port moved its safety onto the
+admin token, and exposed the reverse-proxy-on-loopback case.
+
+**Next:** consider requiring `TINY_AIGW_ADMIN_TOKEN` whenever the listen
+address is not loopback, as ADR-0025 did for the master key.

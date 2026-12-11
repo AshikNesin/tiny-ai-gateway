@@ -183,15 +183,15 @@ master key from `TINY_AIGW_SECRET_KEY`, which the gateway needs to start (see
 ## Try it
 
 Using the lab from [chapter 00](00-start-here.md#try-it), with the admin page
-at http://localhost:8081:
+at http://localhost:8080/admin/:
 
 1. Start a slow stream (`mock/mock_tokens50_tps5`). While it runs, add a
    model on the Models tab. The log says `config reloaded`; the running
    stream is unaffected, and the new model name works on the next request.
 2. Add a route that points at a model that does not exist (use the API
    directly, since the page offers only real ones):
-   `curl -X PUT localhost:8081/api/config/routes/bad -H 'Content-Type: application/json' -d '{"version":N,"route":{"deployments":[{"model":"nope"}]}}'`
-   with `N` from `/api/config/all`. The answer is 422 and nothing is saved.
+   `curl -X PUT localhost:8080/admin/api/config/routes/bad -H 'Content-Type: application/json' -d '{"version":N,"route":{"deployments":[{"model":"nope"}]}}'`
+   with `N` from `/admin/api/config/all`. The answer is 422 and nothing is saved.
 3. Send the same request twice with the same `version`. The second answer is
    409: the version moved on.
 4. `./bin/tiny-ai-gateway config export > /tmp/out.yaml`, edit it, and

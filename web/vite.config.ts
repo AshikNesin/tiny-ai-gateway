@@ -7,8 +7,8 @@ import { defineConfig, type Plugin } from "vite";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const outDir = path.resolve(root, "dist");
-// The gateway's admin port, which the dev server proxies the API to.
-const backend = process.env.TINY_AIGW_ADMIN_URL ?? "http://127.0.0.1:8081";
+// The gateway, which the dev server proxies the admin API to.
+const backend = process.env.TINY_AIGW_URL ?? "http://127.0.0.1:8080";
 
 /** Keep dist/.gitkeep after a build: go:embed (web/embed.go) needs a match even before the UI is built. */
 function keepGitkeep(): Plugin {
@@ -21,6 +21,9 @@ function keepGitkeep(): Plugin {
 }
 
 export default defineConfig({
+  // The gateway serves the UI under /admin/ (ADR-0026), so every asset URL
+  // in the build starts with it.
+  base: "/admin/",
   plugins: [react(), tailwindcss(), keepGitkeep()],
   resolve: {
     // Same aliases as groot, pointed at the vendored copies (scripts/sync-groot.sh).
@@ -52,6 +55,8 @@ export default defineConfig({
     port: 5173,
     // Everything that is not the SPA goes to Go. changeOrigin stays false so
     // the Go side sees the browser's Host (localhost) and its loopback check passes.
-    proxy: Object.fromEntries(["/api", "/health", "/metrics"].map((p) => [p, { target: backend }])),
+    proxy: Object.fromEntries(
+      ["/admin/api", "/admin/metrics", "/health"].map((p) => [p, { target: backend }]),
+    ),
   },
 });

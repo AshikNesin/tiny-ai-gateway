@@ -101,8 +101,7 @@ func openDB(path string) (*db.DB, error) {
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	c := commonFlags(fs)
-	addr := fs.String("addr", env("ADDR", ":8080"), "public listen address (TINY_AIGW_ADDR)")
-	adminAddr := fs.String("admin-addr", env("ADMIN_ADDR", "127.0.0.1:8081"), "admin listen address (TINY_AIGW_ADMIN_ADDR)")
+	addr := fs.String("addr", env("ADDR", ":8080"), "listen address; the admin page is at /admin/ (TINY_AIGW_ADDR)")
 	logRequests := fs.Bool("log-requests", env("LOG_REQUESTS", "true") == "true", "print one JSON line per request (TINY_AIGW_LOG_REQUESTS)")
 	fs.Parse(args)
 	if err := secret.RequireMasterKey(); err != nil {
@@ -130,15 +129,10 @@ func serve(args []string) error {
 		return err
 	}
 
-	// Bind both ports before saying "started", so a port in use is the
+	// Bind the port before saying "started", so a port in use is the
 	// only message, not a success followed by a failure.
-	dataLn, err := net.Listen("tcp", *addr)
+	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		return err
-	}
-	adminLn, err := net.Listen("tcp", *adminAddr)
-	if err != nil {
-		dataLn.Close()
 		return err
 	}
 
@@ -162,20 +156,19 @@ func serve(args []string) error {
 
 	// No WriteTimeout: it would cut long streams. Per-write deadlines are
 	// set while streaming instead (learn/03-streaming-and-sse.md).
-	data := &http.Server{Addr: *addr, ReadHeaderTimeout: 10 * time.Second,
+	// One server for everything; the admin side is under /admin/ (ADR-0026).
+	srv := &http.Server{Addr: *addr, ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
-	admin := &http.Server{Addr: *adminAddr, ReadHeaderTimeout: 10 * time.Second}
 	s := server.New(server.Options{State: st, DB: d, Limits: lim, Health: &reliability.Registry{}, Recorder: rec,
-		AdminToken: token, Version: version, PublicURL: strings.TrimSuffix(localURL(dataLn.Addr()), "/")})
-	data.Handler, admin.Handler = s.DataHandler(), s.AdminHandler()
-	errc := make(chan error, 2)
-	go func() { errc <- data.Serve(dataLn) }()
-	go func() { errc <- admin.Serve(adminLn) }()
+		AdminToken: token, Version: version})
+	srv.Handler = s.Handler()
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
 	if token == "" {
-		slog.Warn("TINY_AIGW_ADMIN_TOKEN is not set: the admin API only answers loopback clients")
+		slog.Warn("TINY_AIGW_ADMIN_TOKEN is not set: the admin API only answers requests from this machine")
 	}
-	slog.Info("tiny-ai-gateway started", "version", version, "addr", *addr, "admin", *adminAddr, "db", *c.db)
-	slog.Info("admin page: " + localURL(adminLn.Addr()))
+	slog.Info("tiny-ai-gateway started", "version", version, "addr", *addr, "db", *c.db)
+	slog.Info("admin page: " + localURL(ln.Addr()) + "admin/")
 	if len(st.Load().Providers) == 0 {
 		slog.Warn("no providers yet: set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY, or add one on the admin page")
 	}
@@ -190,8 +183,7 @@ func serve(args []string) error {
 	slog.Info("shutting down: waiting for requests in progress (up to 60s)")
 	sctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	data.Shutdown(sctx)
-	admin.Shutdown(sctx)
+	srv.Shutdown(sctx)
 	cancelBG() // the recorder drains its queue, then returns
 	rec.Wait()
 	slog.Info("stopped")
@@ -199,7 +191,7 @@ func serve(args []string) error {
 }
 
 // localURL turns a listener's address into a URL to open in a browser:
-// an unspecified address (":8081", "0.0.0.0:8081") becomes localhost.
+// an unspecified address (":8080", "0.0.0.0:8080") becomes localhost.
 func localURL(a net.Addr) string {
 	host, port, _ := net.SplitHostPort(a.String())
 	if ip := net.ParseIP(host); ip == nil || ip.IsUnspecified() {

@@ -1,6 +1,6 @@
 # 0014. Separate data and admin listeners
 
-- Status: Accepted
+- Status: Superseded by [0026](0026-one-port-admin-under-prefix.md)
 - Date: 2026-12-06
 - Learn: [12 Security](../../learn/12-security.md)
 

@@ -104,10 +104,11 @@ streams. Per-write deadlines do that job safely.
 
 ## In this codebase
 
-- `internal/server/server.go`: the data port's route table, in release-hub's
+- `internal/server/server.go`: the gateway's one route table, in release-hub's
   style (`http.ServeMux` with patterns like `"POST /v1/chat/completions"` and
-  `"/{provider}/{path...}"`). `admin.go` has the admin port's table.
-- `cmd/tiny-ai-gateway/main.go`: the two `http.Server`s. Note what is *not*
+  `"/{provider}/{path...}"`). `/admin/` is handed to the admin table in
+  `admin.go` through `http.StripPrefix` (ADR-0026).
+- `cmd/tiny-ai-gateway/main.go`: the one `http.Server`. Note what is *not*
   set: `WriteTimeout`, which would cut long streams.
 - `internal/upstream/client.go`: one `http.Client` per provider, with
   `MaxIdleConnsPerHost: 256`, no proxy from the environment, no redirects.

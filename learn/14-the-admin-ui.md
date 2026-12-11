@@ -86,6 +86,33 @@ embeds `web/dist`. Two details:
 - So the order of a build matters: `make build` runs `make web` (pnpm builds
   `web/dist`) and then `make go`. The Dockerfile does the same in two stages.
 
+### Living under a path prefix
+
+The gateway serves the LLM API and the admin page on one port
+([ADR-0026](../docs/adr/0026-one-port-admin-under-prefix.md)). The page and
+its API live under one **path prefix**, `/admin/`, so the two never collide
+and a reverse proxy can block the whole admin side with one rule.
+
+A prefix has to be known in three places, because three different programs
+build URLs:
+
+- **The Go server.** `Server.Handler` in `internal/server/server.go` sends
+  `/admin/...` to `http.StripPrefix("/admin", s.adminHandler())`.
+  `StripPrefix` cuts `/admin` off the path before the inner handler sees
+  it, so the admin code is written as if it were at the root (`/api/keys`,
+  `/assets/...`) and does not repeat the prefix anywhere.
+- **The build.** `index.html` names its script and style files. Vite's
+  `base: "/admin/"` (`web/vite.config.ts`) writes them as
+  `/admin/assets/index-....js`. Without it the browser would ask for
+  `/assets/...`, which the main route table treats as the passthrough to a
+  provider named `assets`.
+- **The browser's router.** React Router is told `basename="/admin"`
+  (`web/src/App.tsx`). In the address bar the Keys page is `/admin/keys`;
+  inside the app it is still `/keys`, so links and routes do not change.
+
+The API calls add the prefix in one place, the `ADMIN` constant in
+`web/src/lib/api.ts`.
+
 ### Talking to the API, and keeping it fresh
 
 The pages read data through **React Query** (TanStack Query). You give it a
@@ -109,7 +136,7 @@ someone else") or 422 ("a model on an unknown provider").
 The admin API wants `Authorization: Bearer <token>` when
 `TINY_AIGW_ADMIN_TOKEN` is set, and nothing from a browser on the same
 machine when it is not. The UI does not know which, so it asks:
-`GET /api/keys` with the token it remembers (or none). 200 means signed in;
+`GET /admin/api/keys` with the token it remembers (or none). 200 means signed in;
 401 means show the sign-in page. A remote browser with no token configured
 gets 403 and a sentence saying to set one. The token lives in the browser's
 `localStorage`; "Log out" deletes it.
@@ -135,17 +162,20 @@ before anything else, because schemas are built while modules load.
 
 Reloading the Keys page:
 
-1. The browser asks the admin port for `GET /keys`.
-2. `adminAuth` sees the path is not `/api/`, `/metrics` or `/debug/`, so no
-   token is needed. The route table has no `/keys` row; `/` catches it.
+1. The browser asks the gateway for `GET /admin/keys`.
+2. The main route table sends everything under `/admin/` to the admin table,
+   with the prefix cut off: the admin side sees `/keys`. `adminAuth` sees
+   the path is not `/api/`, `/metrics` or `/debug/`, so no token is needed.
+   The admin table has no `/keys` row; `/` catches it.
 3. `spaHandler` finds no file named `keys`, so it sends `index.html` with
    `no-cache`.
-4. The browser loads `/assets/index-Cb9lVfLf.js` (cached forever after the
+4. The browser loads `/admin/assets/index-Cb9lVfLf.js` (Vite's
+   `base: "/admin/"` puts the prefix on every asset URL in `index.html`) (cached forever after the
    first time).
-5. `App` calls `checkAuth`: `GET /api/keys` with the stored token. 200.
-6. React Router sees `/keys` and renders `Keys`. `useKeys()` asks React Query
+5. `App` calls `checkAuth`: `GET /admin/api/keys` with the stored token. 200.
+6. React Router, told `basename="/admin"`, sees `/keys` and renders `Keys`. `useKeys()` asks React Query
    for `["keys"]`. Nothing is cached yet (step 5 used plain `fetch` in the
-   auth store, outside React Query), so it fetches `/api/keys` once more and
+   auth store, outside React Query), so it fetches `/admin/api/keys` once more and
    draws the table. While it waits, `TableCard` shows a skeleton.
 
 ## In this codebase
@@ -168,23 +198,27 @@ Reloading the Keys page:
 1. Build without the UI and look: `rm -rf web/dist/assets web/dist/index.html
    && make go && ./bin/tiny-ai-gateway serve` (with `TINY_AIGW_SECRET_KEY`
    set, as always), then open
-   http://127.0.0.1:8081. You get the "not built" page; `curl
-   127.0.0.1:8081/api/keys` still works. Run `make build` to get the UI back.
-2. Watch the caching: `curl -sI 127.0.0.1:8081/keys` and `curl -sI
-   127.0.0.1:8081/assets/$(ls web/dist/assets | grep '^index.*js$')`. Compare
+   http://127.0.0.1:8080/admin/. You get the "not built" page; `curl
+   127.0.0.1:8080/admin/api/keys` still works. Run `make build` to get the UI back.
+2. Watch the caching: `curl -sI 127.0.0.1:8080/admin/keys` and `curl -sI
+   127.0.0.1:8080/admin/assets/$(ls web/dist/assets | grep '^index.*js$')`. Compare
    `Cache-Control`.
 3. Ask for a chunk that does not exist: `curl -si
-   127.0.0.1:8081/assets/old.js | head -1`. Then `/no/such/page`. Why does
+   127.0.0.1:8080/admin/assets/old.js | head -1`. Then `/admin/no/such/page`. Why does
    one give 404 and the other 200?
 4. Live editing: start the gateway, then `make web-dev` and open
-   http://localhost:5173. Change a word in `web/src/pages/Keys.tsx` and save:
-   the page updates without a reload. The Vite dev server sends `/api` calls
-   on to the gateway on :8081 (`web/vite.config.ts`).
+   http://localhost:5173/admin/. Change a word in `web/src/pages/Keys.tsx` and save:
+   the page updates without a reload. The Vite dev server sends `/admin/api` calls
+   on to the gateway on :8080 (`web/vite.config.ts`).
 5. See React Query at work: open the browser's network panel on the Requests
-   page and watch `/api/requests` repeat every 5 seconds. Switch to another
+   page and watch `/admin/api/requests` repeat every 5 seconds. Switch to another
    browser tab for 20 seconds, then come back. What happened while you were
    away?
-6. Break the policy on purpose: in the browser console on the admin page,
+6. Forget the prefix on purpose: set `base: "/"` in `web/vite.config.ts`,
+   run `make build`, and open http://127.0.0.1:8080/admin/. The page is
+   blank; the network panel shows which requests failed and what the
+   gateway answered. Put `base` back.
+7. Break the policy on purpose: in the browser console on the admin page,
    run `eval("1+1")`. Read the error.
 
 ## Check yourself
@@ -193,14 +227,16 @@ Reloading the Keys page:
    with 404?
 2. Why is it safe to cache `assets/index-Cb9lVfLf.js` forever, but not
    `index.html`?
-3. `go build` works on a fresh clone with no Node installed. What does the
-   admin port show then, and why does it compile at all?
+3. `go build` works on a fresh clone with no Node installed. What does
+   `/admin/` show then, and why does it compile at all?
 4. After saving a route, the Routes table shows the change. Which line makes
    that happen, and what would you see without it?
-5. A browser on another machine opens the admin port of a gateway with no
-   admin token set. Which status does `/api/keys` answer, and what does the
+5. A browser on another machine opens `/admin/` on a gateway with no
+   admin token set. Which status does `/admin/api/keys` answer, and what does the
    page show?
-6. Name one thing the Content-Security-Policy stops that React's escaping
+6. The admin table has a route `GET /api/keys`, yet the browser asks for
+   `/admin/api/keys`. Which line makes the two meet?
+7. Name one thing the Content-Security-Policy stops that React's escaping
    alone does not.
 
 ## Go deeper

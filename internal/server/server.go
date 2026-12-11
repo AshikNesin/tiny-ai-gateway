@@ -1,6 +1,7 @@
-// Package server is the gateway's HTTP layer: the public data port (unified
-// API and passthrough) and the private admin port. One route table per
-// port, handlers as methods on Server, dependencies injected via Options.
+// Package server is the gateway's HTTP layer: the data routes (unified API
+// and passthrough) and, under /admin/, the admin API, UI, metrics and
+// profiler, all on one port (ADR-0026). Handlers are methods on Server,
+// dependencies injected via Options.
 // See docs/DESIGN.md sections 4-6 and learn/01-http-and-proxies.md.
 package server
 
@@ -29,12 +30,11 @@ type Options struct {
 	Recorder   *usage.Recorder
 	AdminToken string // empty = admin API only from loopback
 	Version    string
-	PublicURL  string // the data port's URL, shown on the admin page in setup snippets
-	UI         fs.FS  // the built admin UI; nil = the one embedded from web/dist
+	UI         fs.FS // the built admin UI; nil = the one embedded from web/dist
 	Now        func() time.Time
 }
 
-// Server handles both ports.
+// Server handles every route.
 type Server struct {
 	st      *State
 	db      *db.DB
@@ -45,7 +45,6 @@ type Server struct {
 	m       *metrics
 	token   string
 	version string
-	public  string
 	ui      fs.FS
 	now     func() time.Time
 
@@ -55,7 +54,7 @@ type Server struct {
 // New builds a Server.
 func New(o Options) *Server {
 	s := &Server{st: o.State, db: o.DB, lim: o.Limits, health: o.Health, rec: o.Recorder,
-		budget: reliability.NewBudget(), token: o.AdminToken, version: o.Version, public: o.PublicURL, ui: o.UI, now: o.Now}
+		budget: reliability.NewBudget(), token: o.AdminToken, version: o.Version, ui: o.UI, now: o.Now}
 	if s.ui == nil {
 		s.ui = web.Dist()
 	}
@@ -69,10 +68,18 @@ func New(o Options) *Server {
 	return s
 }
 
-// DataHandler is the public port's route table.
-func (s *Server) DataHandler() http.Handler {
+// Handler is the gateway's one route table (ADR-0026). Everything under
+// /admin/ is the admin side: it is handed to adminHandler with the prefix
+// cut off, so its routes read /api/keys, /metrics, /debug/pprof/.
+func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
+
+	// The admin API, UI, metrics and profiler. "admin" is a reserved
+	// provider name, so the passthrough pattern below never sees it.
+	mux.Handle("/admin/", http.StripPrefix("/admin", s.adminHandler()))
+	mux.Handle("GET /admin", http.RedirectHandler("/admin/", http.StatusMovedPermanently))
+	mux.Handle("GET /{$}", http.RedirectHandler("/admin/", http.StatusFound))
 
 	// Unified API: any provider behind it, in OpenAI's format or in
 	// Anthropic's (ADR-0019).
