@@ -24,8 +24,9 @@ var Catalog = map[string]Known{
 	"openrouter": {KindOpenAI, "https://openrouter.ai/api/v1", []string{"OPENROUTER_API_KEY"}},
 }
 
-// reservedNames cannot be provider names: they are paths of the unified API.
-var reservedNames = map[string]bool{"v1": true, "health": true}
+// reservedNames cannot be provider names: they are paths the gateway
+// itself serves (the unified API, /health, the admin side).
+var reservedNames = map[string]bool{"v1": true, "health": true, "admin": true}
 
 // envKey returns "env:NAME" for the first variable of k that is set.
 func (k Known) envKey() (string, bool) {

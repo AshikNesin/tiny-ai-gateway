@@ -28,7 +28,7 @@ Rules:
 | [0011](0011-non-blocking-observability.md) | Logging and usage never block a request | Accepted |
 | [0012](0012-v1-scope-cuts.md) | Scope cuts for v1 | Accepted |
 | [0013](0013-dependency-policy.md) | Standard library first; three allowed dependencies | Accepted |
-| [0014](0014-two-listeners.md) | Separate data and admin listeners | Accepted |
+| [0014](0014-two-listeners.md) | Separate data and admin listeners | Superseded by 0026 |
 | [0015](0015-learn-and-adrs-are-part-of-done.md) | A `learn/` chapter and ADRs are part of every milestone | Accepted |
 | [0016](0016-hand-written-sql.md) | Hand-written SQL instead of sqlc | Accepted |
 | [0017](0017-vanilla-admin-page.md) | A single-file admin page in plain JavaScript | Superseded by 0024 |

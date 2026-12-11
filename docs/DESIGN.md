@@ -48,7 +48,7 @@ Decisions at a glance:
 | Logging and usage | Bounded queues that never block a request | [0011](adr/0011-non-blocking-observability.md) |
 | Scope | What v1 leaves out | [0012](adr/0012-v1-scope-cuts.md) |
 | Dependencies | Standard library first | [0013](adr/0013-dependency-policy.md) |
-| Listeners | Separate data and admin ports | [0014](adr/0014-two-listeners.md) |
+| Listeners | One port; admin API, UI, metrics and profiler under `/admin/` | [0026](adr/0026-one-port-admin-under-prefix.md) (supersedes [0014](adr/0014-two-listeners.md)) |
 | Process | `learn/` and ADRs are part of done | [0015](adr/0015-learn-and-adrs-are-part-of-done.md) |
 
 ## 2. Design principles
@@ -102,9 +102,9 @@ There are two planes in one process:
   the config and keys tables in SQLite, the admin page and the CLI. It produces
   a new snapshot; the data plane picks it up with one pointer load.
 
-The process listens on two ports (ADR-0014): a data port (default `:8080`) for
-LLM traffic and an admin port (default `127.0.0.1:8081`) for the admin API,
-metrics and the profiler.
+The process listens on one port (ADR-0026, default `:8080`). LLM traffic uses
+`/v1/*` and `/{provider}/*`; the admin API, UI, metrics and profiler live
+under `/admin/`, behind the admin token.
 
 ## 4. Request lifecycle
 
@@ -155,14 +155,18 @@ forwarded as received, and a tap on the response extracts usage.
 
 ## 5. API surface
 
-| Route | Port | Purpose |
+Routes marked *admin* are served under `/admin/`: `Server.Handler` cuts the
+prefix off and hands them to the admin route table, so `/api/keys` below is
+`/admin/api/keys` on the wire. `/admin` and `/` redirect to `/admin/`.
+
+| Route | Side | Purpose |
 | --- | --- | --- |
 | `POST /v1/chat/completions` | data | Unified mode. OpenAI-shaped request, any provider, streaming or not. |
 | `POST /v1/messages` | data | Unified mode in Anthropic's format (ADR-0019), for Claude Code and the Anthropic SDKs. Any provider; Anthropic models get the body forwarded unchanged. Errors use Anthropic's error shape. |
 | `POST /v1/embeddings` | data | Unified embeddings for OpenAI-compatible upstreams. |
 | `GET /v1/models` | data | Models and aliases the calling key may use. |
 | `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). `openai`, `anthropic` and `gemini` also work as aliases for the first configured provider of that kind. |
-| `GET /health` | data, admin | Liveness check. |
+| `GET /health` | data, admin | Liveness check (`/health` and `/admin/health`). |
 | `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/keys`, `/settings/limits`) survive a reload. |
 | `/api/*` | admin | Keys, usage summary, recent requests, running config, reload. |
 | `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `POST models/{name}/test`. Every change carries the version it was based on (section 8). |
@@ -591,9 +595,12 @@ return `***`, so a stray log of a config struct cannot leak them. Several keys
 per provider are allowed, with weights, for rate-limit headroom and rotation.
 
 The admin API is protected by an admin token (`TINY_AIGW_ADMIN_TOKEN`). Without
-one it answers only loopback clients. Only `/api/`, `/metrics` and `/debug/`
-are guarded; the UI's files hold nothing secret. The UI checks the token
-with `GET /api/keys`, asks for it only when that answers 401, and keeps it in
+one it answers only requests from this machine: a loopback address, a
+loopback `Host`, and no forwarding header (`Forwarded`, `X-Forwarded-For`,
+`X-Forwarded-Host`, `X-Real-IP`), because a reverse proxy on the same machine
+connects from loopback. Only `/admin/api/`, `/admin/metrics` and
+`/admin/debug/` are guarded; the UI's files hold nothing secret. The UI checks the token
+with `GET /admin/api/keys`, asks for it only when that answers 401, and keeps it in
 the browser's local storage.
 
 **The admin page** (`web/`, ADR-0024) is the main way to set the gateway up.
@@ -603,8 +610,8 @@ by `internal/server/spa.go`. Until a provider, a key and a first request
 exist, its Overview page shows a three-step checklist. "Add provider" offers presets (the
 built-in providers need only a key; Ollama and LM Studio fill in their local
 URL). A new key is shown once with copyable snippets (curl, OpenAI and
-Anthropic environment variables) that use the data port's URL, which `serve`
-passes in as `Options.PublicURL`. Usage and Requests refresh every 5 seconds.
+Anthropic environment variables) that use the page's own origin: the page
+is served by the gateway, so that is the address clients use too. Usage and Requests refresh every 5 seconds.
 
 ## 11. Reliability
 
@@ -729,7 +736,7 @@ block, and the batcher persists those totals. Money is never dropped.
 Operational messages go to stderr through `log/slog`. No headers, prompts,
 responses or keys are logged.
 
-**Metrics** (admin port, Prometheus format, `internal/server/metrics.go`):
+**Metrics** (`/admin/metrics`, Prometheus format, `internal/server/metrics.go`):
 `tinygw_requests_total`, `tinygw_request_duration_seconds`,
 `tinygw_time_to_first_token_seconds`, `tinygw_tokens_total`,
 `tinygw_cost_usd_total`, `tinygw_upstream_attempts_total`,
@@ -738,7 +745,7 @@ responses or keys are logged.
 `tinygw_usage_queue_length`, plus Go runtime and process metrics. Labels are
 mode, route, provider, status code and error class. Key id is never a label:
 one time series per key would grow without bound. Per-key detail lives in
-SQLite. Breaker states are in `/api/config`, not in metrics.
+SQLite. Breaker states are in `/admin/api/config`, not in metrics.
 
 **Traces.** OpenTelemetry spans with GenAI attribute names, optional, off by
 default, after v1 unless needed sooner.
@@ -748,7 +755,7 @@ default, after v1 unless needed sooner.
 *Learn: [12](../learn/12-security.md).*
 
 - **SSRF.** A gateway makes outbound requests on demand, so every outbound
-  request is restricted. Base URLs come only from the stored config, which only the admin port and the CLI can change. A custom
+  request is restricted. Base URLs come only from the stored config, which only the admin API and the CLI can change. A custom
   `net.Dialer` `Control` function checks the resolved IP at connect time and
   refuses loopback, link-local (including `169.254.0.0/16`, the cloud metadata
   range), private, CGNAT and multicast addresses, and their IPv6 equivalents.
@@ -767,13 +774,14 @@ default, after v1 unless needed sooner.
 - **Limits.** Bodies capped per key with `http.MaxBytesReader` (25 MB
   default, 413 beyond). A global cap on in-flight body bytes (512 MB default)
   returns 503 instead of letting memory climb. `ReadHeaderTimeout`,
-  `IdleTimeout`, `MaxHeaderBytes` are set on both servers.
+  `IdleTimeout`, `MaxHeaderBytes` are set on the server.
 - **Error bodies.** On unified routes, upstream errors are rewritten into the
   client's error shape (OpenAI's, or Anthropic's on `/v1/messages`) with the
   provider's message (cut to 500 characters). In
   passthrough, the provider's error body is returned unchanged.
-- **Transport.** TLS is terminated by a reverse proxy in front. The admin port
-  binds to `127.0.0.1` by default.
+- **Transport.** TLS is terminated by a reverse proxy in front. Set
+  `TINY_AIGW_ADMIN_TOKEN` on any gateway others can reach; a proxy can also
+  refuse `/admin/` outright.
 - **Provider keys at rest** (ADR-0022). Prefer `env:` or `file:` references.
   A key pasted on the admin page is sealed with AES-256-GCM (key: SHA-256 of
   `TINY_AIGW_SECRET_KEY`, a random 12-byte nonce per value) and stored as
@@ -841,7 +849,7 @@ What is borrowed from release-hub and what differs:
 | Flags with environment overrides | Topology in SQLite, edited on the admin page and hot-reloaded |
 | `Options` struct injected into `New` | `internal/` packages per concept instead of one `srv` package |
 | Multi-stage Dockerfile, `CGO_ENABLED=0`, `/health` | Distroless or scratch runtime image |
-| React UI from the groot kit, built by pnpm, embedded with `go:embed` (ADR-0024) | The admin API stays plain JSON (`/api/...`) instead of the shell's `/api/v1` envelope; the token store replaces sessions |
+| React UI from the groot kit, built by pnpm, embedded with `go:embed` (ADR-0024) | The admin API stays plain JSON (`/admin/api/...`) instead of the shell's `/api/v1` envelope; the token store replaces sessions |
 | `log/slog` | One JSON line per request with a fixed field set |
 
 Dependencies (ADR-0013): the standard library on the request path, plus
@@ -865,7 +873,7 @@ one's numbers are measured.
 | M6 | Gemini adapter | Passes the same golden and SDK conformance suites | Whether the abstraction holds |
 | M7 | Reliability | Retries with budget and jitter, fallbacks, per-deployment breakers, 429 cooldowns; chaos tests from the mock pass | Failure taxonomy, commit point, state machines |
 | M8 | Rate limits and budgets | GCRA per key (rpm, tpm, concurrency) with reserve-then-settle; monthly budgets enforced | Rate-limit algorithms, eventual consistency in accounting |
-| M9 | Metrics | Prometheus metrics on the admin port; a stalled sink never blocks; drop counters | Cardinality, proving the hot path never waits |
+| M9 | Metrics | Prometheus metrics on the admin side (`/admin/metrics`); a stalled sink never blocks; drop counters | Cardinality, proving the hot path never waits |
 | M10 | Admin API and UI | Create and revoke keys, browse usage and spend in the embedded UI | Control plane and data plane |
 | M11 | Hardening and performance pass | SSRF dialer, header allowlists, body limits, redaction tests; pprof-driven allocation cuts; section 18 targets measured and recorded | Proxy security, profiling, `GOMEMLIMIT` |
 

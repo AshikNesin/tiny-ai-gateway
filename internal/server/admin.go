@@ -19,8 +19,9 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
 )
 
-// AdminHandler is the private admin port's route table (ADR-0014).
-func (s *Server) AdminHandler() http.Handler {
+// adminHandler is the admin side's route table, served under /admin/
+// (ADR-0026). Handler strips the /admin prefix before it gets here.
+func (s *Server) adminHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("GET /api/keys", s.adminListKeys)
@@ -43,8 +44,9 @@ func (s *Server) AdminHandler() http.Handler {
 }
 
 // adminAuth requires the admin token. With no token configured, only
-// loopback clients are allowed, so a mistakenly public admin port is not
-// an open door. Only the API, /metrics and /debug/ are guarded: the UI's
+// requests from this machine itself are allowed, so a gateway on the
+// internet without a token is not an open door. Only the API, /metrics and
+// /debug/ are guarded: the UI's
 // files and /health hold nothing secret, and the UI asks for the token and
 // sends it with every API call.
 //
@@ -58,6 +60,8 @@ func (s *Server) AdminHandler() http.Handler {
 //   - Without a token, the Host header must name this machine. That stops
 //     DNS rebinding: a hostile domain that re-points itself at 127.0.0.1
 //     still sends its own name as the Host.
+//   - Without a token, a request that a reverse proxy forwarded is refused,
+//     even though it arrives from loopback: it came from someone else.
 func (s *Server) adminAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !guarded(r.URL.Path) {
@@ -75,7 +79,7 @@ func (s *Server) adminAuth(next http.Handler) http.Handler {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "set TINY_AIGW_ADMIN_TOKEN to use the admin API remotely"})
 				return
 			}
-			if !loopbackHost(r.Host) {
+			if !loopbackHost(r.Host) || forwarded(r) {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "without TINY_AIGW_ADMIN_TOKEN the admin API answers only to localhost"})
 				return
 			}
@@ -91,7 +95,19 @@ func (s *Server) adminAuth(next http.Handler) http.Handler {
 	})
 }
 
-// guarded reports whether a path on the admin port needs the admin token.
+// forwarded reports whether a reverse proxy passed the request on. A proxy
+// on the same machine connects from loopback, so the address alone would
+// let the whole internet through it.
+func forwarded(r *http.Request) bool {
+	for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip"} {
+		if r.Header.Get(h) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// guarded reports whether an admin path (after /admin) needs the admin token.
 func guarded(p string) bool {
 	return strings.HasPrefix(p, "/api/") || p == "/metrics" || strings.HasPrefix(p, "/debug/")
 }

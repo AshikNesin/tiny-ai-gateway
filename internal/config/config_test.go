@@ -146,6 +146,9 @@ models: [{name: sonnet, provider: anthropic, upstream_model: claude-x, price: {i
 	if _, err := Build(&File{Providers: []ProviderFile{{Name: "v1", Kind: KindOpenAI}}}, nil, nil); err == nil {
 		t.Fatal("reserved name accepted")
 	}
+	if _, err := Build(&File{Providers: []ProviderFile{{Name: "admin", Kind: KindOpenAI}}}, nil, nil); err == nil {
+		t.Fatal("admin accepted as a provider name")
+	}
 }
 
 // clearCatalogEnv hides any real provider keys in the test environment.

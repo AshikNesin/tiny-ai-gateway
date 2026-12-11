@@ -221,7 +221,8 @@ hosted gateway without copying one (ADR-0018).
 1. Which providers and tools matter on day one? *Assumed: Anthropic, OpenAI,
    Gemini and OpenRouter, with Claude Code and the OpenAI SDK as clients.*
 2. Is the gateway reachable from the public internet? *Assumed: yes, behind a
-   TLS reverse proxy, with the admin port private.*
+   TLS reverse proxy, with the admin side under `/admin/` behind an admin
+   token (ADR-0026; until 2026-12-11 it was a private second port).*
 3. Should prompts and responses ever be stored? *Assumed: off, with a per-key
    opt-in after v1.*
 4. Is the YAML-plus-SQLite split right, or should providers and routes also

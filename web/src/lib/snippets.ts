@@ -1,8 +1,12 @@
 import type { ConfigAll } from "./types";
 
-/** The data port's base URL, as the gateway reported it at startup. */
-export function baseURL(cfg: ConfigAll | undefined): string {
-  return cfg?.public_url || `${location.protocol}//${location.hostname}:8080`;
+/**
+ * The gateway's base URL. The page is served by the gateway itself, under
+ * /admin/ (ADR-0026), so its own origin is the address clients use, also
+ * behind a reverse proxy.
+ */
+export function baseURL(): string {
+  return location.origin;
 }
 
 /** A model name that works right now, for the snippets. */
@@ -15,7 +19,7 @@ export function exampleModel(cfg: ConfigAll | undefined): string {
 
 /** How to point a client at the gateway with `key`: label and text pairs. */
 export function howToUse(cfg: ConfigAll | undefined, key: string): [string, string][] {
-  const base = baseURL(cfg);
+  const base = baseURL();
   const model = exampleModel(cfg);
   return [
     [

@@ -26,8 +26,9 @@ COPY --from=build /out/tiny-ai-gateway /tiny-ai-gateway
 # it with -e or the platform's secrets): it encrypts provider keys pasted on
 # the admin page, and the gateway does not start without it.
 ENV TINY_AIGW_DB=/data/gateway.db TINY_AIGW_CONFIG=/config/gateway.yaml \
-    TINY_AIGW_ADDR=:8080 TINY_AIGW_ADMIN_ADDR=:8081
+    TINY_AIGW_ADDR=:8080
 VOLUME /data
-EXPOSE 8080 8081
+# One port: the LLM API, and the admin page at /admin/ (ADR-0026).
+EXPOSE 8080
 ENTRYPOINT ["/tiny-ai-gateway"]
 CMD ["serve"]

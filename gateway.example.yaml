@@ -3,7 +3,7 @@
 #   tiny-ai-gateway config import gateway.example.yaml
 #
 # The configuration lives in the gateway's SQLite database and is edited on
-# the admin page (http://127.0.0.1:8081); this format is for import and
+# the admin page (http://127.0.0.1:8080/admin/); this format is for import and
 # export only. A file named by -config / TINY_AIGW_CONFIG is imported once, on
 # first start. With no configuration at all, every provider whose key is in
 # the environment works:

@@ -170,7 +170,7 @@ ps -o rss= -C tiny-ai-gateway                                                   
 
 Subtract the first from the second. Then raise `-rate` until p99 bends, and
 take a CPU profile while it does:
-`go tool pprof http://localhost:8081/debug/pprof/profile?seconds=10`.
+`go tool pprof http://localhost:8080/admin/debug/pprof/profile?seconds=10`.
 
 ## Check yourself
 

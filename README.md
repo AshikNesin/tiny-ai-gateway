@@ -30,7 +30,7 @@ page. The gateway does not start without it, and stored keys cannot be read
 with a different one, so save it in a password manager.
 
 No config file is needed: each provider whose key is set in the environment
-is turned on. Then open the admin page at http://127.0.0.1:8081. A
+is turned on. Then open the admin page at http://127.0.0.1:8080/admin/. A
 checklist walks through the rest: add a provider if none is on yet, create a
 key for your app, and copy the ready-made snippet to send a first request.
 
@@ -57,7 +57,7 @@ model from your config. To talk to one provider's own API with nothing
 translated, use its passthrough prefix instead: `http://localhost:8080/anthropic`,
 `http://localhost:8080/openai/v1`.
 
-Open the admin page at http://127.0.0.1:8081 to add providers, models
+Open the admin page at http://127.0.0.1:8080/admin/ to add providers, models
 (with prices), routes with fallbacks, and default limits. Changes take
 effect at once, with no restart. The config is stored in the SQLite file
 next to the keys. A provider key pasted on the page is stored encrypted

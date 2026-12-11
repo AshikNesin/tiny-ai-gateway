@@ -144,7 +144,6 @@ export interface ConfigAll {
   settings: Settings;
   unpriced: Unpriced[];
   catalog: CatalogEntry[];
-  public_url: string;
   provider_kinds: string[];
   fallback_classes: string[];
 }

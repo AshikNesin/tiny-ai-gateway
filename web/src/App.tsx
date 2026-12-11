@@ -108,7 +108,7 @@ export default function App() {
   }, [checkAuth]);
 
   return (
-    <BrowserRouter>
+    <BrowserRouter basename="/admin">
       <GrootUIProvider>
         <ShellProvider config={SHELL_CONFIG}>
           <Suspense fallback={pageFallback}>

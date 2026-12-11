@@ -164,7 +164,7 @@ routes:
 
 1. Send 20 requests to `pair`. All succeed. In the request log, early ones
    have `attempts: 2`; after five failures the breaker opens and the rest
-   have `attempts: 1`. `curl localhost:8081/api/config` shows `flaky#0` as
+   have `attempts: 1`. `curl localhost:8080/admin/api/config` shows `flaky#0` as
    `open`.
 2. Change `flaky` to `mock_tokens5` (healed). After 30 seconds the breaker
    lets one probe through, and traffic returns.

@@ -85,7 +85,8 @@ can be revoked in a second.
 **Server-side request forgery** (SSRF) means tricking a server into making a
 request the attacker could not make. Your server sits inside your network. It
 can reach `http://169.254.169.254/` (the cloud metadata service, which hands
-out credentials), `http://localhost:8081/` (the admin port), and other
+out credentials), `http://localhost:8080/admin/api/` (the admin API, open to this machine
+when no admin token is set), and other
 internal services. An attacker outside cannot, unless they can make your
 server fetch a URL they choose.
 
@@ -149,23 +150,48 @@ exhaust memory and take everyone down.
 
 ### 6. A small public surface
 
-The gateway listens on two ports
-([ADR-0014](../docs/adr/0014-two-listeners.md)). Only LLM routes and `/health`
-are on the public one. The admin API, metrics and the profiler are on a
-second port bound to localhost. The profiler in particular can dump memory,
-which contains keys.
+The gateway listens on one port
+([ADR-0026](../docs/adr/0026-one-port-admin-under-prefix.md)). LLM routes and
+`/health` need a virtual key or nothing. Everything else lives under one
+prefix, `/admin/`: the admin API, metrics and the profiler. The profiler in
+particular can dump memory, which contains keys, so all three need the admin
+token. Without a token they answer only requests from this machine, and a
+reverse proxy can refuse `/admin/` with one rule.
+
+(Until 2026-12-11 the admin side was on a second port bound to localhost,
+[ADR-0014](../docs/adr/0014-two-listeners.md). That was safe by default but
+needed a second proxy rule or a tunnel to reach the page at all.)
+
+#### Who is "this machine"?
+
+Without a token the gateway asks three questions about a request to the
+admin API:
+
+1. Did the connection come from a loopback address (`127.0.0.1`, `::1`)?
+2. Does the `Host` header name this machine (see DNS rebinding below)?
+3. Is there **no forwarding header**: `Forwarded`, `X-Forwarded-For`,
+   `X-Forwarded-Host` or `X-Real-IP`?
+
+The third question exists because of the **reverse proxy**. Caddy or nginx
+on the same machine receives a request from the internet and opens its own
+connection to the gateway, from `127.0.0.1`. To the gateway that looks
+local. Proxies add a forwarding header naming the real client, so its
+presence means "someone else sent this". A proxy configured to strip those
+headers and rewrite `Host` to `127.0.0.1` would still slip through, which is
+why any gateway others can reach should have `TINY_AIGW_ADMIN_TOKEN` set.
 
 TLS is handled by the reverse proxy in front (Caddy, Traefik). The gateway
 speaks plain HTTP on a private interface.
 
 #### Attacks through the browser
 
-The admin port is bound to localhost, but the browser of the person running
-the gateway is also on localhost. A web page they visit can make their
-browser send requests to `localhost:8081`. Two tricks matter:
+Without a token the admin API answers only this machine, but the browser of
+the person running the gateway is also on this machine. A web page they
+visit can make their browser send requests to `localhost:8080`. Two tricks
+matter:
 
 - **CSRF** (cross-site request forgery): a hostile page submits a form to
-  `http://localhost:8081/api/keys`. The browser sends it. The page cannot read
+  `http://localhost:8080/admin/api/keys`. The browser sends it. The page cannot read
   the answer, but the key may be created anyway. Defence: every request that
   changes something must have `Content-Type: application/json`. A plain form
   cannot set that; a script can only set it after a CORS preflight, which the
@@ -189,8 +215,9 @@ the token.
 - `internal/server/call.go`: per-key body limits and a gateway-wide limit on
   body bytes held in memory.
 - `internal/server/passthrough.go`: the request header allowlist.
-- `internal/server/admin.go`: the admin token, or loopback only without one;
-  the JSON content-type check (CSRF) and the `Host` check (DNS rebinding).
+- `internal/server/admin.go`: the admin token, or this machine only without
+  one (`forwarded` spots a reverse proxy); the JSON content-type check (CSRF)
+  and the `Host` check (DNS rebinding).
 - `internal/secret/sealed.go`: AES-GCM sealing of pasted provider keys.
 
 ## Try it
@@ -209,8 +236,12 @@ the token.
    `sqlite3 gw.db "select body from config where kind='provider'"`. You see
    `enc:...`, never the key. Restart with a different `TINY_AIGW_SECRET_KEY`:
    `./bin/tiny-ai-gateway check` reports that the key cannot be decrypted.
-5. `curl -X POST localhost:8081/api/keys -d name=x` (a form post) gets 415.
-   `curl localhost:8081/api/keys -H 'Host: evil.example'` gets 403.
+5. `curl -X POST localhost:8080/admin/api/keys -d name=x` (a form post) gets 415.
+   `curl localhost:8080/admin/api/keys -H 'Host: evil.example'` gets 403.
+6. Pretend to be a reverse proxy:
+   `curl localhost:8080/admin/api/keys -H 'X-Forwarded-For: 203.0.113.5'`
+   gets 403. Now start the gateway with `TINY_AIGW_ADMIN_TOKEN=test` and send
+   the same request with `-H 'Authorization: Bearer test'`: 200.
 
 ## Check yourself
 

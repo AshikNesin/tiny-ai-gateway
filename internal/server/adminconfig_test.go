@@ -16,8 +16,8 @@ import (
 // and decodes the JSON answer.
 func (g *gw) adminCall(t *testing.T, method, path, body string) (int, map[string]any) {
 	t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	req.RemoteAddr, req.Host = "127.0.0.1:5000", "localhost:8081"
+	req := httptest.NewRequest(method, "/admin"+path, strings.NewReader(body))
+	req.RemoteAddr, req.Host = "127.0.0.1:5000", "localhost:8080"
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	g.admin.ServeHTTP(w, req)
@@ -104,7 +104,7 @@ func TestAdminEditModelsAndRoutes(t *testing.T) {
 	if g.st.Load().Defaults.KeyLimits.RPM != 900 {
 		t.Fatal("settings not applied")
 	}
-	req := httptest.NewRequest("GET", "/api/config/export", nil)
+	req := httptest.NewRequest("GET", "/admin/api/config/export", nil)
 	req.RemoteAddr, req.Host = "127.0.0.1:5000", "localhost"
 	w := httptest.NewRecorder()
 	g.admin.ServeHTTP(w, req)
@@ -208,7 +208,7 @@ func TestAdminUnpricedAndTest(t *testing.T) {
 func TestAdminRefusesCrossSiteRequests(t *testing.T) {
 	g := newGateway(t)
 	send := func(host, ctype string) int {
-		req := httptest.NewRequest("POST", "/api/reload", strings.NewReader("{}"))
+		req := httptest.NewRequest("POST", "/admin/api/reload", strings.NewReader("{}"))
 		req.RemoteAddr, req.Host = "127.0.0.1:5000", host
 		if ctype != "" {
 			req.Header.Set("Content-Type", ctype)
@@ -217,13 +217,13 @@ func TestAdminRefusesCrossSiteRequests(t *testing.T) {
 		g.admin.ServeHTTP(w, req)
 		return w.Code
 	}
-	if c := send("127.0.0.1:8081", "text/plain"); c != 415 {
+	if c := send("127.0.0.1:8080", "text/plain"); c != 415 {
 		t.Fatalf("form-style post: %d", c) // what a hostile page can send without asking
 	}
-	if c := send("evil.example:8081", "application/json"); c != 403 {
+	if c := send("evil.example:8080", "application/json"); c != 403 {
 		t.Fatalf("rebound host: %d", c)
 	}
-	if c := send("localhost:8081", "application/json"); c != 200 {
+	if c := send("localhost:8080", "application/json"); c != 200 {
 		t.Fatalf("the page's own request: %d", c)
 	}
 }

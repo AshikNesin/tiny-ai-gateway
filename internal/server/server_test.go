@@ -90,9 +90,10 @@ func newGateway(t *testing.T, extraProviders ...string) *gw {
 	go rec.Run(ctx)
 	t.Cleanup(func() { cancel(); rec.Wait() })
 	s := New(Options{State: st, DB: d, Limits: lim, Health: &reliability.Registry{}, Recorder: rec})
-	srv := httptest.NewServer(s.DataHandler())
+	h := s.Handler()
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &gw{url: srv.URL, admin: s.AdminHandler(), mock: mock, db: d, key: full, st: st}
+	return &gw{url: srv.URL, admin: h, mock: mock, db: d, key: full, st: st}
 }
 
 func (g *gw) post(t *testing.T, path, key, body string) *http.Response {
@@ -479,13 +480,13 @@ func TestAdminAPI(t *testing.T) {
 	g := newGateway(t)
 	call := func(method, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.RemoteAddr, req.Host = "127.0.0.1:5000", "127.0.0.1:8081"
+		req.RemoteAddr, req.Host = "127.0.0.1:5000", "127.0.0.1:8080"
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		g.admin.ServeHTTP(w, req)
 		return w
 	}
-	w := call("POST", "/api/keys", `{"name":"from-admin","rpm":10}`)
+	w := call("POST", "/admin/api/keys", `{"name":"from-admin","rpm":10}`)
 	var created struct {
 		Key    string `json:"key"`
 		Record struct {
@@ -499,26 +500,63 @@ func TestAdminAPI(t *testing.T) {
 	if r := g.post(t, "/v1/chat/completions", created.Key, chatBody("fast", false)); r.StatusCode != 200 {
 		t.Fatalf("new key unusable: %d", r.StatusCode)
 	}
-	if w := call("DELETE", "/api/keys/"+created.Record.ID, ""); w.Code != 200 {
+	if w := call("DELETE", "/admin/api/keys/"+created.Record.ID, ""); w.Code != 200 {
 		t.Fatalf("revoke: %d", w.Code)
 	}
 	if r := g.post(t, "/v1/chat/completions", created.Key, chatBody("fast", false)); r.StatusCode != 401 {
 		t.Fatalf("revoked key works: %d", r.StatusCode)
 	}
 	g.lastRow(t)
-	for _, p := range []string{"/api/usage?since=1h", "/api/requests", "/api/config", "/metrics", "/"} {
+	for _, p := range []string{"/admin/api/usage?since=1h", "/admin/api/requests", "/admin/api/config", "/admin/metrics", "/admin/", "/admin/keys", "/admin/debug/pprof/"} {
 		if w := call("GET", p, ""); w.Code != 200 {
 			t.Errorf("%s: %d %s", p, w.Code, w.Body)
 		}
 	}
-	if w := call("GET", "/api/config", ""); strings.Contains(w.Body.String(), "sk-oai") {
+	if w := call("GET", "/admin/api/config", ""); strings.Contains(w.Body.String(), "sk-oai") {
 		t.Fatal("provider key leaked in /api/config")
 	}
-	req := httptest.NewRequest("GET", "/api/keys", nil)
+	req := httptest.NewRequest("GET", "/admin/api/keys", nil)
 	req.RemoteAddr = "203.0.113.5:5000"
 	rw := httptest.NewRecorder()
 	g.admin.ServeHTTP(rw, req)
 	if rw.Code != 403 {
 		t.Fatalf("remote admin without token: %d", rw.Code)
+	}
+	// A reverse proxy on the same machine connects from loopback, but the
+	// request is someone else's.
+	req = httptest.NewRequest("GET", "/admin/api/keys", nil)
+	req.RemoteAddr, req.Host = "127.0.0.1:5000", "127.0.0.1:8080"
+	req.Header.Set("X-Forwarded-For", "203.0.113.5")
+	rw = httptest.NewRecorder()
+	g.admin.ServeHTTP(rw, req)
+	if rw.Code != 403 {
+		t.Fatalf("proxied admin without token: %d", rw.Code)
+	}
+}
+
+// One port serves both sides (ADR-0026): /admin redirects to the page, and
+// "admin" never reaches the passthrough as a provider name.
+func TestAdminPrefix(t *testing.T) {
+	g := newGateway(t)
+	for path, want := range map[string]string{"/": "/admin/", "/admin": "/admin/"} {
+		w := httptest.NewRecorder()
+		g.admin.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code/100 != 3 || w.Header().Get("Location") != want {
+			t.Errorf("%s: %d -> %q", path, w.Code, w.Header().Get("Location"))
+		}
+	}
+	// The data routes still answer at the root.
+	w := httptest.NewRecorder()
+	g.admin.ServeHTTP(w, httptest.NewRequest("GET", "/health", nil))
+	if w.Code != 200 {
+		t.Fatalf("health: %d", w.Code)
+	}
+	// Without the prefix, /api is just an unknown provider, not the admin API.
+	w = httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/keys", nil)
+	req.RemoteAddr, req.Host = "127.0.0.1:5000", "localhost"
+	g.admin.ServeHTTP(w, req)
+	if w.Code == 200 {
+		t.Fatalf("/api/keys answered at the root: %s", w.Body)
 	}
 }

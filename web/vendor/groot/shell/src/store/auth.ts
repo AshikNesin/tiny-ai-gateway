@@ -83,7 +83,7 @@ const ADMIN: SessionUser = { id: 1, email: "", name: "admin" };
  * directly, not src/lib/api.ts, so the two modules do not import each other.
  */
 async function probe(token: string): Promise<void> {
-  const res = await fetch("/api/keys", {
+  const res = await fetch("/admin/api/keys", {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (res.ok) return;
@@ -93,7 +93,7 @@ async function probe(token: string): Promise<void> {
     status: res.status,
     code: `HTTP_${res.status}`,
     message: fromServer ? (body.error as string) : res.statusText,
-    url: "/api/keys",
+    url: "/admin/api/keys",
     fromServer,
   });
 }
