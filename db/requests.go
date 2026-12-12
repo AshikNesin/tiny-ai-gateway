@@ -39,8 +39,10 @@ type RequestRow struct {
 }
 
 // BodyRow is one row of request_bodies: what a client sent and what the
-// gateway sent back, for keys that opted in (ADR-0028). Each side is cut
-// at a size limit; the Truncated flags say so.
+// gateway sent back, for keys that opted in (ADR-0028). The request is
+// whole, the response cut at a size limit if it passed it (ADR-0032); the
+// Truncated flags say so. In the database both are gzip-compressed
+// (ADR-0034); here they are always plain text.
 type BodyRow struct {
 	RequestID         string `json:"request_id"`
 	TS                string `json:"ts"`
@@ -93,8 +95,9 @@ func (d *DB) WriteBatch(reqs []RequestRow, bodies []BodyRow, spend []SpendRow) e
 	}
 	for _, b := range bodies {
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO request_bodies (request_id, ts, key_id, request, response,
-			request_truncated, response_truncated) VALUES (?,?,?,?,?,?,?)`,
-			b.RequestID, b.TS, b.KeyID, b.Request, b.Response, b.RequestTruncated, b.ResponseTruncated); err != nil {
+			request_truncated, response_truncated, encoding) VALUES (?,?,?,?,?,?,?,?)`,
+			b.RequestID, b.TS, b.KeyID, compress(b.Request), compress(b.Response),
+			b.RequestTruncated, b.ResponseTruncated, encodingGzip); err != nil {
 			return err
 		}
 	}
@@ -220,12 +223,21 @@ func (d *DB) PruneRequests(before time.Time) (int64, error) {
 // RequestBody returns the stored bodies of one request.
 func (d *DB) RequestBody(requestID string) (BodyRow, error) {
 	var b BodyRow
-	err := d.QueryRow(`SELECT request_id, ts, key_id, request, response, request_truncated, response_truncated
-		FROM request_bodies WHERE request_id = ?`, requestID).Scan(
-		&b.RequestID, &b.TS, &b.KeyID, &b.Request, &b.Response, &b.RequestTruncated, &b.ResponseTruncated)
+	var req, resp []byte
+	var encoding string
+	err := d.QueryRow(`SELECT request_id, ts, key_id, request, response, request_truncated, response_truncated,
+		encoding FROM request_bodies WHERE request_id = ?`, requestID).Scan(
+		&b.RequestID, &b.TS, &b.KeyID, &req, &resp, &b.RequestTruncated, &b.ResponseTruncated, &encoding)
 	if errors.Is(err, sql.ErrNoRows) {
 		return b, ErrNotFound
 	}
+	if err != nil {
+		return b, err
+	}
+	if b.Request, err = decompress(req, encoding); err != nil {
+		return b, err
+	}
+	b.Response, err = decompress(resp, encoding)
 	return b, err
 }
 

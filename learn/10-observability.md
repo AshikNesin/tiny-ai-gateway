@@ -159,6 +159,19 @@ nothing in practice (ADR-0032):
 
 The price is disk: 2,000 agent calls a day at 400 KB is 800 MB a day.
 
+**Bodies are compressed** (ADR-0034). Text with repeats can be stored in
+fewer bytes: **compression** finds repeated runs and writes "the same as
+the 300 bytes 2 KB back" instead of the bytes again. **gzip** (the
+DEFLATE method, in Go's `compress/gzip`) does exactly that. Prompts are
+JSON and code, full of repeats, and shrink about 3-4x; a streamed reply
+repeats the same JSON wrapper around every few characters, and shrinks
+50x. `db.WriteBatch` compresses on the background writer, so a request
+never waits for it, and marks the row `encoding = 'gzip'`;
+`db.RequestBody` decompresses, so nothing above the database knows. Rows
+from before have `encoding = ''` and are read as they are. Decompressing
+is bounded too (`maxBodyText`): a damaged row could otherwise claim to
+expand to gigabytes.
+
 **Bodies are private.** They are kept for a short time
 (`body_retention_days`, 7 by default), go only to SQLite (never the stdout
 log), and are read only through the admin API.
@@ -218,6 +231,17 @@ The response is the exact stream you just saw. Turn it off again with
 `keys bodies <key-id> off` and send another request: its row appears
 without a body. `TestBodiesOptIn` in `internal/server` checks the same.
 
+See the compression: compare what the database holds with what the API
+returns.
+
+```bash
+sqlite3 /tmp/lab.db "SELECT encoding, length(request), length(response) FROM request_bodies"
+curl -s localhost:8080/admin/api/requests/<request-id>/body | jq '.request | length'
+```
+
+Then send a long prompt (paste a source file into `content`) and compare
+again: the longer and more repetitive the text, the bigger the saving.
+
 ## Check yourself
 
 1. Which signal answers "what happened to request X?" and which answers "what
@@ -230,6 +254,9 @@ without a body. `TestBodiesOptIn` in `internal/server` checks the same.
 7. Why is a stored stream captured by wrapping the `ResponseWriter` instead
    of being rebuilt from the events?
 8. Why does the queue limit body bytes and not only rows?
+9. Why is a streamed reply compressed so much more than its prompt?
+10. Bodies are compressed in `WriteBatch`, not in the request handler.
+    What would compressing in the handler cost, and what would it save?
 
 ## Go deeper
 

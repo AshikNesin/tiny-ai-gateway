@@ -2,6 +2,7 @@ package db
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -111,7 +112,31 @@ func TestBodies(t *testing.T) {
 	if _, err := d.RequestBody("r2"); err != ErrNotFound {
 		t.Fatalf("no body = %v", err)
 	}
-	if n, _ := d.PruneBodies(time.Now().Add(time.Hour)); n != 1 {
+
+	// Bodies are stored compressed (ADR-0034): a large, repetitive prompt
+	// takes a fraction of its size on disk and reads back the same.
+	big := strings.Repeat(`{"role":"tool","content":"package main\nfunc main() {}\n"},`, 20000)
+	if err := d.WriteBatch(nil, []BodyRow{{RequestID: "r3", TS: ts, KeyID: "abc", Request: big, Response: "data: {}\n\n"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var stored int
+	var enc string
+	d.QueryRow(`SELECT length(request), encoding FROM request_bodies WHERE request_id = 'r3'`).Scan(&stored, &enc)
+	if enc != "gzip" || stored*10 > len(big) {
+		t.Fatalf("stored %d bytes of %d, encoding %q", stored, len(big), enc)
+	}
+	if b, err := d.RequestBody("r3"); err != nil || b.Request != big || b.Response != "data: {}\n\n" {
+		t.Fatalf("compressed body read back wrong: %v", err)
+	}
+	// Rows written before compression are plain text, and still read.
+	if _, err := d.Exec(`INSERT INTO request_bodies (request_id, ts, key_id, request, response) VALUES ('r4', ?, 'abc', 'old q', 'old a')`, ts); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := d.RequestBody("r4"); err != nil || b.Request != "old q" || b.Response != "old a" {
+		t.Fatalf("plain body = %+v, %v", b, err)
+	}
+
+	if n, _ := d.PruneBodies(time.Now().Add(time.Hour)); n != 3 {
 		t.Fatalf("pruned %d", n)
 	}
 }

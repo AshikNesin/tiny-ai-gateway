@@ -824,3 +824,30 @@ agent prompts are 100K tokens. A side panel over the app needs to sit
 above the shell's sidebar, or Expand slides under it.
 
 **Next:** compress stored bodies (agent prompts repeat and shrink 5-10x).
+
+## 2026-12-12: compress stored bodies
+
+**Asked:** keep whole bodies, but take less disk.
+
+**Done:** `db/bodies.go` (`compress`, `decompress`); `db.WriteBatch`
+gzip-compresses each stored request and response and marks the row
+`encoding = 'gzip'` (migration `005-compress-bodies.sql`);
+`db.RequestBody` decompresses, bounded at 64 MiB. Older rows stay plain
+and still read. Tests in `db/db_test.go`. ADR-0034; chapter 10 section,
+experiment and two questions; DESIGN.md; two glossary terms.
+
+**Decisions:** ADR-0034. gzip from the standard library rather than zstd
+(a dependency, ADR-0013); compression on the writer, not the request path
+(ADR-0011).
+
+**Checked:** `make test`, `make web`. End to end on a fresh database: a
+453 KB agent-style prompt stored as 122 KB (3.7x), its 76 KB streamed
+reply as 1.4 KB (53x), both read back byte for byte through the admin API.
+
+**Learned:** the stream is where most of the space went: every few
+characters of text come wrapped in the same 150 bytes of JSON, which is
+exactly what compression removes.
+
+**Next:** if disk is still the limit, store each agent conversation once
+and each request as its new turns; agent prompts are the previous prompt
+plus a few messages.
