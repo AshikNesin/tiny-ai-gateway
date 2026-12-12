@@ -57,7 +57,7 @@ export const keys = {
   config: ["config"] as const,
   keys: ["keys"] as const,
   usage: (since: string, group: string) => ["usage", since, group] as const,
-  requests: (limit: number) => ["requests", limit] as const,
+  requests: (limit: number, key = "") => ["requests", limit, key] as const,
   body: (id: string) => ["body", id] as const,
   status: ["status"] as const,
 };
@@ -87,11 +87,14 @@ export const useUsage = (since: string, group: string) =>
     ...LIVE,
   });
 
-export const useRequests = (limit: number) =>
+/** The newest requests, for one key or all. `live` false pauses the refresh. */
+export const useRequests = (limit: number, key = "", live = true) =>
   useQuery({
-    queryKey: keys.requests(limit),
-    queryFn: () => api<RequestRow[]>("GET", `/api/requests?limit=${limit}`),
-    ...LIVE,
+    queryKey: keys.requests(limit, key),
+    queryFn: () =>
+      api<RequestRow[]>("GET", `/api/requests?limit=${limit}${key ? `&key=${enc(key)}` : ""}`),
+    placeholderData: (previous) => previous,
+    ...(live ? LIVE : {}),
   });
 
 /** A request's stored bodies. They never change, so they are not refetched. */

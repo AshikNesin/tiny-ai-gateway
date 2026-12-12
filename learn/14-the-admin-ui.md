@@ -187,6 +187,33 @@ catches the failure, but the browser still logs a violation.
 `web/src/lib/zod-config.ts` turns that test off, and `main.tsx` imports it
 before anything else, because schemas are built while modules load.
 
+### Reading a request
+
+The Requests page is a list you scan and a detail you read. Three ideas
+make that comfortable.
+
+- **Filters live in the URL.** `?key=wBOGxxw4&show=errors` is the page's
+  state (`useSearchParams`). A link from the Keys page opens it already
+  filtered, the back button undoes a filter, and you can paste the address
+  to someone. Only the key filter goes to the server (`&key=` on
+  `/api/requests`); "errors only" filters the rows already fetched, which
+  is why the count says "2 of the latest 10".
+- **Live, but not while you read.** The list refetches every 5 seconds. A
+  new row would move the one you are reading, so refreshing stops while
+  the detail is open, and the Live button stops it by hand.
+- **One conversation from four formats.** A stored body is what the app
+  sent and what the provider answered, in that provider's shape: OpenAI
+  `messages`, Anthropic `system` plus content blocks, Gemini `contents`,
+  or the Responses API `input`. `web/src/lib/conversation.ts` turns each
+  into the same list of turns (role, text, tool calls). A streamed answer
+  is stored as server-sent events, so the code replays the `data:` lines
+  and joins the pieces, the same way the app did. When a body was cut at
+  256 KB it is no longer valid JSON; the page says so and the Request tab
+  still shows the raw bytes.
+
+`j` and `k` (or the arrows in the corner) step to the older and newer
+request without closing the detail.
+
 ## A worked example
 
 Reloading the Keys page:
@@ -255,6 +282,10 @@ Reloading the Keys page:
    the Connect page.
 9. Break the policy on purpose: in the browser console on the admin page,
    run `eval("1+1")`. Read the error.
+10. Read a stream: turn on "Bodies" for a key, send one streamed and one
+    plain request with it, and open each on the Requests page. Compare the
+    Response tab (raw) with the Conversation tab. Then filter to "Errors
+    only", copy the address, and open it in a new tab.
 
 ## Check yourself
 
@@ -275,6 +306,8 @@ Reloading the Keys page:
    alone does not.
 8. Why can the Connect page not show your existing keys' secrets, and why
    does it not remember the one you pasted?
+9. Why does the key filter go to the server, but "errors only" does not?
+   What would the count say if both were done in the browser?
 
 ## Go deeper
 

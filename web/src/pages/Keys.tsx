@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { KeyRound, Loader2, Plus } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Ban, KeyRound, List, Loader2, MoreHorizontal, Plus } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@groot/ui/button";
 import { Checkbox } from "@groot/ui/checkbox";
@@ -12,6 +12,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@groot/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@groot/ui/dropdown-menu";
 import { Form, FormField } from "@groot/ui/form";
 import { Input } from "@groot/ui/input";
 import { StatusBadge } from "@groot/ui/status-badge";
@@ -22,7 +29,9 @@ import { CopyField } from "@/components/copy";
 import { ConnectAgents } from "@/components/ConnectAgents";
 import { TableCard } from "@/components/TableCard";
 import { gw, keys, useConfig, useKeys } from "@/lib/api";
-import { formatDateTime, fromNow, usd } from "@/lib/format";
+import { compact, formatDateTime, fromNow, usd } from "@/lib/format";
+import type { GatewayKey } from "@/lib/types";
+import { useLogBodies } from "@/lib/useLogBodies";
 import { exampleModel } from "@/lib/snippets";
 
 export function Keys() {
@@ -44,23 +53,7 @@ export function Keys() {
     invalidate: [keys.keys],
   });
 
-  // Storing bodies keeps prompts and answers on disk (ADR-0028), so
-  // turning it on asks first. Turning it off does not.
-  const bodies = useAction(({ id, on }: { id: string; on: boolean }) => gw.setLogBodies(id, on), {
-    confirm: ({ id, on }) =>
-      on
-        ? {
-            title: `Store bodies for ${list.data?.find((k) => k.id === id)?.name ?? id}?`,
-            description:
-              "Every prompt and answer sent with this key is saved in the gateway's database, up to 256 KB each, and kept for the days set in Settings. Anyone with the admin token can read them.",
-            confirmLabel: "Store bodies",
-          }
-        : null,
-    success: (_, { on }) => (on ? "Bodies will be stored" : "Bodies will no longer be stored"),
-    errorTitle: "Could not change the key",
-    fallback: "Unable to change the key",
-    invalidate: [keys.keys],
-  });
+  const bodies = useLogBodies((id) => list.data?.find((k) => k.id === id)?.name ?? id);
 
   const addButton = (
     <Button onClick={() => setAdding(true)}>
@@ -88,73 +81,118 @@ export function Keys() {
           description: "Create one for each app that will use the gateway.",
           action: addButton,
         }}
+        rowClassName={(k) => (k.revoked_at ? "opacity-55" : undefined)}
         columns={[
           {
             header: "Name",
             cell: (k) => (
-              <div>
-                <p className="font-medium">{k.name}</p>
-                <Text variant="meta" className="font-mono">
+              <div className="min-w-0">
+                <Link to={`/requests?key=${k.id}`} className="font-medium hover:underline" title="See this key's requests">
+                  {k.name}
+                </Link>
+                <Text variant="meta" className="block font-mono normal-case">
                   {k.id}
                 </Text>
               </div>
             ),
           },
-          { header: "Models", cell: (k) => k.models?.join(", ") || "all" },
-          { header: "Req / min", cell: (k) => k.rpm ?? "default", className: "tabular-nums" },
-          { header: "Tokens / min", cell: (k) => k.tpm ?? "default", className: "tabular-nums" },
-          { header: "Spend this month", cell: (k) => usd(k.spend_usd_month), className: "tabular-nums" },
           {
-            header: "Budget",
-            cell: (k) => (k.budget_usd_month ? usd(k.budget_usd_month) : "none"),
-            className: "tabular-nums",
+            header: "Models",
+            cell: (k) =>
+              k.models?.length ? (
+                <span className="block max-w-[12rem] truncate" title={k.models.join(", ")}>
+                  {k.models.join(", ")}
+                </span>
+              ) : (
+                <span className="text-muted-foreground">all</span>
+              ),
           },
+          { header: "Limits", cell: (k) => <Limits k={k} />, className: "whitespace-nowrap" },
+          { header: "Spend this month", cell: (k) => <Spend k={k} />, className: "min-w-36" },
           {
             header: "Bodies",
             cell: (k) => (
-              <label className="flex items-center gap-2 whitespace-nowrap" title="Store request and response bodies">
+              <label
+                className="flex items-center gap-2 whitespace-nowrap"
+                title={k.log_bodies ? "Prompts and responses are stored" : "Prompts and responses are not stored"}
+              >
                 <Checkbox
                   checked={k.log_bodies}
                   disabled={!!k.revoked_at || bodies.isPending}
                   onCheckedChange={(v) => void bodies.run({ id: k.id, on: v === true })}
                 />
-                {k.log_bodies ? "stored" : "off"}
+                <span className={k.log_bodies ? "" : "text-muted-foreground"}>{k.log_bodies ? "stored" : "off"}</span>
               </label>
             ),
           },
           {
             header: "Created",
             cell: (k) => <span title={formatDateTime(k.created_at)}>{fromNow(k.created_at)}</span>,
-            className: "whitespace-nowrap",
-          },
-          {
-            header: "Status",
-            cell: (k) =>
-              k.revoked_at ? (
-                <StatusBadge status="cancelled" label="revoked" />
-              ) : (
-                <StatusBadge status="success" label="active" />
-              ),
+            className: "whitespace-nowrap text-muted-foreground",
           },
           {
             header: "",
-            className: "text-right",
-            cell: (k) =>
-              !k.revoked_at && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={revoke.isPending}
-                  onClick={() => void revoke.run(k.id)}
-                >
-                  Revoke
-                </Button>
-              ),
+            className: "w-0 text-right",
+            cell: (k) => (
+              <div className="flex items-center justify-end gap-1">
+                {k.revoked_at && <StatusBadge status="cancelled" label="revoked" />}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${k.name}`}>
+                      <MoreHorizontal />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem asChild>
+                      <Link to={`/requests?key=${k.id}`}>
+                        <List />
+                        View requests
+                      </Link>
+                    </DropdownMenuItem>
+                    {!k.revoked_at && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem variant="destructive" onSelect={() => void revoke.run(k.id)}>
+                          <Ban />
+                          Revoke
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            ),
           },
         ]}
       />
       <CreateKeyDialog open={adding} onOpenChange={setAdding} />
     </PageLayout>
+  );
+}
+
+/** The key's own rate limits; "default" when it uses the gateway's. */
+function Limits({ k }: { k: GatewayKey }) {
+  const parts = [k.rpm != null && `${compact(k.rpm)} req/min`, k.tpm != null && `${compact(k.tpm)} tok/min`].filter(Boolean);
+  if (!parts.length) return <span className="text-muted-foreground">default</span>;
+  return <span>{parts.join(" · ")}</span>;
+}
+
+/** Spend this month, and how much of the budget it is. */
+function Spend({ k }: { k: GatewayKey }) {
+  if (!k.budget_usd_month) return <span className="tabular-nums">{usd(k.spend_usd_month)}</span>;
+  const used = Math.min(k.spend_usd_month / k.budget_usd_month, 1);
+  return (
+    <div className="space-y-1" title={`${Math.round(used * 100)}% of the monthly budget`}>
+      <p className="tabular-nums">
+        {usd(k.spend_usd_month)} <span className="text-muted-foreground">of {usd(k.budget_usd_month)}</span>
+      </p>
+      <div className="h-1 w-full max-w-32 overflow-hidden rounded-full bg-muted">
+        <div
+          className={used >= 1 ? "h-full bg-destructive" : used >= 0.8 ? "h-full bg-warning" : "h-full bg-primary"}
+          style={{ width: `${Math.max(used * 100, 2)}%` }}
+        />
+      </div>
+    </div>
   );
 }
 

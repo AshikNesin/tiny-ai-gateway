@@ -5,6 +5,7 @@ import { Card } from "@groot/ui/card";
 import { EmptyState, ErrorState } from "@groot/ui/empty-state";
 import { SkeletonList } from "@groot/ui/loading-skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@groot/ui/table";
+import { cn } from "@groot/ui/lib/utils";
 import { describeError } from "@groot/shell/lib/feedback";
 
 export interface Column<T> {
@@ -25,10 +26,15 @@ export function TableCard<T>({
   error,
   onRetry,
   empty,
+  onRowClick,
+  rowClassName,
 }: {
   columns: Column<T>[];
   rows: T[] | undefined;
   rowKey: (row: T) => string;
+  /** Makes each row a button: clicked, or Enter when focused. */
+  onRowClick?: (row: T) => void;
+  rowClassName?: (row: T) => string | undefined;
   isLoading?: boolean;
   error?: unknown;
   onRetry?: () => void;
@@ -66,7 +72,19 @@ export function TableCard<T>({
         </TableHeader>
         <TableBody>
           {rows.map((row) => (
-            <TableRow key={rowKey(row)}>
+            <TableRow
+              key={rowKey(row)}
+              className={cn(onRowClick && "cursor-pointer focus-visible:bg-muted/50 focus-visible:outline-none", rowClassName?.(row))}
+              tabIndex={onRowClick ? 0 : undefined}
+              onClick={onRowClick && ((e) => {
+                // A click on a control inside the row is that control's, not the row's.
+                if ((e.target as HTMLElement).closest("button, a, input, [role=checkbox], [role=menuitem]")) return;
+                onRowClick(row);
+              })}
+              onKeyDown={onRowClick && ((e) => {
+                if (e.key === "Enter" && e.target === e.currentTarget) onRowClick(row);
+              })}
+            >
               {columns.map((c, i) => (
                 <TableCell key={i} className={c.className}>
                   {c.cell(row)}
