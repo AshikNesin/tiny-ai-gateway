@@ -15,6 +15,7 @@ appears in a chapter.
 | Backoff | Waiting between retries, longer each time | 07 |
 | Backpressure | A slow consumer slowing the producer, instead of the middle storing everything | 03 |
 | Base path | The path prefix a web app is served under (here `/admin/`); the build, the router and the server must all agree on it | 14 |
+| Base URL | The address a client puts in front of every API path, such as `https://gw.example.com/v1`; pointing an app at the gateway means changing it | 14 |
 | Body | The data a request or response carries after its headers: here the JSON prompt or the answer's bytes | 10 |
 | Borrowed slice | A slice pointing into someone else's buffer, valid only for a short, stated time | 04 |
 | Bounded | Having a fixed maximum size | 10 |

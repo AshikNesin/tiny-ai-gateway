@@ -621,9 +621,14 @@ compiled by `make web` into `web/dist`, embedded by `web/embed.go` and served
 by `internal/server/spa.go`. Until a provider, a key and a first request
 exist, its Overview page shows a three-step checklist. "Add provider" offers presets (the
 built-in providers need only a key; Ollama and LM Studio fill in their local
-URL). A new key is shown once with copyable snippets (curl, OpenAI and
-Anthropic environment variables) that use the page's own origin: the page
-is served by the gateway, so that is the address clients use too. Usage and Requests refresh every 5 seconds.
+URL). The Connect page (ADR-0029) has setup steps per coding agent
+(Claude Code, Pi, OpenCode, Kilo Code, Hermes, Copilot, Cline, Roo Code,
+Aider, and "Other" for any OpenAI- or Anthropic-compatible app), defined
+as plain data in `web/src/lib/agents.ts`. Its snippets use the page's own
+origin (the page is served by the gateway, so that is the address clients
+use too), a model from the config, and a key the owner pastes; the key is
+kept in page memory only. A new key is shown once, with the same picker
+filled in with the real secret. Usage and Requests refresh every 5 seconds.
 
 ## 11. Reliability
 

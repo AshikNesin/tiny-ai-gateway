@@ -32,7 +32,8 @@ with a different one, so save it in a password manager.
 No config file is needed: each provider whose key is set in the environment
 is turned on. Then open the admin page at http://127.0.0.1:8080/admin/. A
 checklist walks through the rest: add a provider if none is on yet, create a
-key for your app, and copy the ready-made snippet to send a first request.
+key for your app, and pick your coding agent (Claude Code, Pi, OpenCode and
+more) on the Connect page to copy its ready-made setup.
 
 Prefer the terminal? Make a key with the CLI (a running gateway notices it
 within a second):
