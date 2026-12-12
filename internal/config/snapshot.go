@@ -124,6 +124,7 @@ type Key struct {
 	BudgetUSD float64 // 0 = no budget
 	ExpiresAt time.Time
 	Revoked   bool
+	LogBodies bool // store request and response bodies (ADR-0028)
 }
 
 // Allows reports whether the key may use a model or route name. An
@@ -141,6 +142,7 @@ func (k *Key) Allows(name string) bool {
 type Defaults struct {
 	KeyLimits            Limits
 	RetentionDays        int
+	BodyRetentionDays    int // how long stored bodies are kept (ADR-0028)
 	RetryBudgetRatio     float64
 	MaxInflightBodyBytes int64
 }
@@ -162,7 +164,7 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 	s.Defaults = Defaults{
 		KeyLimits: Limits{f.Defaults.KeyLimits.RPM, f.Defaults.KeyLimits.TPM, f.Defaults.KeyLimits.Concurrency,
 			int64(f.Defaults.KeyLimits.MaxBodyBytes)},
-		RetentionDays: f.Defaults.RequestRetentionDays, RetryBudgetRatio: f.Defaults.RetryBudgetRatio,
+		RetentionDays: f.Defaults.RequestRetentionDays, BodyRetentionDays: f.Defaults.BodyRetentionDays, RetryBudgetRatio: f.Defaults.RetryBudgetRatio,
 		MaxInflightBodyBytes: int64(f.Defaults.MaxInflightBodyBytes),
 	}
 	if s.Defaults.KeyLimits.MaxBodyBytes == 0 {
@@ -170,6 +172,9 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 	}
 	if s.Defaults.RetentionDays == 0 {
 		s.Defaults.RetentionDays = 30
+	}
+	if s.Defaults.BodyRetentionDays <= 0 {
+		s.Defaults.BodyRetentionDays = 7
 	}
 	if s.Defaults.RetryBudgetRatio == 0 {
 		s.Defaults.RetryBudgetRatio = 0.2
@@ -355,7 +360,7 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 
 	// Keys from SQLite.
 	for _, kr := range keys {
-		k := &Key{ID: kr.ID, Name: kr.Name, Revoked: kr.RevokedAt != nil, Limits: s.Defaults.KeyLimits}
+		k := &Key{ID: kr.ID, Name: kr.Name, Revoked: kr.RevokedAt != nil, LogBodies: kr.LogBodies, Limits: s.Defaults.KeyLimits}
 		copy(k.Hash[:], kr.SecretHash)
 		if len(kr.Models) > 0 {
 			k.Models = map[string]bool{}

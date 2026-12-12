@@ -8,6 +8,8 @@ export interface GatewayKey {
   rpm?: number;
   tpm?: number;
   budget_usd_month?: number;
+  /** Stores this key's request and response bodies (ADR-0028). */
+  log_bodies: boolean;
   created_at: string;
   revoked_at?: string;
   spend_usd_month: number;
@@ -49,6 +51,21 @@ export interface RequestRow {
   error_type: string;
   error_message: string;
   client_cancelled: boolean;
+  /** Bodies are stored for this request: GET /api/requests/{id}/body. */
+  has_body?: boolean;
+}
+
+/** GET /api/requests/{id}/body (ADR-0028). */
+export interface RequestBody {
+  request_id: string;
+  ts: string;
+  key_id: string;
+  /** What the client sent. */
+  request: string;
+  /** What the gateway sent back: JSON, or the stream's server-sent events. */
+  response: string;
+  request_truncated: boolean;
+  response_truncated: boolean;
 }
 
 export interface ProviderKey {
@@ -124,6 +141,7 @@ export interface Settings {
   defaults: {
     key_limits: { rpm?: number; tpm?: number; concurrency?: number; max_body_bytes?: number };
     request_retention_days?: number;
+    body_retention_days?: number;
     [extra: string]: unknown;
   };
 }

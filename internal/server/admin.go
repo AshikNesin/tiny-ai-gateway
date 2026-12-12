@@ -27,8 +27,10 @@ func (s *Server) adminHandler() http.Handler {
 	mux.HandleFunc("GET /api/keys", s.adminListKeys)
 	mux.HandleFunc("POST /api/keys", s.adminCreateKey)
 	mux.HandleFunc("DELETE /api/keys/{id}", s.adminRevokeKey)
+	mux.HandleFunc("PATCH /api/keys/{id}", s.adminUpdateKey)
 	mux.HandleFunc("GET /api/usage", s.adminUsage)
 	mux.HandleFunc("GET /api/requests", s.adminRequests)
+	mux.HandleFunc("GET /api/requests/{id}/body", s.adminRequestBody)
 	mux.HandleFunc("GET /api/config", s.adminConfig)
 	mux.HandleFunc("POST /api/reload", s.adminReload)
 	s.adminConfigRoutes(mux)
@@ -142,6 +144,7 @@ type CreateKeyRequest struct {
 	MaxBodyBytes   *int64   `json:"max_body_bytes"`
 	BudgetUSDMonth *float64 `json:"budget_usd_month"`
 	ExpiresInDays  int      `json:"expires_in_days"`
+	LogBodies      bool     `json:"log_bodies"`
 }
 
 // CreateKey makes a key and stores its hash. The full key is returned
@@ -152,7 +155,8 @@ func CreateKey(d *db.DB, in CreateKeyRequest) (string, db.KeyRecord, error) {
 	}
 	full, id, hash := auth.Generate()
 	rec := db.KeyRecord{ID: id, SecretHash: hash[:], Name: in.Name, Models: in.Models, RPM: in.RPM, TPM: in.TPM,
-		MaxConcurrency: in.MaxConcurrency, MaxBodyBytes: in.MaxBodyBytes, BudgetUSDMonth: in.BudgetUSDMonth, CreatedAt: time.Now().UTC()}
+		MaxConcurrency: in.MaxConcurrency, MaxBodyBytes: in.MaxBodyBytes, BudgetUSDMonth: in.BudgetUSDMonth,
+		LogBodies: in.LogBodies, CreatedAt: time.Now().UTC()}
 	if in.ExpiresInDays > 0 {
 		t := time.Now().UTC().AddDate(0, 0, in.ExpiresInDays)
 		rec.ExpiresAt = &t
@@ -191,6 +195,29 @@ func (s *Server) adminRevokeKey(w http.ResponseWriter, r *http.Request) {
 	}
 	s.st.ReloadKeys()
 	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
+}
+
+// adminUpdateKey changes the settings of an existing key that can change
+// without issuing a new secret. Today that is only log_bodies (ADR-0028).
+func (s *Server) adminUpdateKey(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		LogBodies *bool `json:"log_bodies"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil || in.LogBodies == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `send {"log_bodies": true} or false`})
+		return
+	}
+	err := s.db.SetLogBodies(r.PathValue("id"), *in.LogBodies)
+	if errors.Is(err, db.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such key"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	s.st.ReloadKeys() // takes effect on the next request, not after the next poll
+	writeJSON(w, http.StatusOK, map[string]bool{"log_bodies": *in.LogBodies})
 }
 
 // parseSince accepts "24h", "7d" or "30m".
@@ -236,6 +263,21 @@ func (s *Server) adminRequests(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rows)
 }
 
+// adminRequestBody returns the stored bodies of one request, for a key
+// that stores them (ADR-0028).
+func (s *Server) adminRequestBody(w http.ResponseWriter, r *http.Request) {
+	b, err := s.db.RequestBody(r.PathValue("id"))
+	if errors.Is(err, db.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no body stored for this request: its key does not store bodies, or they were pruned"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}
+
 // adminConfig shows the running config. Provider keys appear only as a
 // count; secrets never leave the process.
 func (s *Server) adminConfig(w http.ResponseWriter, r *http.Request) {
@@ -278,7 +320,8 @@ func (s *Server) adminConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version": s.version, "loaded_at": snap.BuiltAt, "providers": ps, "models": ms, "routes": rs,
 		"health": s.health.All(), "spend_month": usage.Month(s.now()),
-		"usage_queue": map[string]int64{"queued": int64(s.rec.QueueLen()), "dropped": s.rec.Dropped(), "written": s.rec.Written()},
+		"usage_queue": map[string]int64{"queued": int64(s.rec.QueueLen()), "dropped": s.rec.Dropped(), "written": s.rec.Written(),
+			"bodies_dropped": s.rec.BodyDropped()},
 	})
 }
 

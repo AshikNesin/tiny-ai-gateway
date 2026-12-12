@@ -571,3 +571,55 @@ long-context tiers, so `price_source` matters for reading the numbers.
 
 **Next:** long-context tiered prices (models.dev's `context_over_200k`), and
 a way to point a custom provider name at a models.dev id.
+
+
+## 2026-12-12: opt-in storage of request and response bodies
+
+**Asked:** are requests and responses logged? Then: build it, with a
+per-key opt-in.
+
+**Found:** only metadata was recorded (the `requests` row and its stdout
+line). Bodies were left out on purpose (PRD privacy row, F29 planned for
+after v1). DESIGN.md's schema sketch already listed `log_bodies`, but no
+migration had it.
+
+**Done:**
+
+- Migration 004: `api_keys.log_bodies` (default off) and the
+  `request_bodies` table. `db`: `SetLogBodies`, `RequestBody`,
+  `PruneBodies`; `WriteBatch` takes bodies; `RecentRequests` sets
+  `has_body`.
+- `internal/server/bodies.go`: `bodyCapture` wraps the `ResponseWriter`
+  right after authentication and keeps up to 256 KiB of what the client
+  receives; the request is kept as the client sent it. Covers unified,
+  passthrough, streams and gateway-written errors with one wrapper.
+- `internal/usage`: rows and bodies share the queue; queued body bytes are
+  capped at 32 MiB, over which the body (not the row) is dropped and
+  counted (`tinygw_body_dropped_total`). Bodies never reach stdout.
+- Retention: `defaults.body_retention_days` (default 7, never more than the
+  request log); the prune job now runs hourly.
+- Admin API: `PATCH /api/keys/{id}` (`log_bodies`),
+  `GET /api/requests/{id}/body`. CLI: `keys create -log-bodies`,
+  `keys bodies <id> on|off`.
+- UI: a "Bodies" checkbox per key (turning on asks first), the option in
+  Create key, a "Body" button on the Requests page that shows both sides,
+  and the retention box in Settings.
+- ADR-0028; chapter 10 gained "Storing bodies, opt in"; glossary (body,
+  opt-in, truncate, wrapper); DESIGN, PRD (F29, open question 3),
+  chapter 12, AGENTS.md's logging rule and the example config updated.
+
+**Checked:** `make test`, `go test -race` on db, usage and server (new:
+`TestBodiesOptIn`, `TestBodyCapture`, `TestBodies` in db and usage),
+`pnpm --dir web typecheck`, `make web`. By hand against the mock: a stored
+stream is byte for byte what curl received, `has_body` is set, the prompt
+is not in the stdout log, and after `keys bodies <id> off` a new request
+has no body.
+
+**Learned:** capturing a stream means copying what passes, because the
+gateway never holds the whole stream. Wrapping the `ResponseWriter` does
+that in one place, and `Unwrap` keeps `http.ResponseController` flushes
+working through the wrapper. A queue counted in rows does not bound memory
+once rows carry large bodies, so it needs a byte limit too.
+
+**Next:** see whether 256 KiB cuts most real agent prompts; if so, make the
+cap a setting. Perhaps store the provider-side request on unified routes.

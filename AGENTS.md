@@ -35,7 +35,9 @@ A change is finished only when all of these are true:
 - `internal/schema` imports nothing else from this module.
 - Nothing on the request path may block on logging, metrics or SQLite
   (ADR-0011). Every buffer, queue and body has a size limit.
-- Never log provider keys, virtual key secrets, prompts or responses.
+- Never log provider keys, virtual key secrets, prompts or responses. The one
+  exception is `request_bodies`, for keys that opted in (ADR-0028); bodies
+  never go to stdout or slog.
 - Prefer small, readable code over clever code. The owner reads every line.
 - The admin UI in `web/` follows release-hub's `web/` (ADR-0024): React,
   the groot kit, React Query. Never edit `web/vendor/groot/` except the

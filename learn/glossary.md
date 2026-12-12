@@ -15,6 +15,7 @@ appears in a chapter.
 | Backoff | Waiting between retries, longer each time | 07 |
 | Backpressure | A slow consumer slowing the producer, instead of the middle storing everything | 03 |
 | Base path | The path prefix a web app is served under (here `/admin/`); the build, the router and the server must all agree on it | 14 |
+| Body | The data a request or response carries after its headers: here the JSON prompt or the answer's bytes | 10 |
 | Borrowed slice | A slice pointing into someone else's buffer, valid only for a short, stated time | 04 |
 | Bounded | Having a fixed maximum size | 10 |
 | Budget | A cap on dollars spent by a key in a month | 08 |
@@ -65,6 +66,7 @@ appears in a chapter.
 | models.dev | An open catalog of AI providers and models with their list prices; the gateway's fallback price source | 09 |
 | Nonce | A number used once: random bytes that make each encryption of the same data different | 12 |
 | Open-loop load | Load sent on a fixed schedule whatever the server's speed, which avoids coordinated omission | 11 |
+| Opt-in | A setting that is off until someone deliberately turns it on | 10 |
 | Optimistic concurrency | Saving only if the data still has the version that was read; otherwise refusing with a conflict | 05 |
 | p50, p99 | The latency that 50% or 99% of requests are at or below | 10 |
 | Passthrough | Forwarding a provider-native request with only auth replaced | 04 |
@@ -87,6 +89,7 @@ appears in a chapter.
 | Token bucket | A rate limiter: tokens drip in at a steady rate; requests take them out | 08 |
 | Token | A piece of text as a model counts it; the unit of billing | 09 |
 | TPM, RPM | Tokens per minute, requests per minute | 08 |
+| Truncate | Cut data at a size limit, keeping the start; the gateway marks stored bodies it cut | 10 |
 | Truncation | An upstream stream ending without its final event | 03 |
 | TTFT | Time to first token | 10 |
 | Unified mode | Clients speak the OpenAI format; the gateway translates to any provider | 04 |
@@ -95,3 +98,4 @@ appears in a chapter.
 | Virtual key | A gateway-issued key that maps to permissions and limits | 06 |
 | WAL | Write-ahead log: SQLite's mode where readers are not blocked by the writer | 09 |
 | Watchdog timeout | A timer that cancels a request when one phase (headers, an idle gap, the whole call) takes too long | 01 |
+| Wrapper | A value that holds another of the same interface and adds behaviour to its methods (also called a decorator) | 10 |

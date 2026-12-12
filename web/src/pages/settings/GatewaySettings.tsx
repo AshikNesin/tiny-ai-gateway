@@ -28,6 +28,7 @@ function draftOf(s: GatewaySettingsFile) {
     concurrency: text(kl.concurrency),
     bodyMB: kl.max_body_bytes ? String(kl.max_body_bytes / MB) : "",
     retention: text(s.defaults.request_retention_days),
+    bodyRetention: text(s.defaults.body_retention_days),
   };
 }
 
@@ -55,6 +56,7 @@ function LimitsSettings() {
             max_body_bytes: body ? Math.round(body * MB) : undefined,
           },
           request_retention_days: numberOrUndefined(d.retention) || undefined,
+          body_retention_days: numberOrUndefined(d.bodyRetention) || undefined,
         },
       });
     },
@@ -98,6 +100,7 @@ function LimitsSettings() {
             {box("concurrency", "Concurrent requests per key", "unlimited")}
             {box("bodyMB", "Max request body (MB)", "25")}
             {box("retention", "Keep request log (days)", "30")}
+            {box("bodyRetention", "Keep stored bodies (days)", "7")}
           </div>
         </CardContent>
         <CardFooter className="justify-end">

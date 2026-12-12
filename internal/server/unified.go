@@ -106,6 +106,7 @@ func (s *Server) unifiedChat(w http.ResponseWriter, r *http.Request, format stri
 		c.writeRejection(w, rj)
 		return
 	}
+	w = c.captureBodies(w)
 	body, rj := c.readBody(r)
 	if rj != nil {
 		c.writeRejection(w, rj)
@@ -376,6 +377,7 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		c.writeRejection(w, rj)
 		return
 	}
+	w = c.captureBodies(w)
 	body, rj := c.readBody(r)
 	if rj != nil {
 		c.writeRejection(w, rj)

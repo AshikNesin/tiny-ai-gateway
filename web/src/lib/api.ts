@@ -8,6 +8,7 @@ import type {
   ConfigAll,
   CreatedKey,
   GatewayKey,
+  RequestBody,
   RequestRow,
   Status,
   TestResult,
@@ -57,6 +58,7 @@ export const keys = {
   keys: ["keys"] as const,
   usage: (since: string, group: string) => ["usage", since, group] as const,
   requests: (limit: number) => ["requests", limit] as const,
+  body: (id: string) => ["body", id] as const,
   status: ["status"] as const,
 };
 
@@ -92,6 +94,15 @@ export const useRequests = (limit: number) =>
     ...LIVE,
   });
 
+/** A request's stored bodies. They never change, so they are not refetched. */
+export const useRequestBody = (id: string | null) =>
+  useQuery({
+    queryKey: keys.body(id ?? ""),
+    queryFn: () => api<RequestBody>("GET", `/api/requests/${enc(id!)}/body`),
+    enabled: id !== null,
+    staleTime: Infinity,
+  });
+
 export const useStatus = () =>
   useQuery({ queryKey: keys.status, queryFn: () => api<Status>("GET", "/api/config"), ...LIVE });
 
@@ -107,8 +118,10 @@ export const gw = {
     rpm: number | null;
     tpm: number | null;
     budget_usd_month: number | null;
+    log_bodies: boolean;
   }) => api<CreatedKey>("POST", "/api/keys", body),
   revokeKey: (id: string) => api("DELETE", `/api/keys/${enc(id)}`),
+  setLogBodies: (id: string, on: boolean) => api("PATCH", `/api/keys/${enc(id)}`, { log_bodies: on }),
 
   save: (version: number, kind: "providers" | "models" | "routes", name: string, body: object) =>
     api("PUT", `/api/config/${kind}/${enc(name)}`, { ...body, version }),

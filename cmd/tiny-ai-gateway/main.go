@@ -7,6 +7,7 @@
 //	tiny-ai-gateway keys create -name ci  create a virtual key
 //	tiny-ai-gateway keys list
 //	tiny-ai-gateway keys revoke <id>
+//	tiny-ai-gateway keys bodies <id> on|off   store this key's request and response bodies
 //
 // Every flag can also be set with an environment variable: -config is
 // TINY_AIGW_CONFIG, -db is TINY_AIGW_DB, and so on. See learn/01-http-and-proxies.md.
@@ -223,16 +224,25 @@ func localURL(a net.Addr) string {
 	return "http://" + net.JoinHostPort(host, port) + "/"
 }
 
-// prune deletes request rows older than the retention period, daily.
+// prune deletes request rows and stored bodies older than their retention
+// periods, hourly. Bodies are pruned hourly rather than daily so that a
+// short retention (a day) is kept to within the hour.
 func prune(ctx context.Context, d *db.DB, st *server.State) {
-	t := time.NewTicker(24 * time.Hour)
+	t := time.NewTicker(time.Hour)
 	defer t.Stop()
 	for {
-		days := st.Load().Defaults.RetentionDays
-		if n, err := d.PruneRequests(time.Now().AddDate(0, 0, -days)); err != nil {
+		def := st.Load().Defaults
+		if n, err := d.PruneRequests(time.Now().AddDate(0, 0, -def.RetentionDays)); err != nil {
 			slog.Error("prune requests", "err", err)
 		} else if n > 0 {
 			slog.Info("pruned old requests", "rows", n)
+		}
+		// A body never outlives its request row.
+		days := min(def.BodyRetentionDays, def.RetentionDays)
+		if n, err := d.PruneBodies(time.Now().AddDate(0, 0, -days)); err != nil {
+			slog.Error("prune bodies", "err", err)
+		} else if n > 0 {
+			slog.Info("pruned old request bodies", "rows", n)
 		}
 		select {
 		case <-ctx.Done():
@@ -333,7 +343,7 @@ func configCmd(args []string) error {
 
 func keys(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: keys create|list|revoke")
+		return errors.New("usage: keys create|list|revoke|bodies")
 	}
 	sub, args := args[0], args[1:]
 	fs := flag.NewFlagSet("keys "+sub, flag.ExitOnError)
@@ -347,13 +357,14 @@ func keys(args []string) error {
 		conc := fs.Int64("concurrency", 0, "concurrent requests (0 = gateway default)")
 		budget := fs.Float64("budget", 0, "USD per calendar month (0 = no budget)")
 		days := fs.Int("expires-days", 0, "expire after this many days (0 = never)")
+		bodies := fs.Bool("log-bodies", false, "store this key's request and response bodies (ADR-0028)")
 		fs.Parse(args)
 		d, err := openDB(*c.db)
 		if err != nil {
 			return err
 		}
 		defer d.Close()
-		in := server.CreateKeyRequest{Name: *name, ExpiresInDays: *days}
+		in := server.CreateKeyRequest{Name: *name, ExpiresInDays: *days, LogBodies: *bodies}
 		if *models != "" {
 			for _, m := range strings.Split(*models, ",") {
 				in.Models = append(in.Models, strings.TrimSpace(m))
@@ -416,6 +427,21 @@ func keys(args []string) error {
 			return err
 		}
 		fmt.Println("revoked", fs.Arg(0), "(a running gateway notices within about a second)")
+		return nil
+	case "bodies":
+		fs.Parse(args)
+		if fs.NArg() != 2 || (fs.Arg(1) != "on" && fs.Arg(1) != "off") {
+			return errors.New("usage: keys bodies <id> on|off")
+		}
+		d, err := openDB(*c.db)
+		if err != nil {
+			return err
+		}
+		defer d.Close()
+		if err := d.SetLogBodies(fs.Arg(0), fs.Arg(1) == "on"); err != nil {
+			return err
+		}
+		fmt.Println("body storage", fs.Arg(1), "for", fs.Arg(0), "(a running gateway notices within about a second)")
 		return nil
 	}
 	return fmt.Errorf("unknown keys command %q", sub)

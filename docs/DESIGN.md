@@ -168,7 +168,7 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). `openai`, `anthropic` and `gemini` also work as aliases for the first configured provider of that kind. |
 | `GET /health` | data, admin | Liveness check (`/health` and `/admin/health`). |
 | `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/keys`, `/settings/limits`) survive a reload. |
-| `/api/*` | admin | Keys, usage summary, recent requests, running config, reload. |
+| `/api/*` | admin | Keys (`PATCH /api/keys/{id}` turns body storage on or off), usage summary, recent requests, a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config, reload. |
 | `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `POST models/{name}/test`. Every change carries the version it was based on (section 8). |
 | `GET /metrics` | admin | Prometheus metrics. |
 | `/debug/pprof/*` | admin | Go profiler. |
@@ -485,6 +485,7 @@ routes:
 defaults:
   key_limits: { rpm: 600, tpm: 200000, concurrency: 50, max_body_bytes: 25MB }
   request_retention_days: 30
+  body_retention_days: 7        # stored bodies (ADR-0028)
   retry_budget_ratio: 0.2
 ```
 
@@ -510,7 +511,7 @@ CREATE TABLE api_keys (
   tpm               INTEGER,
   max_concurrency   INTEGER,
   budget_usd_month  REAL,
-  log_bodies        INTEGER NOT NULL DEFAULT 0,
+  log_bodies        INTEGER NOT NULL DEFAULT 0, -- 004: store bodies (ADR-0028)
   created_at        TEXT NOT NULL,
   expires_at        TEXT,
   revoked_at        TEXT
@@ -547,6 +548,14 @@ CREATE TABLE spend (
   PRIMARY KEY (key_id, month)
 );
 
+-- 004-request-bodies.sql: bodies for keys with log_bodies (ADR-0028)
+CREATE TABLE request_bodies (
+  request_id TEXT PRIMARY KEY, ts TEXT NOT NULL, key_id TEXT NOT NULL,
+  request    TEXT NOT NULL,   -- as the client sent it, at most 256 KiB
+  response   TEXT NOT NULL,   -- as the client received it, at most 256 KiB
+  request_truncated INTEGER NOT NULL DEFAULT 0, response_truncated INTEGER NOT NULL DEFAULT 0
+);
+
 -- 002-config.sql: the config itself (ADR-0021)
 CREATE TABLE config (
   kind     TEXT NOT NULL,     -- provider | model | route | settings
@@ -571,8 +580,10 @@ Rules:
 - **One writer.** A single background goroutine inserts request rows and
   upserts spend, in one transaction per batch (every second or every 500
   rows). SQLite allows one writer at a time, so one goroutine matches it.
-- **Retention.** A daily job deletes `requests` older than
-  `request_retention_days`. `spend` is kept forever; it is tiny.
+- **Retention.** An hourly job deletes `requests` older than
+  `request_retention_days` and `request_bodies` older than
+  `body_retention_days` (never longer than the requests). `spend` is kept
+  forever; it is tiny.
 
 ## 10. Auth and virtual keys
 
@@ -750,12 +761,21 @@ block, and the batcher persists those totals. Money is never dropped.
 Operational messages go to stderr through `log/slog`. No headers, prompts,
 responses or keys are logged.
 
+**Stored bodies** (ADR-0028). For a key with `log_bodies` on, the handler
+wraps its `ResponseWriter` right after authentication (`bodyCapture`,
+`internal/server/bodies.go`), which copies up to 256 KiB of what the client
+receives. `finish` hands the row and a `BodyRow` (the client's request,
+the copied response, truncation flags) to `Submit` together; the writer
+stores both in one transaction. The queue also caps queued body bytes
+(32 MiB): over it the body is dropped and counted
+(`tinygw_body_dropped_total`), the row is kept. Bodies never go to stdout.
+
 **Metrics** (`/admin/metrics`, Prometheus format, `internal/server/metrics.go`):
 `tinygw_requests_total`, `tinygw_request_duration_seconds`,
 `tinygw_time_to_first_token_seconds`, `tinygw_tokens_total`,
 `tinygw_cost_usd_total`, `tinygw_upstream_attempts_total`,
 `tinygw_inflight_requests`, `tinygw_rejected_total`,
-`tinygw_usage_dropped_total`, `tinygw_log_dropped_total`,
+`tinygw_usage_dropped_total`, `tinygw_log_dropped_total`, `tinygw_body_dropped_total`,
 `tinygw_usage_queue_length`, plus Go runtime and process metrics. Labels are
 mode, route, provider, status code and error class. Key id is never a label:
 one time series per key would grow without bound. Per-key detail lives in

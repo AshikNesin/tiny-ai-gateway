@@ -37,12 +37,12 @@ func TestKeysAndBatch(t *testing.T) {
 	}
 
 	err = d.WriteBatch([]RequestRow{{ID: "r1", TS: Now(), KeyID: "abc", Mode: "unified", Status: 200, TotalMs: 5, CostUSD: 0.5}},
-		[]SpendRow{{KeyID: "abc", Month: "2026-12", CostUSD: 0.5, Requests: 1}})
+		nil, []SpendRow{{KeyID: "abc", Month: "2026-12", CostUSD: 0.5, Requests: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Spend rows hold absolute totals: writing again replaces, not adds.
-	if err := d.WriteBatch(nil, []SpendRow{{KeyID: "abc", Month: "2026-12", CostUSD: 0.75, Requests: 2}}); err != nil {
+	if err := d.WriteBatch(nil, nil, []SpendRow{{KeyID: "abc", Month: "2026-12", CostUSD: 0.75, Requests: 2}}); err != nil {
 		t.Fatal(err)
 	}
 	sp, _ := d.LoadSpend("2026-12")
@@ -59,6 +59,52 @@ func TestKeysAndBatch(t *testing.T) {
 	}
 	n, _ := d.PruneRequests(time.Now().Add(time.Hour))
 	if n != 1 {
+		t.Fatalf("pruned %d", n)
+	}
+}
+
+func TestBodies(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "t.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.CreateKey(KeyRecord{ID: "abc", SecretHash: []byte{1}, Name: "app"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetLogBodies("abc", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetLogBodies("nope", true); err != ErrNotFound {
+		t.Fatalf("missing key = %v", err)
+	}
+	keys, _ := d.ListKeys()
+	if !keys[0].LogBodies {
+		t.Fatal("log_bodies not stored")
+	}
+	ts := Now()
+	err = d.WriteBatch([]RequestRow{{ID: "r1", TS: ts, KeyID: "abc", Mode: "unified", Status: 200},
+		{ID: "r2", TS: ts, KeyID: "abc", Mode: "unified", Status: 200}},
+		[]BodyRow{{RequestID: "r1", TS: ts, KeyID: "abc", Request: `{"q":1}`, Response: `{"a":2}`, ResponseTruncated: true}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := d.RecentRequests(10, "")
+	has := map[string]bool{}
+	for _, r := range rows {
+		has[r.ID] = r.HasBody
+	}
+	if !has["r1"] || has["r2"] {
+		t.Fatalf("has_body = %v", has)
+	}
+	b, err := d.RequestBody("r1")
+	if err != nil || b.Request != `{"q":1}` || b.Response != `{"a":2}` || !b.ResponseTruncated || b.RequestTruncated {
+		t.Fatalf("body = %+v, %v", b, err)
+	}
+	if _, err := d.RequestBody("r2"); err != ErrNotFound {
+		t.Fatalf("no body = %v", err)
+	}
+	if n, _ := d.PruneBodies(time.Now().Add(time.Hour)); n != 1 {
 		t.Fatalf("pruned %d", n)
 	}
 }
