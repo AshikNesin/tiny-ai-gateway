@@ -154,11 +154,21 @@ Where do the three facts come from?
   SDKs add `/v1/messages` themselves, so they get the origin alone.
 - **Key**: the gateway keeps only a hash of each key (chapter 06), so it
   cannot put a real key into a snippet later. Right after creating a key,
-  the "Key created" dialog has the secret and fills it in. On the Connect
-  page you paste one; it stays in the page's memory (React state) and is
-  gone on reload. It is never written to `localStorage` or the URL.
-- **Model**: any route or model from the config, or a `provider/model`
-  name. The box suggests the configured ones.
+  the "Key created" dialog has the secret and fills it in. The Connect page
+  does not ask for one: its snippets say `<your-gateway-key>`, and you
+  swap in your own key where you paste them (ADR-0030). One less field
+  to fill, and no secret typed into the page at all.
+- **Model**: the first that exists of: a route, a configured model, a
+  model apps sent in the last 30 days (`used_models` in
+  `/api/config/all`), a model the pricing catalog knows for an enabled
+  provider (`provider_models`). So even a fresh install with nothing but
+  `ZAI_API_KEY` set shows a real `provider/model` name, not `<model>`. The
+  box suggests all of them and still takes anything you type.
+
+Each agent's tile shows its own logo, drawn inline as SVG
+(`web/src/components/agent-logos.tsx`). Inline means nothing is fetched
+from the agents' sites, so the page works offline and the
+Content-Security-Policy below needs no change.
 
 ### The admin token in the browser
 
@@ -304,8 +314,8 @@ Reloading the Keys page:
    `/admin/api/keys`. Which line makes the two meet?
 7. Name one thing the Content-Security-Policy stops that React's escaping
    alone does not.
-8. Why can the Connect page not show your existing keys' secrets, and why
-   does it not remember the one you pasted?
+8. Why can the Connect page not show your existing keys' secrets? Which
+   screen can, and for how long?
 9. Why does the key filter go to the server, but "errors only" does not?
    What would the count say if both were done in the browser?
 

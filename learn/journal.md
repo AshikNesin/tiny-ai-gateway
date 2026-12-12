@@ -695,3 +695,39 @@ models whose name contains "claude" or "anthropic".
 `providers` format and Hermes were taken from docs, not run). Consider
 `/v1/responses` so Codex can connect.
 
+## 2026-12-12: Connect asks for nothing
+
+**Why:** using the Connect page, the owner found its two fields were the
+slow part: pasting a key only to copy it out again, and a model box that
+said `zai-coding-plan/<model>` on an install with no models configured.
+They also wanted the agents' own logos.
+
+**Done:**
+
+- No key field: snippets always say `<your-gateway-key>`; the "Key
+  created" dialog still fills in the real secret.
+- `/api/config/all` gains `used_models` (what apps sent in 30 days, as a
+  name they can send again) and `provider_models` (per enabled provider,
+  the models the pricing catalog knows; `pricing.Table.Models`). The model
+  box defaults to the first route, model, used model or catalog model, and
+  suggests all of them.
+- Official logos in `web/public/agents/` (Claude, OpenCode and Codex as
+  executor.sh draws them; the rest from each project's repo), shown by
+  `web/src/components/agent-logos.tsx`: a CSS mask filled with the text
+  colour for one-colour marks, a plain image for Claude's orange.
+- ADR-0030 (amends 0029); chapter 14 updated.
+
+**Checked:** `make test` (new: `TestModels`, `TestAdminUsedModels`),
+`pnpm --dir web typecheck`, `make build`. In a browser with only
+`ANTHROPIC_API_KEY` set: the model box shows a real `anthropic/...` name
+and every logo draws in the theme colour.
+
+**Learned:** a CSS mask turns any one-colour SVG file into something that
+behaves like an icon font (it takes `currentColor`), without putting the
+file in the JavaScript bundle. The mask image is fetched like any image,
+so `img-src 'self'` already allows it.
+
+**Next:** catalog models are sorted by name, so the default can be an old
+model on a provider nobody has used yet; a release date from models.dev
+would allow "newest first".
+

@@ -1,17 +1,17 @@
-import type { LucideIcon } from "lucide-react";
+import { Bot } from "lucide-react";
 import {
-  Asterisk,
-  Bot,
-  BotMessageSquare,
-  Braces,
-  Feather,
-  MessagesSquare,
-  MousePointerClick,
-  Pi,
-  Rabbit,
-  SquareCode,
-  SquareTerminal,
-} from "lucide-react";
+  AiderLogo,
+  ClaudeCodeLogo,
+  ClineLogo,
+  CodexLogo,
+  CopilotLogo,
+  HermesLogo,
+  KiloCodeLogo,
+  OpenCodeLogo,
+  PiLogo,
+  RooCodeLogo,
+  type AgentIcon,
+} from "@/components/agent-logos";
 
 /** What every snippet is filled in with. */
 export interface AgentContext {
@@ -34,7 +34,7 @@ export interface AgentStep {
 export interface Agent {
   id: string;
   name: string;
-  icon: LucideIcon;
+  icon: AgentIcon;
   steps: (c: AgentContext) => AgentStep[];
 }
 
@@ -76,7 +76,7 @@ export const AGENTS: Agent[] = [
   {
     id: "claude-code",
     name: "Claude Code",
-    icon: Asterisk,
+    icon: ClaudeCodeLogo,
     steps: (c) => [
       {
         title: "Open settings.json",
@@ -109,7 +109,7 @@ export const AGENTS: Agent[] = [
   {
     id: "pi",
     name: "Pi",
-    icon: Pi,
+    icon: PiLogo,
     steps: (c) => [
       {
         title: "Open models.json",
@@ -146,7 +146,7 @@ export const AGENTS: Agent[] = [
   {
     id: "opencode",
     name: "OpenCode",
-    icon: SquareCode,
+    icon: OpenCodeLogo,
     steps: (c) => {
       const alias = shortName(c.model);
       return [
@@ -181,7 +181,7 @@ export const AGENTS: Agent[] = [
   {
     id: "kilo-code",
     name: "Kilo Code",
-    icon: SquareTerminal,
+    icon: KiloCodeLogo,
     steps: (c) => [
       {
         title: "Add a custom provider",
@@ -201,7 +201,7 @@ export const AGENTS: Agent[] = [
   {
     id: "hermes",
     name: "Hermes",
-    icon: Feather,
+    icon: HermesLogo,
     steps: (c) => [
       {
         title: "Run the setup, or edit the config",
@@ -220,7 +220,7 @@ export const AGENTS: Agent[] = [
   {
     id: "copilot",
     name: "GitHub Copilot",
-    icon: BotMessageSquare,
+    icon: CopilotLogo,
     steps: (c) => [
       {
         title: "Add a custom endpoint",
@@ -259,20 +259,20 @@ export const AGENTS: Agent[] = [
   {
     id: "cline",
     name: "Cline",
-    icon: MousePointerClick,
+    icon: ClineLogo,
     steps: (c) => openAICompatibleForm(c, "https://docs.cline.bot/provider-config/openai-compatible"),
   },
   {
     id: "roo-code",
     name: "Roo Code",
-    icon: Rabbit,
+    icon: RooCodeLogo,
     steps: (c) =>
       openAICompatibleForm(c, "https://roocodeinc.github.io/Roo-Code/providers/openai-compatible/"),
   },
   {
     id: "aider",
     name: "Aider",
-    icon: MessagesSquare,
+    icon: AiderLogo,
     steps: (c) => [
       {
         title: "Set the gateway in your shell",
@@ -296,7 +296,7 @@ export const AGENTS: Agent[] = [
   {
     id: "codex",
     name: "Codex CLI",
-    icon: Braces,
+    icon: CodexLogo,
     steps: () => [
       {
         title: "Not supported yet",

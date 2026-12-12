@@ -1,6 +1,6 @@
 # 0029. A Connect page with per-agent setup steps, built in the browser
 
-- Status: Accepted
+- Status: Accepted, amended by [0030](0030-connect-placeholder-and-logos.md)
 - Date: 2026-12-12
 - Learn: [14 The admin UI](../../learn/14-the-admin-ui.md), section
   "Connecting an app"

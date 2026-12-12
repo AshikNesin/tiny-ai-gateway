@@ -114,6 +114,22 @@ func (t *Table) Lookup(provider, model string) (config.Price, bool) {
 	return config.Price{}, false
 }
 
+// Models lists the priced models of one provider, sorted by name. The
+// admin page offers them as model names on the Connect page.
+func (t *Table) Models(provider string) []string {
+	if id, ok := aliases[provider]; ok {
+		provider = id
+	}
+	out := []string{}
+	for k := range t.prices {
+		if m, ok := strings.CutPrefix(k, provider+"/"); ok {
+			out = append(out, m)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // stripDate removes a trailing "-20251001" or "-2025-10-01".
 func stripDate(m string) (string, bool) {
 	if i := len(m) - 9; i > 0 && m[i] == '-' && digits(m[i+1:]) {
@@ -226,6 +242,9 @@ func NewCatalog() *Catalog {
 func (c *Catalog) Lookup(provider, model string) (config.Price, bool) {
 	return c.t.Load().Lookup(provider, model)
 }
+
+// Models lists the priced models of one provider, sorted by name.
+func (c *Catalog) Models(provider string) []string { return c.t.Load().Models(provider) }
 
 // Len returns how many models the current table prices.
 func (c *Catalog) Len() int { return c.t.Load().Len() }
