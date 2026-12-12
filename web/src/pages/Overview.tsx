@@ -139,7 +139,8 @@ function GetStarted() {
     {
       done: recent.some((r) => r.key_id !== "admin"),
       title: "Send a request",
-      help: "Point an app at the gateway, or try the curl command shown after creating a key.",
+      help: "Point a coding agent or app at the gateway: pick it on the Connect page and copy the steps.",
+      action: { label: "Connect an app", to: "/connect" },
     },
   ];
   if (steps.every((s) => s.done)) return null;

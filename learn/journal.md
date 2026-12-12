@@ -623,3 +623,42 @@ once rows carry large bodies, so it needs a byte limit too.
 
 **Next:** see whether 256 KiB cuts most real agent prompts; if so, make the
 cap a setting. Perhaps store the provider-side request on unified routes.
+
+## 2026-12-12: a Connect page for coding agents
+
+**Why:** the owner wanted to point other apps (Pi, Claude Code, OpenCode...)
+at the gateway quickly. The only help was three generic snippets shown
+once after creating a key, so every agent meant a trip to its docs.
+
+**Done:**
+
+- `web/src/lib/agents.ts`: one object per agent (Claude Code, Pi,
+  OpenCode, Kilo Code, Hermes, GitHub Copilot, Cline, Roo Code, Aider,
+  Codex CLI, Other), each a function from `{base, key, model}` to numbered
+  steps with snippets and a docs link. Formats checked against each
+  agent's docs on this date.
+- `web/src/components/ConnectAgents.tsx`: search, a tile grid folded after
+  six, and the picked agent's steps. `Snippet` folds long text ("Show N
+  more lines"); copy still takes all of it.
+- `web/src/pages/Connect.tsx` at `/connect`, in the sidebar: paste a key
+  (page memory only) and pick a model; the "Key created" dialog uses the
+  same picker with the new secret. The Overview checklist's last step links
+  to it. `howToUse` in `lib/snippets.ts` is gone.
+- ADR-0029; chapter 14 gained "Connecting an app", two Try-it items and a
+  Check-yourself question; glossary: base URL; DESIGN and README updated.
+
+**Checked:** `pnpm --dir web typecheck`, `make web`, `make test`. By hand in
+a browser: the page renders, a pasted key and the model fill every
+snippet, switching agents works.
+
+**Learned:** every agent wants the same three facts (base URL, key,
+model), only in a different file shape, so a template per agent is enough.
+Codex CLI dropped Chat Completions and now speaks only the Responses API,
+so it cannot use the gateway today; its entry says so instead of showing a
+config that would fail. Claude Code's `/model` picker only lists gateway
+models whose name contains "claude" or "anthropic".
+
+**Next:** try each snippet against a real install (OpenCode's new
+`providers` format and Hermes were taken from docs, not run). Consider
+`/v1/responses` so Codex can connect.
+
