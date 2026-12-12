@@ -11,8 +11,27 @@ export function baseURL(): string {
 
 /** A model name that works right now, for the setup snippets. */
 export function exampleModel(cfg: ConfigAll | undefined): string {
-  if (cfg?.routes.length) return cfg.routes[0].name;
-  if (cfg?.models.length) return cfg.models[0].name;
+  const first = modelChoices(cfg)[0];
+  if (first) return first;
   if (cfg?.providers.length) return `${cfg.providers[0].name}/<model>`;
   return "<provider>/<model>";
+}
+
+/**
+ * Model names that work as they are, best first: routes, configured models,
+ * what apps sent lately, then every provider/model the pricing catalog knows
+ * for an enabled provider. The last two need no config, so even a fresh
+ * install offers a real name.
+ */
+export function modelChoices(cfg: ConfigAll | undefined): string[] {
+  if (!cfg) return [];
+  const catalog = Object.entries(cfg.provider_models ?? {}).flatMap(([p, ms]) => ms.map((m) => `${p}/${m}`));
+  return [
+    ...new Set([
+      ...cfg.routes.map((r) => r.name),
+      ...cfg.models.map((m) => m.name),
+      ...(cfg.used_models ?? []),
+      ...catalog,
+    ]),
+  ];
 }

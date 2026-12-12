@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ashiknesin/tiny-ai-gateway/internal/upstream"
 )
@@ -225,5 +226,31 @@ func TestAdminRefusesCrossSiteRequests(t *testing.T) {
 	}
 	if c := send("localhost:8080", "application/json"); c != 200 {
 		t.Fatalf("the page's own request: %d", c)
+	}
+}
+
+func TestAdminUsedModels(t *testing.T) {
+	g := newGateway(t)
+	// One request by a configured model's name, one by provider/model.
+	for _, model := range []string{"claude", "oai/mock_tokens9"} {
+		if r := g.post(t, "/v1/chat/completions", g.key, chatBody(model, false)); r.StatusCode != 200 {
+			t.Fatalf("chat %s: %d", model, r.StatusCode)
+		}
+	}
+	for i := 0; i < 200; i++ { // rows are written in the background
+		if rows, _ := g.db.RecentRequests(2, ""); len(rows) == 2 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	_, f := g.adminCall(t, "GET", "/api/config/all", "")
+	used, _ := json.Marshal(f["used_models"])
+	// The configured model keeps its short name; the other is sendable as is.
+	if !strings.Contains(string(used), `"claude"`) || !strings.Contains(string(used), `"oai/mock_tokens9"`) {
+		t.Fatalf("used_models: %s", used)
+	}
+	// Providers the pricing catalog knows get model names to suggest.
+	if _, ok := f["provider_models"].(map[string]any); !ok {
+		t.Fatalf("provider_models: %v", f["provider_models"])
 	}
 }

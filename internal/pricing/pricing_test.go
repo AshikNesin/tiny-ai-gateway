@@ -92,3 +92,19 @@ func TestCatalogDownload(t *testing.T) {
 		t.Fatal("the downloaded table did not replace the built-in one")
 	}
 }
+
+func TestModels(t *testing.T) {
+	tb, err := Parse([]byte(sample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(tb.Models("anthropic"), ","); got != "claude-haiku-4-5" {
+		t.Errorf("anthropic: %q (a model with no price is left out)", got)
+	}
+	if got := strings.Join(tb.Models("gemini"), ","); got != "gemini-x" {
+		t.Errorf("gemini via its alias: %q", got)
+	}
+	if got := tb.Models("nobody"); len(got) != 0 {
+		t.Errorf("unknown provider: %v", got)
+	}
+}

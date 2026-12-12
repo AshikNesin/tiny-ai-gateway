@@ -174,6 +174,10 @@ export interface ConfigAll {
   routes: RouteEntry[];
   settings: Settings;
   unpriced: Unpriced[];
+  /** Names apps sent in the last 30 days, most used first, ready to send again. */
+  used_models: string[];
+  /** Per enabled provider, the model names the pricing catalog knows. */
+  provider_models: Record<string, string[]>;
   catalog: CatalogEntry[];
   provider_kinds: string[];
   fallback_classes: string[];

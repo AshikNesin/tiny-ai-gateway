@@ -626,9 +626,9 @@ URL). The Connect page (ADR-0029) has setup steps per coding agent
 Aider, and "Other" for any OpenAI- or Anthropic-compatible app), defined
 as plain data in `web/src/lib/agents.ts`. Its snippets use the page's own
 origin (the page is served by the gateway, so that is the address clients
-use too), a model from the config, and a key the owner pastes; the key is
-kept in page memory only. A new key is shown once, with the same picker
-filled in with the real secret. Usage and Requests refresh every 5 seconds.
+use too), a model from the config, and a `<your-gateway-key>`
+placeholder (ADR-0030). Each agent shows its official logo. A new key is
+shown once, with the same picker filled in with the real secret. Usage and Requests refresh every 5 seconds.
 
 ## 11. Reliability
 

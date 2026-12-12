@@ -125,11 +125,16 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 	for _, name := range sortedNames(f.Routes) {
 		routes = append(routes, routeView{name, f.Routes[name], usedBy(f, keys, name)})
 	}
+	// Models used in the last 30 days, for "unpriced" and the Connect page.
+	// On error the page just shows fewer hints.
+	seen, _ := s.db.SeenModels(s.now().Add(-30 * 24 * time.Hour))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version": info.Version, "updated_at": info.UpdatedAt, "imported_from": info.ImportedFrom,
 		"providers": provs, "models": models, "routes": routes,
 		"settings":         config.Settings{AutoProviders: f.AutoProviders, Passthrough: f.Passthrough, Defaults: f.Defaults},
-		"unpriced":         s.unpriced(snap),
+		"unpriced":         s.unpriced(snap, seen),
+		"used_models":      usedModels(snap, seen),
+		"provider_models":  s.providerModels(snap),
 		"catalog":          catalogView(),
 		"provider_kinds":   []string{config.KindOpenAI, config.KindAnthropic, config.KindGemini},
 		"fallback_classes": []string{"rate_limited", "unavailable", "timeout", "connect", "upstream_auth", "context_length_exceeded"},
@@ -208,14 +213,46 @@ func providerUsedBy(f *config.File, name string) []string {
 	return out
 }
 
+// usedModels turns the models requests went to into names an app can send
+// on the unified API, most used first: the configured model's name when one
+// points at it, otherwise provider/model. The Connect page offers them, so a
+// fresh install with no models configured still gets a real name.
+func usedModels(snap *config.Snapshot, seen []db.SeenModel) []string {
+	out := []string{}
+	have := map[string]bool{}
+	for _, sm := range seen {
+		if snap.Providers[sm.Provider] == nil {
+			continue // a provider since removed
+		}
+		name := sm.Provider + "/" + sm.UpstreamModel
+		if m := snap.ModelForUpstream(sm.Provider, sm.UpstreamModel); m != nil {
+			name = m.Name
+		}
+		if !have[name] {
+			have[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// providerModels lists, per enabled provider, the model names the pricing
+// catalog knows for it. The Connect page suggests them as provider/model,
+// so a fresh install can offer a real name before any model is configured.
+func (s *Server) providerModels(snap *config.Snapshot) map[string][]string {
+	out := map[string][]string{}
+	for name := range snap.Providers {
+		if ms := s.prices.Models(name); len(ms) > 0 {
+			out[name] = ms
+		}
+	}
+	return out
+}
+
 // unpriced finds models used in the last 30 days that have no price: the
 // provider reported no cost, none is configured and none is in the pricing
 // catalog.
-func (s *Server) unpriced(snap *config.Snapshot) []unpriced {
-	seen, err := s.db.SeenModels(s.now().Add(-30 * 24 * time.Hour))
-	if err != nil {
-		return nil
-	}
+func (s *Server) unpriced(snap *config.Snapshot, seen []db.SeenModel) []unpriced {
 	out := []unpriced{}
 	for _, sm := range seen {
 		if snap.Providers[sm.Provider] == nil {
