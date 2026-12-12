@@ -73,6 +73,27 @@ type openAIUsage struct {
 	CompletionTokensDetails struct {
 		ReasoningTokens int `json:"reasoning_tokens"`
 	} `json:"completion_tokens_details"`
+	reportedCost
+}
+
+// reportedCost is the cost a provider puts next to the token counts. Only
+// OpenRouter sends one today: "cost", in credits worth one dollar each.
+// With BYOK (the caller's own provider key) "cost" is only OpenRouter's
+// fee, and the provider's charge is in cost_details.upstream_inference_cost.
+type reportedCost struct {
+	Cost        float64 `json:"cost"`
+	IsBYOK      bool    `json:"is_byok"`
+	CostDetails struct {
+		UpstreamInferenceCost float64 `json:"upstream_inference_cost"`
+	} `json:"cost_details"`
+}
+
+// usd returns the whole cost of the request in dollars; 0 if not reported.
+func (c reportedCost) usd() float64 {
+	if c.IsBYOK {
+		return c.Cost + c.CostDetails.UpstreamInferenceCost
+	}
+	return c.Cost
 }
 
 func (u *openAIUsage) canonical() schema.Usage {
@@ -80,7 +101,8 @@ func (u *openAIUsage) canonical() schema.Usage {
 		return schema.Usage{}
 	}
 	return schema.Usage{Input: u.PromptTokens, Output: u.CompletionTokens,
-		CachedInput: u.PromptTokensDetails.CachedTokens, Reasoning: u.CompletionTokensDetails.ReasoningTokens}
+		CachedInput: u.PromptTokensDetails.CachedTokens, Reasoning: u.CompletionTokensDetails.ReasoningTokens,
+		CostUSD: u.usd()}
 }
 
 // ParseChat keeps the body as-is (Raw) and also decodes it, for clients

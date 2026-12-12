@@ -44,6 +44,8 @@ export interface RequestRow {
   input_tokens: number;
   output_tokens: number;
   cost_usd: number;
+  /** config | provider | models.dev | none; empty for old rows and rows with no tokens. */
+  price_source: string;
   error_type: string;
   error_message: string;
   client_cancelled: boolean;

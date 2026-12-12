@@ -522,3 +522,52 @@ admin token, and exposed the reverse-proxy-on-loopback case.
 
 **Next:** consider requiring `TINY_AIGW_ADMIN_TOKEN` whenever the listen
 address is not loopback, as ADR-0025 did for the master key.
+
+
+## 2026-12-12: prices from the provider, then config, then models.dev
+
+**Asked:** how is cost tracked, and do we keep the provider's response? Then:
+use models.dev as a fallback for prices; refresh off by default; the
+provider's own cost is the source of truth.
+
+**Found:** responses are never stored (only token counts are read from
+them). Cost came only from a configured price, so every `provider/model`
+request and every passthrough call to an unconfigured model was recorded at
+$0 and never counted against a budget. OpenRouter's `usage.cost` was
+ignored.
+
+**Done:**
+
+- `internal/pricing`: reads models.dev's catalog shape, looks a price up by
+  provider and upstream model (`gemini` -> `google`, a trailing date retried
+  without it). A trimmed copy, 9,667 prices, is built into the binary
+  (`models.json`, one model per line); `make prices` (`cmd/pricegen`)
+  rebuilds it. `-pricing-refresh` / `TINY_AIGW_PRICING_REFRESH` re-downloads
+  it in the background (off by default, at least hourly, 64 MB limit,
+  atomic swap, failures keep the old table).
+- The provider's reported cost is parsed (`reportedCost`: OpenRouter's
+  `cost`, plus `upstream_inference_cost` with BYOK) in unified mode and by
+  the passthrough tap, into `schema.Usage.CostUSD`.
+- `Server.cost` picks the price when a request finishes: provider, then
+  config, then models.dev, then none. Migration 003 adds
+  `requests.price_source`.
+- The Models page lists as unpriced only models that none of the three
+  sources price; the Requests page shows the source on hover and "no price"
+  for `none`.
+- ADR-0027; chapter 09 gained "Where the price comes from"; glossary,
+  DESIGN, README, example config updated. The ADR index also gained the
+  missing row for 0026.
+
+**Checked:** `make test` (new: `TestPriceSources` for every source in
+unified and passthrough mode, `TestReportedCost`, `internal/pricing`
+tests), `pnpm --dir web typecheck`, `make web`; by hand, the built gateway
+in front of the mock: a dated Anthropic name and an OpenRouter model priced
+from models.dev, a reported cost recorded as `provider`, an unknown model as
+`none`.
+
+**Learned:** the order is a statement about trust: what the provider billed,
+then what the owner typed, then a public list. A list price ignores
+long-context tiers, so `price_source` matters for reading the numbers.
+
+**Next:** long-context tiered prices (models.dev's `context_over_200k`), and
+a way to point a custom provider name at a models.dev id.

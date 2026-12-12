@@ -1,0 +1,259 @@
+// Package pricing knows the list prices of models, taken from models.dev,
+// so the gateway can price a request to a model nobody configured a price
+// for. A copy of the list is built into the binary (models.json); an
+// optional background refresh replaces it with a fresh download.
+//
+// Prices here are the fallback. The cost a provider reports itself comes
+// first, then a price in the configuration. See
+// learn/09-usage-and-cost.md and ADR-0027.
+package pricing
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
+)
+
+// DefaultURL is models.dev's catalog of providers and models.
+const DefaultURL = "https://models.dev/api.json"
+
+// MaxBytes limits a downloaded catalog. The file was about 7 MB in
+// December 2026.
+const MaxBytes = 64 << 20
+
+//go:embed models.json
+var builtin []byte
+
+// Table maps a provider and model to a price. It is never changed after
+// Parse returns, so many goroutines can read it without locks.
+type Table struct {
+	prices map[string]config.Price // "provider/model"
+}
+
+// file is the part of models.dev's api.json the gateway reads. The
+// built-in models.json has the same shape, with everything but prices
+// left out.
+type file map[string]struct {
+	Models map[string]struct {
+		Cost *struct {
+			Input      float64  `json:"input"`
+			Output     float64  `json:"output"`
+			CacheRead  *float64 `json:"cache_read"`
+			CacheWrite *float64 `json:"cache_write"`
+		} `json:"cost"`
+	} `json:"models"`
+}
+
+// Parse reads a catalog in models.dev's shape. Models without a "cost"
+// are skipped. A missing cache price defaults to the input price, as it
+// does in gateway.yaml.
+func Parse(data []byte) (*Table, error) {
+	var f file
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("pricing: %w", err)
+	}
+	t := &Table{prices: map[string]config.Price{}}
+	for pid, p := range f {
+		for mid, m := range p.Models {
+			c := m.Cost
+			if c == nil {
+				continue
+			}
+			pr := config.Price{Input: c.Input, Output: c.Output, CachedInput: c.Input, CacheWrite: c.Input}
+			if c.CacheRead != nil {
+				pr.CachedInput = *c.CacheRead
+			}
+			if c.CacheWrite != nil {
+				pr.CacheWrite = *c.CacheWrite
+			}
+			t.prices[pid+"/"+mid] = pr
+		}
+	}
+	if len(t.prices) == 0 {
+		return nil, errors.New("pricing: the catalog lists no prices")
+	}
+	return t, nil
+}
+
+// Len returns how many models have a price.
+func (t *Table) Len() int { return len(t.prices) }
+
+// aliases maps a gateway provider name to its models.dev id where the
+// two differ. Every other provider is looked up by its own name, so a
+// provider named "groq" or "deepseek" finds its prices too.
+var aliases = map[string]string{"gemini": "google"}
+
+// Lookup returns the list price of a model on a provider. It tries the
+// name as given, then without a "models/" prefix (Gemini) and without a
+// trailing date ("claude-haiku-4-5-20251001" -> "claude-haiku-4-5").
+func (t *Table) Lookup(provider, model string) (config.Price, bool) {
+	if id, ok := aliases[provider]; ok {
+		provider = id
+	}
+	model = strings.TrimPrefix(model, "models/")
+	if p, ok := t.prices[provider+"/"+model]; ok {
+		return p, true
+	}
+	if base, ok := stripDate(model); ok {
+		p, ok := t.prices[provider+"/"+base]
+		return p, ok
+	}
+	return config.Price{}, false
+}
+
+// stripDate removes a trailing "-20251001" or "-2025-10-01".
+func stripDate(m string) (string, bool) {
+	if i := len(m) - 9; i > 0 && m[i] == '-' && digits(m[i+1:]) {
+		return m[:i], true
+	}
+	if i := len(m) - 11; i > 0 && m[i] == '-' && m[i+5] == '-' && m[i+8] == '-' &&
+		digits(m[i+1:i+5]) && digits(m[i+6:i+8]) && digits(m[i+9:]) {
+		return m[:i], true
+	}
+	return "", false
+}
+
+func digits(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// Encode writes the table in models.dev's shape, sorted, one model per
+// line, so a refreshed models.json shows up in git as a readable diff.
+func (t *Table) Encode() []byte {
+	keys := make([]string, 0, len(t.prices))
+	for k := range t.prices {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	type cost struct {
+		Input      float64 `json:"input"`
+		Output     float64 `json:"output"`
+		CacheRead  float64 `json:"cache_read"`
+		CacheWrite float64 `json:"cache_write"`
+	}
+	var b bytes.Buffer
+	b.WriteString("{")
+	last := ""
+	for i, k := range keys {
+		pid, mid, _ := strings.Cut(k, "/") // provider ids have no slash; model ids may
+		if pid != last {
+			if last != "" {
+				b.WriteString("\n}},")
+			}
+			name, _ := json.Marshal(pid)
+			fmt.Fprintf(&b, "\n%s:{\"models\":{", name)
+			last = pid
+		} else if i > 0 {
+			b.WriteString(",")
+		}
+		p := t.prices[k]
+		name, _ := json.Marshal(mid)
+		c, _ := json.Marshal(map[string]cost{"cost": {p.Input, p.Output, p.CachedInput, p.CacheWrite}})
+		fmt.Fprintf(&b, "\n%s:%s", name, c)
+	}
+	if last != "" {
+		b.WriteString("\n}}")
+	}
+	b.WriteString("\n}\n")
+	return b.Bytes()
+}
+
+// Builtin returns the table built into the binary.
+var Builtin = sync.OnceValue(func() *Table {
+	t, err := Parse(builtin)
+	if err != nil {
+		panic("pricing: built-in models.json: " + err.Error()) // caught by TestBuiltin
+	}
+	return t
+})
+
+// Download fetches and parses a catalog. The body is limited to MaxBytes.
+func Download(ctx context.Context, client *http.Client, url string) (*Table, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("pricing: download: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("pricing: download: %s answered %d", url, resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("pricing: download: %w", err)
+	}
+	if len(data) > MaxBytes {
+		return nil, fmt.Errorf("pricing: download: larger than %d bytes", MaxBytes)
+	}
+	return Parse(data)
+}
+
+// Catalog holds the current table. Lookups read an atomic pointer, so a
+// refresh never makes a request wait.
+type Catalog struct {
+	t atomic.Pointer[Table]
+}
+
+// NewCatalog returns a catalog that starts with the built-in table.
+func NewCatalog() *Catalog {
+	c := &Catalog{}
+	c.t.Store(Builtin())
+	return c
+}
+
+// Lookup returns the list price of a model on a provider.
+func (c *Catalog) Lookup(provider, model string) (config.Price, bool) {
+	return c.t.Load().Lookup(provider, model)
+}
+
+// Len returns how many models the current table prices.
+func (c *Catalog) Len() int { return c.t.Load().Len() }
+
+// Set replaces the table.
+func (c *Catalog) Set(t *Table) { c.t.Store(t) }
+
+// Refresh downloads the catalog now and then every interval until ctx is
+// done. A failed download is logged and the current table is kept. Prices
+// change rarely, so the interval is at least an hour: a typo like "1s"
+// must not hammer models.dev.
+func (c *Catalog) Refresh(ctx context.Context, url string, every time.Duration) {
+	every = max(every, time.Hour)
+	client := &http.Client{Timeout: time.Minute}
+	for {
+		dctx, cancel := context.WithTimeout(ctx, time.Minute)
+		t, err := Download(dctx, client, url)
+		cancel()
+		if err != nil {
+			slog.Warn("pricing: refresh failed; keeping the current prices", "err", err)
+		} else {
+			c.Set(t)
+			slog.Info("pricing: refreshed", "models", t.Len())
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/ashiknesin/tiny-ai-gateway/db"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/pricing"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
 	"github.com/ashiknesin/tiny-ai-gateway/web"
@@ -28,7 +29,8 @@ type Options struct {
 	Limits     *limits.Registry
 	Health     *reliability.Registry
 	Recorder   *usage.Recorder
-	AdminToken string // empty = admin API only from loopback
+	Prices     *pricing.Catalog // list prices for unconfigured models; nil = the built-in table
+	AdminToken string           // empty = admin API only from loopback
 	Version    string
 	UI         fs.FS // the built admin UI; nil = the one embedded from web/dist
 	Now        func() time.Time
@@ -41,6 +43,7 @@ type Server struct {
 	lim     *limits.Registry
 	health  *reliability.Registry
 	rec     *usage.Recorder
+	prices  *pricing.Catalog
 	budget  *reliability.Budget
 	m       *metrics
 	token   string
@@ -53,7 +56,7 @@ type Server struct {
 
 // New builds a Server.
 func New(o Options) *Server {
-	s := &Server{st: o.State, db: o.DB, lim: o.Limits, health: o.Health, rec: o.Recorder,
+	s := &Server{st: o.State, db: o.DB, lim: o.Limits, health: o.Health, rec: o.Recorder, prices: o.Prices,
 		budget: reliability.NewBudget(), token: o.AdminToken, version: o.Version, ui: o.UI, now: o.Now}
 	if s.ui == nil {
 		s.ui = web.Dist()
@@ -63,6 +66,9 @@ func New(o Options) *Server {
 	}
 	if s.health == nil {
 		s.health = &reliability.Registry{}
+	}
+	if s.prices == nil {
+		s.prices = pricing.NewCatalog()
 	}
 	s.m = newMetrics(s)
 	return s

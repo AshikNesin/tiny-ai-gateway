@@ -67,6 +67,10 @@ type Timeouts struct{ Connect, Headers, Idle, Total time.Duration }
 // Price is USD per million tokens.
 type Price struct{ Input, Output, CachedInput, CacheWrite float64 }
 
+// IsSet reports whether a price was given. An all-zero price means "not
+// configured", so the gateway looks for one elsewhere (ADR-0027).
+func (p Price) IsSet() bool { return p.Input > 0 || p.Output > 0 }
+
 // Caps lists what a model supports.
 type Caps struct{ Tools, Vision, Reasoning, Embedding bool }
 

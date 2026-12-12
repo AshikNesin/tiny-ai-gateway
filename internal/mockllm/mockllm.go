@@ -13,6 +13,8 @@
 //	mock_err10                       send an in-stream error after 10 tokens
 //	mock_slowheaders500              wait 500ms before response headers
 //	mock_tool                        answer with a tool call
+//	mock_cost1500                    report usage.cost of $0.0015 (in
+//	                                 millionths of a dollar), as OpenRouter does
 //
 // See learn/13-testing.md.
 package mockllm
@@ -43,6 +45,7 @@ type Options struct {
 	Err         int
 	SlowHeaders time.Duration
 	Tool        bool
+	Cost        int // millionths of a dollar reported as usage.cost; 0 = none
 }
 
 // ParseOptions reads options from a model name.
@@ -77,6 +80,8 @@ func ParseOptions(model string) Options {
 			o.Err = n
 		} else if n, ok := num("slowheaders"); ok {
 			o.SlowHeaders = time.Duration(n) * time.Millisecond
+		} else if n, ok := num("cost"); ok {
+			o.Cost = n
 		} else if f == "tool" {
 			o.Tool = true
 		}
@@ -262,6 +267,9 @@ func (s *Server) openAIChat(w http.ResponseWriter, r *http.Request) {
 		finish = "tool_calls"
 	}
 	usage := map[string]any{"prompt_tokens": input, "completion_tokens": o.Tokens, "total_tokens": input + o.Tokens}
+	if o.Cost > 0 {
+		usage["cost"] = float64(o.Cost) / 1e6
+	}
 	if !in.Stream {
 		msg := map[string]any{"role": "assistant", "content": text(o.Tokens)}
 		if o.Tool {

@@ -228,3 +228,19 @@ func TestUsageTap(t *testing.T) {
 		t.Fatalf("tail %+v", u)
 	}
 }
+
+func TestReportedCost(t *testing.T) {
+	// OpenRouter: "cost" is the whole charge, except with BYOK, where the
+	// provider's own charge is added.
+	for body, want := range map[string]float64{
+		`{"usage":{"prompt_tokens":1,"completion_tokens":1,"cost":0.002}}`:                                                                0.002,
+		`{"usage":{"prompt_tokens":1,"completion_tokens":1,"cost":0.001,"is_byok":true,"cost_details":{"upstream_inference_cost":0.01}}}`: 0.011,
+		`{"usage":{"prompt_tokens":1,"completion_tokens":1}}`:                                                                             0,
+	} {
+		tap := NewUsageTap("openai_compatible")
+		tap.Feed([]byte(body))
+		if u, _ := tap.Usage(); u.CostUSD != want {
+			t.Errorf("%s: %v, want %v", body, u.CostUSD, want)
+		}
+	}
+}

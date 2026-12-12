@@ -16,6 +16,25 @@ function ErrorCell({ r }: { r: RequestRow }) {
   );
 }
 
+/** Where a cost came from (ADR-0027); shown on hover. */
+const priceNote: Record<string, string> = {
+  config: "Price from the model's configuration",
+  provider: "Cost reported by the provider",
+  "models.dev": "List price from models.dev",
+  none: "No price known, so recorded as $0. Add one on the Models page.",
+};
+
+function CostCell({ r }: { r: RequestRow }) {
+  const note = priceNote[r.price_source];
+  if (r.price_source === "none")
+    return (
+      <span className="text-muted-foreground" title={note}>
+        no price
+      </span>
+    );
+  return <span title={note}>{usd(r.cost_usd)}</span>;
+}
+
 export function Requests() {
   const list = useRequests(200);
   const { data: gatewayKeys } = useKeys();
@@ -58,7 +77,7 @@ export function Requests() {
           { header: "Total ms", cell: (r) => num(r.total_ms), className: right },
           { header: "In", cell: (r) => num(r.input_tokens), className: right },
           { header: "Out", cell: (r) => num(r.output_tokens), className: right },
-          { header: "Cost", cell: (r) => usd(r.cost_usd), className: right },
+          { header: "Cost", cell: (r) => <CostCell r={r} />, className: right },
           { header: "Error", cell: (r) => <ErrorCell r={r} /> },
         ]}
       />

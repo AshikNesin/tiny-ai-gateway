@@ -43,6 +43,7 @@ type tapUsage struct {
 	OutputDetail struct {
 		ReasoningTokens int `json:"reasoning_tokens"`
 	} `json:"output_tokens_details"`
+	reportedCost
 }
 
 type tapEnvelope struct {
@@ -110,6 +111,7 @@ func (t *UsageTap) add(u *tapUsage) {
 		c = schema.Usage{Input: u.InputTokens, Output: u.OutputTokens,
 			CachedInput: u.InputDetail.CachedTokens, Reasoning: u.OutputDetail.ReasoningTokens}
 	}
+	c.CostUSD = u.usd()
 	t.merge(c)
 }
 
@@ -123,6 +125,7 @@ func (t *UsageTap) merge(c schema.Usage) {
 	t.u.CachedInput = max(t.u.CachedInput, c.CachedInput)
 	t.u.CacheWrite = max(t.u.CacheWrite, c.CacheWrite)
 	t.u.Reasoning = max(t.u.Reasoning, c.Reasoning)
+	t.u.CostUSD = max(t.u.CostUSD, c.CostUSD)
 }
 
 // FeedTail finds the last "usageMetadata" object in buf. Gemini's

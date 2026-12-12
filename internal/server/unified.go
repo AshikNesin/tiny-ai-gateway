@@ -184,7 +184,7 @@ func (s *Server) unifiedChat(w http.ResponseWriter, r *http.Request, format stri
 // written to the client, so a failure here can still be retried.
 func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, req *schema.ChatRequest, d *config.Deployment, h *reliability.Health) (bool, *schema.UpstreamError) {
 	m := d.Model
-	c.row.Provider, c.row.UpstreamModel, c.price = m.Provider.Name, m.Upstream, &m.Price
+	c.row.Provider, c.row.UpstreamModel, c.model = m.Provider.Name, m.Upstream, m
 	ad := provider.For(m.Provider.Kind)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -405,7 +405,7 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 	}
 	try := func(ctx context.Context, d *config.Deployment, h *reliability.Health) (bool, *schema.UpstreamError) {
 		m := d.Model
-		c.row.Provider, c.row.UpstreamModel, c.price = m.Provider.Name, m.Upstream, &m.Price
+		c.row.Provider, c.row.UpstreamModel, c.model = m.Provider.Name, m.Upstream, m
 		ad := provider.For(m.Provider.Kind)
 		upReq, err := ad.Embeddings(ctx, m, d.Key.Secret, body)
 		if err != nil {

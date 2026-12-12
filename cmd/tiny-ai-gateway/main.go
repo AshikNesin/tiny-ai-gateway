@@ -32,6 +32,7 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/db"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/pricing"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/secret"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/server"
@@ -78,6 +79,21 @@ func env(name, def string) string {
 	return def
 }
 
+// envDuration is env for a duration flag. A value that does not parse
+// falls back to def, and flag parsing reports nothing; so it is logged.
+func envDuration(name string, def time.Duration) time.Duration {
+	v := os.Getenv("TINY_AIGW_" + name)
+	if v == "" {
+		return def
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		slog.Warn("ignoring TINY_AIGW_"+name, "value", v, "err", err)
+		return def
+	}
+	return d
+}
+
 type common struct {
 	config, db *string
 }
@@ -103,6 +119,9 @@ func serve(args []string) error {
 	c := commonFlags(fs)
 	addr := fs.String("addr", env("ADDR", ":8080"), "listen address; the admin page is at /admin/ (TINY_AIGW_ADDR)")
 	logRequests := fs.Bool("log-requests", env("LOG_REQUESTS", "true") == "true", "print one JSON line per request (TINY_AIGW_LOG_REQUESTS)")
+	pricesEvery := fs.Duration("pricing-refresh", envDuration("PRICING_REFRESH", 0),
+		"download fresh list prices this often, e.g. 24h; 0 = use the prices built into the binary (TINY_AIGW_PRICING_REFRESH)")
+	pricesURL := fs.String("pricing-url", env("PRICING_URL", pricing.DefaultURL), "where -pricing-refresh downloads prices from (TINY_AIGW_PRICING_URL)")
 	fs.Parse(args)
 	if err := secret.RequireMasterKey(); err != nil {
 		return err
@@ -142,6 +161,10 @@ func serve(args []string) error {
 	go rec.Run(bg)
 	go st.Watch(ctx)
 	go prune(ctx, d, st)
+	prices := pricing.NewCatalog()
+	if *pricesEvery > 0 {
+		go prices.Refresh(ctx, *pricesURL, *pricesEvery)
+	}
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
 	go func() {
@@ -160,7 +183,7 @@ func serve(args []string) error {
 	srv := &http.Server{Addr: *addr, ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
 	s := server.New(server.Options{State: st, DB: d, Limits: lim, Health: &reliability.Registry{}, Recorder: rec,
-		AdminToken: token, Version: version})
+		Prices: prices, AdminToken: token, Version: version})
 	srv.Handler = s.Handler()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
