@@ -131,6 +131,35 @@ Configuration dialogs (`ConfigDialog`) keep a refusal inside the dialog
 instead, so nothing typed is lost when the gateway answers 409 ("changed by
 someone else") or 422 ("a model on an unknown provider").
 
+### Connecting an app
+
+A gateway nobody points at does nothing. Every client needs the same three
+facts: the **base URL** (the address its API calls start with), a key, and
+a model name. What differs is *where* each one wants them. Claude Code reads
+environment variables from `~/.claude/settings.json`; Pi reads a
+`models.json`; OpenCode reads an `opencode.json`; an editor extension has a
+settings form. The facts are the same; only the shape of the file changes.
+
+So the Connect page (`web/src/pages/Connect.tsx`, ADR-0029) treats each
+agent as a small **template**: a function that takes `{base, key, model}`
+and returns numbered steps, some with text to paste. They live in
+`web/src/lib/agents.ts`, one object per agent. The picker
+(`web/src/components/ConnectAgents.tsx`) only draws them.
+
+Where do the three facts come from?
+
+- **Base URL**: `location.origin`. The page is served by the gateway itself
+  (ADR-0026), so whatever address the browser used is one apps can use too,
+  also behind a reverse proxy. OpenAI-style clients add `/v1`; Anthropic
+  SDKs add `/v1/messages` themselves, so they get the origin alone.
+- **Key**: the gateway keeps only a hash of each key (chapter 06), so it
+  cannot put a real key into a snippet later. Right after creating a key,
+  the "Key created" dialog has the secret and fills it in. On the Connect
+  page you paste one; it stays in the page's memory (React state) and is
+  gone on reload. It is never written to `localStorage` or the URL.
+- **Model**: any route or model from the config, or a `provider/model`
+  name. The box suggests the configured ones.
+
 ### The admin token in the browser
 
 The admin API wants `Authorization: Bearer <token>` when
@@ -245,12 +274,18 @@ Reloading the Keys page:
    run `make build`, and open http://127.0.0.1:8080/admin/. The page is
    blank; the network panel shows which requests failed and what the
    gateway answered. Put `base` back.
-7. Break the policy on purpose: in the browser console on the admin page,
+7. Connect an agent: create a key, pick "Pi" (or your agent) in the "Key
+   created" dialog, and follow the steps. Then open the Requests page and
+   find the request the agent sent. Which model name did it use?
+8. Add an agent yourself: copy the "Other" entry in `web/src/lib/agents.ts`,
+   give it a new `id` and `name`, run `make web-dev`, and search for it on
+   the Connect page.
+9. Break the policy on purpose: in the browser console on the admin page,
    run `eval("1+1")`. Read the error.
-8. Read a stream: turn on "Bodies" for a key, send one streamed and one
-   plain request with it, and open each on the Requests page. Compare the
-   Response tab (raw) with the Conversation tab. Then filter to "Errors
-   only", copy the address, and open it in a new tab.
+10. Read a stream: turn on "Bodies" for a key, send one streamed and one
+    plain request with it, and open each on the Requests page. Compare the
+    Response tab (raw) with the Conversation tab. Then filter to "Errors
+    only", copy the address, and open it in a new tab.
 
 ## Check yourself
 
@@ -269,7 +304,9 @@ Reloading the Keys page:
    `/admin/api/keys`. Which line makes the two meet?
 7. Name one thing the Content-Security-Policy stops that React's escaping
    alone does not.
-8. Why does the key filter go to the server, but "errors only" does not?
+8. Why can the Connect page not show your existing keys' secrets, and why
+   does it not remember the one you pasted?
+9. Why does the key filter go to the server, but "errors only" does not?
    What would the count say if both were done in the browser?
 
 ## Go deeper

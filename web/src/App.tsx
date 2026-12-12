@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   List,
   Network,
+  Plug,
   Server,
   Settings as SettingsIcon,
 } from "lucide-react";
@@ -21,6 +22,7 @@ import { selectAuthStatus, useAuthStore } from "@groot/shell/store/auth";
 import { Login } from "@/pages/auth/Login";
 import { Overview } from "@/pages/Overview";
 import { Keys } from "@/pages/Keys";
+import { Connect } from "@/pages/Connect";
 import { Requests } from "@/pages/Requests";
 import { Providers } from "@/pages/Providers";
 import { Models } from "@/pages/Models";
@@ -43,6 +45,7 @@ const pageFallback = (
 const PAGES: Array<NavDestination & { element: ReactNode; path?: string }> = [
   { label: "Overview", icon: LayoutDashboard, to: "/overview", primary: true, element: <Overview /> },
   { label: "Keys", icon: KeyRound, to: "/keys", primary: true, element: <Keys /> },
+  { label: "Connect", icon: Plug, to: "/connect", primary: true, element: <Connect /> },
   { label: "Requests", icon: List, to: "/requests", primary: true, element: <Requests /> },
   { label: "Providers", icon: Server, to: "/providers", primary: true, element: <Providers /> },
   { label: "Models", icon: Boxes, to: "/models", primary: true, element: <Models /> },

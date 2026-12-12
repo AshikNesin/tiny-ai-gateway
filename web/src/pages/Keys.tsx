@@ -26,13 +26,13 @@ import { Text } from "@groot/ui/typography";
 import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { useAction } from "@groot/shell/lib/feedback";
 import { CopyField } from "@/components/copy";
-import { Snippet } from "@/components/Snippet";
+import { ConnectAgents } from "@/components/ConnectAgents";
 import { TableCard } from "@/components/TableCard";
 import { gw, keys, useConfig, useKeys } from "@/lib/api";
 import { compact, formatDateTime, fromNow, usd } from "@/lib/format";
 import type { GatewayKey } from "@/lib/types";
 import { useLogBodies } from "@/lib/useLogBodies";
-import { exampleModel, howToUse } from "@/lib/snippets";
+import { exampleModel } from "@/lib/snippets";
 
 export function Keys() {
   const list = useKeys();
@@ -255,9 +255,7 @@ function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
             </DialogHeader>
             <div className="min-w-0 space-y-4">
               <CopyField value={secret} what="Key" />
-              {howToUse(cfg, secret).map(([label, text]) => (
-                <Snippet key={label} label={label} text={text} />
-              ))}
+              <ConnectAgents apiKey={secret} model={exampleModel(cfg)} />
               {exampleModel(cfg).includes("<model>") && (
                 <Text variant="meta" className="block">
                   Replace &lt;model&gt; with one of the provider's model names, or add a model or
