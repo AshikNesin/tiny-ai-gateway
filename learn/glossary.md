@@ -69,6 +69,7 @@ appears in a chapter.
 | Master key | The secret (`TINY_AIGW_SECRET_KEY`) that encrypts stored provider keys; required to start, never stored itself | 12 |
 | Mock (`mockllm`) | A fake provider with controllable timing and failures | 11 |
 | models.dev | An open catalog of AI providers and models with their list prices; the gateway's fallback price source | 09 |
+| Nested route | A route inside another: the parent draws a frame once (the Settings menu) and an `<Outlet/>` where the child page goes, so moving between children redraws only the child | 14 |
 | Non-modal | A panel or dialog that leaves the rest of the page usable while it is open; a modal one blocks the page until it is closed | 14 |
 | Nonce | A number used once: random bytes that make each encryption of the same data different | 12 |
 | Open-loop load | Load sent on a fixed schedule whatever the server's speed, which avoids coordinated omission | 11 |

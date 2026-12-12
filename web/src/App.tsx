@@ -1,14 +1,17 @@
 import { lazy, Suspense, useEffect, useMemo, type ReactNode } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
   Boxes,
+  Download,
+  Gauge,
   GitFork,
   KeyRound,
   LayoutDashboard,
   List,
   MessagesSquare,
   Network,
+  Palette,
   Plug,
   Server,
   Settings as SettingsIcon,
@@ -28,15 +31,19 @@ import { Providers } from "@/pages/Providers";
 import { Models } from "@/pages/Models";
 import { Routes as RoutesPage } from "@/pages/Routes";
 import { StatusPage } from "@/pages/Status";
+import { TopNav } from "@/components/TopNav";
+import { SettingsShell, type SettingsPage } from "@/pages/settings/SettingsShell";
 import { useConfig } from "@/lib/api";
 
 // Route-level code splitting: settings and the playground are off the main
 // path, and the Requests page (query language, JSON viewer) is the heaviest one.
 const Requests = lazy(() => import("@/pages/Requests").then((m) => ({ default: m.Requests })));
 const Playground = lazy(() => import("@/pages/Playground").then((m) => ({ default: m.Playground })));
-const GatewaySettingsPage = lazy(() =>
-  import("@/pages/settings/GatewaySettings").then((m) => ({ default: m.GatewaySettingsPage })),
-);
+const settingsPage = (name: "LimitsPage" | "BackupPage" | "AppearancePage") =>
+  lazy(() => import("@/pages/settings/GatewaySettings").then((m) => ({ default: m[name] })));
+const LimitsPage = settingsPage("LimitsPage");
+const BackupPage = settingsPage("BackupPage");
+const AppearancePage = settingsPage("AppearancePage");
 
 const pageFallback = (
   <div className="flex min-h-[50dvh] items-center justify-center">
@@ -44,31 +51,36 @@ const pageFallback = (
   </div>
 );
 
-/** Every page with a place in the navigation: a route, a sidebar row or account-menu row, and a ⌘K entry. */
-const PAGES: Array<NavDestination & { element: ReactNode; path?: string }> = [
+/** The pages in the top navbar. */
+const MAIN: Array<NavDestination & { element: ReactNode }> = [
   { label: "Overview", icon: LayoutDashboard, to: "/overview", primary: true, element: <Overview /> },
-  { label: "Keys", icon: KeyRound, to: "/keys", primary: true, element: <Keys /> },
-  { label: "Connect", icon: Plug, to: "/connect", primary: true, element: <Connect /> },
-  { label: "Playground", icon: MessagesSquare, to: "/playground", primary: true, element: <Playground /> },
   { label: "Requests", icon: List, to: "/requests", primary: true, element: <Requests /> },
-  { label: "Providers", icon: Server, to: "/providers", primary: true, element: <Providers /> },
-  { label: "Models", icon: Boxes, to: "/models", primary: true, element: <Models /> },
-  { label: "Routes", icon: GitFork, to: "/routes", primary: true, element: <RoutesPage /> },
-  { label: "Status", icon: Activity, to: "/status", primary: true, element: <StatusPage /> },
-  {
-    label: "Settings",
-    icon: SettingsIcon,
-    to: "/settings",
-    path: "/settings/*",
-    fullPage: true,
-    shortcut: "mod+,",
-    element: <GatewaySettingsPage />,
-  },
+];
+
+/** Everything else lives under Settings (`/settings/<id>`), grouped in its menu. */
+const SETTINGS: Array<SettingsPage & { element: ReactNode }> = [
+  { id: "keys", label: "Keys", icon: KeyRound, group: "Access", element: <Keys /> },
+  { id: "connect", label: "Connect", icon: Plug, group: "Access", element: <Connect /> },
+  { id: "playground", label: "Playground", icon: MessagesSquare, group: "Access", element: <Playground /> },
+  { id: "providers", label: "Providers", icon: Server, group: "Routing", element: <Providers /> },
+  { id: "models", label: "Models", icon: Boxes, group: "Routing", element: <Models /> },
+  { id: "routes", label: "Routes", icon: GitFork, group: "Routing", element: <RoutesPage /> },
+  { id: "status", label: "Status", icon: Activity, group: "Gateway", element: <StatusPage /> },
+  { id: "limits", label: "Limits", icon: Gauge, group: "Gateway", element: <LimitsPage /> },
+  { id: "backup", label: "Backup", icon: Download, group: "Gateway", element: <BackupPage /> },
+  { id: "appearance", label: "Appearance", icon: Palette, group: "Personal", element: <AppearancePage /> },
+];
+
+/** Every destination is a ⌘K command; Settings also answers ⌘,. */
+const NAV: NavDestination[] = [
+  ...MAIN,
+  { label: "Settings", icon: SettingsIcon, to: "/settings", shortcut: "mod+," },
+  ...SETTINGS.map(({ id, label, icon }) => ({ label, icon, to: `/settings/${id}` })),
 ];
 
 const SHELL_CONFIG: ShellConfig = {
   brand: { label: "tiny-ai-gateway", icon: Network, to: "/overview" },
-  nav: PAGES,
+  nav: NAV,
 };
 
 /** The shell layout plus a ⌘K group that jumps to any model or route. */
@@ -79,8 +91,8 @@ function AppLayout() {
   const groups = useMemo<CommandGroupEntry[]>(() => {
     if (!signedIn || !cfg) return [];
     const names = [
-      ...cfg.routes.map((r) => ({ name: r.name, kind: "route", to: "/routes" })),
-      ...cfg.models.map((m) => ({ name: m.name, kind: "model", to: "/models" })),
+      ...cfg.routes.map((r) => ({ name: r.name, kind: "route", to: "/settings/routes" })),
+      ...cfg.models.map((m) => ({ name: m.name, kind: "model", to: "/settings/models" })),
     ];
     if (!names.length) return [];
     return [
@@ -97,15 +109,22 @@ function AppLayout() {
       },
     ];
   }, [cfg, navigate, signedIn]);
-  return <Layout commandGroups={groups} />;
+  return <Layout header={<TopNav items={MAIN} />} commandGroups={groups} />;
 }
 
 /** Links to the old single-page admin (/#keys) still land on the right page. */
 function Home() {
   const tab = window.location.hash.slice(1);
   const old: Record<string, string> = { usage: "overview", config: "status" };
-  const to = PAGES.find((p) => p.to === `/${old[tab] ?? tab}`)?.to ?? "/overview";
+  const id = old[tab] ?? tab;
+  const to = MAIN.find((p) => p.to === `/${id}`)?.to ?? (SETTINGS.some((p) => p.id === id) ? `/settings/${id}` : "/overview");
   return <Navigate to={to} replace />;
+}
+
+/** Pages that moved from `/keys` to `/settings/keys`: keep old links and bookmarks working. */
+function MovedToSettings({ id }: { id: string }) {
+  const { search } = useLocation();
+  return <Navigate to={`/settings/${id}${search}`} replace />;
 }
 
 export default function App() {
@@ -130,8 +149,18 @@ export default function App() {
                 }
               >
                 <Route index element={<Home />} />
-                {PAGES.map((page) => (
-                  <Route key={page.to} path={page.path ?? page.to} element={page.element} />
+                {MAIN.map((page) => (
+                  <Route key={page.to} path={page.to} element={page.element} />
+                ))}
+                <Route path="/settings" element={<SettingsShell pages={SETTINGS} />}>
+                  <Route index element={<Navigate to={SETTINGS[0].id} replace />} />
+                  {SETTINGS.map((page) => (
+                    <Route key={page.id} path={page.id} element={page.element} />
+                  ))}
+                  <Route path="*" element={<Navigate to={SETTINGS[0].id} replace />} />
+                </Route>
+                {SETTINGS.map((page) => (
+                  <Route key={page.id} path={`/${page.id}`} element={<MovedToSettings id={page.id} />} />
                 ))}
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />

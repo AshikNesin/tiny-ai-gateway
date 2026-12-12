@@ -53,6 +53,31 @@ React also escapes everything it shows. A key named `<script>alert(1)</script>`
 appears as that text, never as code. The old page had to remember to use
 `textContent` everywhere; here it is the default.
 
+### Finding your way: the top bar and Settings
+
+A page you open every day should be one click away; a page you open once a
+week can sit one level down. So the admin page has two levels:
+
+- **The top bar** (`web/src/components/TopNav.tsx`) holds the pages you
+  watch: **Overview** and **Requests**. On the right are search (⌘K), the
+  Settings gear and the account menu (log out).
+- **Settings** (`/settings/...`) holds everything you set up and then leave
+  alone: Keys, Connect, Playground, Providers, Models, Routes, Status,
+  Limits, Backup and Appearance. `SettingsShell`
+  (`web/src/pages/settings/SettingsShell.tsx`) draws a grouped menu on the
+  left and the chosen page beside it; on a phone the menu becomes one row
+  you scroll sideways.
+
+This works through **nested routes**: a route can have child routes, and
+the parent draws its frame once with an `<Outlet/>` where the child goes.
+`/settings` is the parent (the menu), `/settings/keys` a child (the Keys
+page). Moving between settings pages swaps only the child; the menu stays.
+
+Pages that moved keep their old addresses: `/keys` answers with a redirect
+to `/settings/keys` (`MovedToSettings` in `App.tsx`), keeping any `?add=1`,
+so old bookmarks still work. Every page is also a ⌘K command, and ⌘,
+opens Settings.
+
 ### Building: from many files to a few
 
 The source is about 30 TypeScript files plus the groot kit and the libraries
@@ -107,8 +132,9 @@ build URLs:
   `/assets/...`, which the main route table treats as the passthrough to a
   provider named `assets`.
 - **The browser's router.** React Router is told `basename="/admin"`
-  (`web/src/App.tsx`). In the address bar the Keys page is `/admin/keys`;
-  inside the app it is still `/keys`, so links and routes do not change.
+  (`web/src/App.tsx`). In the address bar the Keys page is
+  `/admin/settings/keys`; inside the app it is `/settings/keys`, so links
+  and routes do not repeat the prefix.
 
 The API calls add the prefix in one place, the `ADMIN` constant in
 `web/src/lib/api.ts`.
@@ -302,18 +328,21 @@ hang up and cancels the provider call.
 
 Reloading the Keys page:
 
-1. The browser asks the gateway for `GET /admin/keys`.
+1. The browser asks the gateway for `GET /admin/settings/keys`.
 2. The main route table sends everything under `/admin/` to the admin table,
-   with the prefix cut off: the admin side sees `/keys`. `adminAuth` sees
+   with the prefix cut off: the admin side sees `/settings/keys`. `adminAuth` sees
    the path is not `/api/`, `/metrics` or `/debug/`, so no token is needed.
-   The admin table has no `/keys` row; `/` catches it.
-3. `spaHandler` finds no file named `keys`, so it sends `index.html` with
+   The admin table has no `/settings/keys` row; `/` catches it.
+3. `spaHandler` finds no file named `settings/keys`, so it sends `index.html` with
    `no-cache`.
 4. The browser loads `/admin/assets/index-Cb9lVfLf.js` (Vite's
    `base: "/admin/"` puts the prefix on every asset URL in `index.html`) (cached forever after the
    first time).
 5. `App` calls `checkAuth`: `GET /admin/api/keys` with the stored token. 200.
-6. React Router, told `basename="/admin"`, sees `/keys` and renders `Keys`. `useKeys()` asks React Query
+6. React Router, told `basename="/admin"`, sees `/settings/keys`. The outer
+   route draws the top bar, the `/settings` route draws `SettingsShell` (the
+   settings menu), and its child `keys` renders `Keys` in the shell's
+   `<Outlet/>`. `useKeys()` asks React Query
    for `["keys"]`. Nothing is cached yet (step 5 used plain `fetch` in the
    auth store, outside React Query), so it fetches `/admin/api/keys` once more and
    draws the table. While it waits, `TableCard` shows a skeleton.
@@ -343,7 +372,7 @@ Reloading the Keys page:
    set, as always), then open
    http://127.0.0.1:8080/admin/. You get the "not built" page; `curl
    127.0.0.1:8080/admin/api/keys` still works. Run `make build` to get the UI back.
-2. Watch the caching: `curl -sI 127.0.0.1:8080/admin/keys` and `curl -sI
+2. Watch the caching: `curl -sI 127.0.0.1:8080/admin/settings/keys` and `curl -sI
    127.0.0.1:8080/admin/assets/$(ls web/dist/assets | grep '^index.*js$')`. Compare
    `Cache-Control`.
 3. Ask for a chunk that does not exist: `curl -si
@@ -386,6 +415,11 @@ Reloading the Keys page:
     answer to `mock/mock_tokens500` (run `make mock`): what does the row
     say about the client?
 
+14. Open `/admin/keys` and watch the address bar. Which component sends
+    you on, and what happens to `?add=1` in `/admin/keys?add=1`? Then
+    add a page to `SETTINGS` in `web/src/App.tsx` and see it appear in
+    the menu, in ⌘K and at its old-style address.
+
 ## Check yourself
 
 1. Why must the server answer `/keys` with `index.html`, but `/assets/x.js`
@@ -412,6 +446,10 @@ Reloading the Keys page:
 
 11. The playground route needs no virtual key. Why does that not let a
     stranger on the internet use your models?
+
+12. You go from Settings › Keys to Settings › Models. Which part of the
+    screen React Router redraws, and which stays? Where in the code is
+    the line that decides it?
 
 ## Go deeper
 

@@ -35,7 +35,7 @@ export function Routes() {
   const add = () => {
     if (!cfg?.models.length) {
       toast.info("Add a model first", { description: "A route is made of saved models." });
-      navigate("/models");
+      navigate("/settings/models");
       return;
     }
     setEditing({});
