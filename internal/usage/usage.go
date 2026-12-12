@@ -39,6 +39,17 @@ type Options struct {
 	QueueSize int       // default 10000
 	BatchSize int       // default 500
 	Interval  time.Duration
+	// BodyQueueBytes caps the bytes of stored bodies (ADR-0028) waiting
+	// in the queue. Rows are small and the queue is counted in rows;
+	// bodies are large, so they get their own limit in bytes.
+	BodyQueueBytes int64 // default 32 MiB
+}
+
+// entry is one queued request: its row and, for a key that stores
+// bodies, its bodies.
+type entry struct {
+	row  db.RequestRow
+	body *db.BodyRow
 }
 
 // Recorder receives finished requests on a bounded channel and writes them
@@ -48,14 +59,16 @@ type Options struct {
 // pipe, a slow log shipper) cannot hold up the database, and neither can
 // hold up a request.
 type Recorder struct {
-	o          Options
-	ch         chan db.RequestRow
-	logCh      chan db.RequestRow
-	dropped    atomic.Int64
-	logDropped atomic.Int64
-	written    atomic.Int64
-	totals     map[string]*db.SpendRow // writer goroutine only
-	done       chan struct{}
+	o           Options
+	ch          chan entry
+	logCh       chan db.RequestRow
+	dropped     atomic.Int64
+	logDropped  atomic.Int64
+	bodyDropped atomic.Int64
+	bodyBytes   atomic.Int64 // bytes of bodies in the queue
+	written     atomic.Int64
+	totals      map[string]*db.SpendRow // writer goroutine only
+	done        chan struct{}
 }
 
 // New creates a Recorder. Call Run in a goroutine.
@@ -69,7 +82,10 @@ func New(o Options) *Recorder {
 	if o.Interval <= 0 {
 		o.Interval = time.Second
 	}
-	return &Recorder{o: o, ch: make(chan db.RequestRow, o.QueueSize), logCh: make(chan db.RequestRow, o.QueueSize),
+	if o.BodyQueueBytes <= 0 {
+		o.BodyQueueBytes = 32 << 20
+	}
+	return &Recorder{o: o, ch: make(chan entry, o.QueueSize), logCh: make(chan db.RequestRow, o.QueueSize),
 		totals: map[string]*db.SpendRow{}, done: make(chan struct{})}
 }
 
@@ -89,9 +105,14 @@ func (r *Recorder) LoadSpend(month string) error {
 	return nil
 }
 
-// Submit queues a row. It never blocks: when the queue is full the row is
-// dropped and counted. Losing a log row is better than slowing a request.
-func (r *Recorder) Submit(row db.RequestRow) bool {
+// Submit queues a row and, if body is not nil, the request's bodies. It
+// never blocks: when the queue is full the row is dropped and counted.
+// Losing a log row is better than slowing a request.
+//
+// Bodies go only to the database, never to the log line on stdout. When
+// the bodies already queued pass BodyQueueBytes, the bodies are dropped
+// and counted but the row is still queued.
+func (r *Recorder) Submit(row db.RequestRow, body *db.BodyRow) bool {
 	if r.o.Log != nil {
 		select {
 		case r.logCh <- row:
@@ -99,14 +120,32 @@ func (r *Recorder) Submit(row db.RequestRow) bool {
 			r.logDropped.Add(1)
 		}
 	}
+	if body != nil {
+		n := bodySize(body)
+		if r.bodyBytes.Add(n) > r.o.BodyQueueBytes {
+			r.bodyBytes.Add(-n)
+			r.bodyDropped.Add(1)
+			body = nil
+		}
+	}
 	select {
-	case r.ch <- row:
+	case r.ch <- entry{row, body}:
 		return true
 	default:
+		if body != nil {
+			r.bodyBytes.Add(-bodySize(body))
+			r.bodyDropped.Add(1)
+		}
 		r.dropped.Add(1)
 		return false
 	}
 }
+
+func bodySize(b *db.BodyRow) int64 { return int64(len(b.Request) + len(b.Response)) }
+
+// BodyDropped returns how many requests' bodies were not stored because
+// the queue held too many body bytes or was full.
+func (r *Recorder) BodyDropped() int64 { return r.bodyDropped.Load() }
 
 // Dropped returns how many rows were lost because the queue was full.
 func (r *Recorder) Dropped() int64 { return r.dropped.Load() }
@@ -147,11 +186,11 @@ func (r *Recorder) Run(ctx context.Context) {
 	}
 	t := time.NewTicker(r.o.Interval)
 	defer t.Stop()
-	batch := make([]db.RequestRow, 0, r.o.BatchSize)
+	batch := make([]entry, 0, r.o.BatchSize)
 	for {
 		select {
-		case row := <-r.ch:
-			batch = append(batch, row)
+		case e := <-r.ch:
+			batch = append(batch, e)
 			if len(batch) >= r.o.BatchSize {
 				batch = r.flush(batch)
 			}
@@ -160,8 +199,8 @@ func (r *Recorder) Run(ctx context.Context) {
 		case <-ctx.Done():
 			for {
 				select {
-				case row := <-r.ch:
-					batch = append(batch, row)
+				case e := <-r.ch:
+					batch = append(batch, e)
 					if len(batch) >= r.o.BatchSize {
 						batch = r.flush(batch)
 					}
@@ -177,10 +216,23 @@ func (r *Recorder) Run(ctx context.Context) {
 // Wait blocks until Run has returned.
 func (r *Recorder) Wait() { <-r.done }
 
-func (r *Recorder) flush(batch []db.RequestRow) []db.RequestRow {
+func (r *Recorder) flush(batch []entry) []entry {
 	if len(batch) == 0 {
 		return batch
 	}
+	rows := make([]db.RequestRow, 0, len(batch))
+	var bodies []db.BodyRow
+	var bodyBytes int64
+	for _, e := range batch {
+		rows = append(rows, e.row)
+		if e.body != nil {
+			bodies = append(bodies, *e.body)
+			bodyBytes += bodySize(e.body)
+		}
+	}
+	// The bodies have left the queue: their bytes no longer count against
+	// BodyQueueBytes, even if the write below fails.
+	defer r.bodyBytes.Add(-bodyBytes)
 	month := r.o.Limits.Month()
 	if m := Month(time.Now()); m != month {
 		r.o.Limits.RollMonth(m)
@@ -188,7 +240,7 @@ func (r *Recorder) flush(batch []db.RequestRow) []db.RequestRow {
 		month = m
 	}
 	dirty := map[string]bool{}
-	for _, row := range batch {
+	for _, row := range rows {
 		if row.KeyID == "" {
 			continue
 		}
@@ -210,7 +262,7 @@ func (r *Recorder) flush(batch []db.RequestRow) []db.RequestRow {
 		s.CostUSD = limits.NanoToUSD(r.o.Limits.Get(id).Spend.Load())
 		spend = append(spend, *s)
 	}
-	if err := r.o.DB.WriteBatch(batch, spend); err != nil {
+	if err := r.o.DB.WriteBatch(rows, bodies, spend); err != nil {
 		slog.Error("usage: write batch", "rows", len(batch), "err", err)
 	} else {
 		r.written.Add(int64(len(batch)))

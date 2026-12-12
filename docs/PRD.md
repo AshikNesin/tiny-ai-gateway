@@ -161,7 +161,7 @@ Priority: **P0** must ship in v1. **P1** should ship in v1. **P2** is after v1.
 | F26 | One structured log line per request on stdout | P0 |
 | F27 | Prometheus metrics on a private port | P1 |
 | F28 | Admin API and embedded web UI: keys, usage, spend | P1 |
-| F29 | Opt-in per-key storage of prompt and response bodies, size-capped, short retention | P2 |
+| F29 | Opt-in per-key storage of prompt and response bodies, size-capped, short retention (built 2026-12-12, ADR-0028) | P2 |
 | F30 | OpenTelemetry traces with GenAI attributes | P2 |
 | F31 | Exact-match response cache, opt-in per request | P2 |
 
@@ -223,8 +223,8 @@ hosted gateway without copying one (ADR-0018).
 2. Is the gateway reachable from the public internet? *Assumed: yes, behind a
    TLS reverse proxy, with the admin side under `/admin/` behind an admin
    token (ADR-0026; until 2026-12-11 it was a private second port).*
-3. Should prompts and responses ever be stored? *Assumed: off, with a per-key
-   opt-in after v1.*
+3. Should prompts and responses ever be stored? *Decided: off by default,
+   with a per-key opt-in (ADR-0028, built 2026-12-12).*
 4. Is the YAML-plus-SQLite split right, or should providers and routes also
    live in SQLite and be edited in the UI, as release-hub does? *Decided: all
    of it lives in SQLite and is edited on the admin page; YAML is for import

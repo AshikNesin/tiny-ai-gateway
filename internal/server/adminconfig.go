@@ -502,7 +502,7 @@ func (s *Server) adminTestModel(w http.ResponseWriter, r *http.Request) {
 		row.Status, row.TotalMs = status, s.now().Sub(start).Milliseconds()
 		row.ErrorMessage = msg
 		if s.rec != nil {
-			s.rec.Submit(row)
+			s.rec.Submit(row, nil)
 		}
 		result["status"], result["ms"], result["ok"] = status, row.TotalMs, status == http.StatusOK
 		if msg != "" {

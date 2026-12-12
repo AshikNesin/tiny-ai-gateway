@@ -135,6 +135,7 @@ type RetryFile struct {
 type DefaultsFile struct {
 	KeyLimits            LimitsFile   `yaml:"key_limits,omitempty" json:"key_limits"`
 	RequestRetentionDays int          `yaml:"request_retention_days,omitempty" json:"request_retention_days,omitempty"`
+	BodyRetentionDays    int          `yaml:"body_retention_days,omitempty" json:"body_retention_days,omitempty"`
 	RetryBudgetRatio     float64      `yaml:"retry_budget_ratio,omitempty" json:"retry_budget_ratio,omitempty"`
 	MaxInflightBodyBytes ByteSize     `yaml:"max_inflight_body_bytes,omitempty" json:"max_inflight_body_bytes,omitempty"`
 	Timeouts             TimeoutsFile `yaml:"timeouts,omitempty" json:"timeouts"`

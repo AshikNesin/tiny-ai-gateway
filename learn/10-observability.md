@@ -100,6 +100,66 @@ The three choices, side by side:
 | Unbounded queue | Memory grows until the process is killed; everything is lost |
 | Bounded queue, drop on full | Some records lost, counted; requests unaffected |
 
+### Storing bodies, opt in
+
+The log record says *what happened*; it never says *what was said*. Usually
+that is right: a prompt can hold anything, and a gateway that keeps every
+prompt is a target. But sometimes you need the words: an app got a strange
+answer, or a tool sent a prompt you did not expect.
+
+The answer here is an **opt-in**: a choice that is off until someone turns
+it on, for one key at a time ([ADR-0028](../docs/adr/0028-opt-in-body-storage.md)).
+A key with `log_bodies` on gets its **bodies** (the request's JSON and the
+response's bytes) stored in a separate table, `request_bodies`. Everything
+else keeps today's privacy.
+
+Three problems had to be solved.
+
+**A stream is never in one piece.** The gateway forwards a stream event by
+event and keeps nothing. To store it, something has to copy the bytes as
+they pass. Go makes this neat: every handler writes to an
+`http.ResponseWriter`, which is an interface. A small type that holds the
+real writer, copies what it is given, then passes it on, is itself a
+`ResponseWriter`. This is the **wrapper** (or decorator) pattern:
+
+```go
+type bodyCapture struct {
+    http.ResponseWriter // embedded: every other method passes straight through
+    buf       []byte
+    truncated bool
+}
+
+func (b *bodyCapture) Write(p []byte) (int, error) {
+    // keep a copy of up to maxStoredBody bytes, then forward
+    return b.ResponseWriter.Write(p)
+}
+```
+
+Swap `w` for the wrapper right after the key is checked, and every byte the
+client receives (a translated stream, a passthrough answer, an error the
+gateway wrote) also lands in `buf`. Flushing still works because the wrapper
+has an `Unwrap` method, which `http.ResponseController` uses to reach the
+real writer underneath.
+
+**Bodies are big.** A log row is a few hundred bytes; an agent's prompt can
+be hundreds of kilobytes. So each side is **truncated** (cut) at 256 KiB,
+with a flag that says it was cut, and the queue that carries rows to SQLite
+also counts body bytes: past 32 MiB queued, new bodies are dropped (and
+counted in `tinygw_body_dropped_total`) while their rows still go through.
+A queue counted only in rows would let 10,000 large bodies use gigabytes.
+
+**Bodies are private.** They are kept for a short time
+(`body_retention_days`, 7 by default), go only to SQLite (never the stdout
+log), and are read only through the admin API.
+
+Worked example: key `7Hk2ab9Q` has bodies on, and an app streams a chat
+request. The handler reads the 400-byte request body and keeps a reference
+to it. The capture copies each SSE event the client receives: 3,100 bytes in
+all. At the end, `finish` builds the row as always plus a `BodyRow` (the
+request, the 3,100 bytes, both `truncated` flags false), and `Submit` queues
+them together. One second later the writer stores both in one transaction.
+On the Requests page the row shows a **Body** button.
+
 ### Fail open
 
 "Fail open" means: when a supporting system breaks, keep doing the main job.
@@ -116,6 +176,10 @@ forwarding LLM requests.
 - Metrics, the profiler and the admin page are served under `/admin/`,
   behind the admin token ([ADR-0026](../docs/adr/0026-one-port-admin-under-prefix.md)).
 - Decision: [ADR-0011](../docs/adr/0011-non-blocking-observability.md).
+- `internal/server/bodies.go`: `bodyCapture`, the writer that copies what
+  the client receives, and `call.bodyRow`. `internal/usage/usage.go`: the
+  body byte limit on the queue. `db/requests.go`: `request_bodies`
+  (migration 004). Decision: [ADR-0028](../docs/adr/0028-opt-in-body-storage.md).
 
 ## Try it
 
@@ -130,6 +194,19 @@ curl -s localhost:8080/admin/metrics | grep tinygw_log_dropped_total
 Requests keep succeeding and the drop counter rises. `TestBlockedLogNeverBlocksSubmit`
 in `internal/usage` proves the same thing in a test.
 
+Store a key's bodies and read one back:
+
+```bash
+./bin/tiny-ai-gateway keys bodies -db /tmp/lab.db <key-id> on
+curl -s localhost:8080/v1/chat/completions -H "Authorization: Bearer $TINY_AIGW_KEY" \
+  -d '{"model":"mock/mock_tokens5","stream":true,"messages":[{"role":"user","content":"hi"}]}' -D - | grep -i request-id
+curl -s localhost:8080/admin/api/requests/<request-id>/body | jq -r .response
+```
+
+The response is the exact stream you just saw. Turn it off again with
+`keys bodies <key-id> off` and send another request: its row appears
+without a body. `TestBodiesOptIn` in `internal/server` checks the same.
+
 ## Check yourself
 
 1. Which signal answers "what happened to request X?" and which answers "what
@@ -139,6 +216,9 @@ in `internal/usage` proves the same thing in a test.
 4. Why report p99 instead of the average?
 5. What do "bounded" and "non-blocking" each prevent?
 6. What does "fail open" mean for the logger?
+7. Why is a stored stream captured by wrapping the `ResponseWriter` instead
+   of being rebuilt from the events?
+8. Why does the queue limit body bytes and not only rows?
 
 ## Go deeper
 

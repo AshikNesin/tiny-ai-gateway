@@ -40,6 +40,11 @@ type call struct {
 	outEst    int           // estimated output tokens, used only if the provider reports none
 	estInput  int           // input tokens estimated from the body size
 	firstByte time.Time
+
+	// For a key that stores bodies (ADR-0028): the request as the client
+	// sent it, and a copy of what was written back.
+	capture *bodyCapture
+	reqBody []byte
 }
 
 func (s *Server) newCall(r *http.Request, mode string) *call {
@@ -100,6 +105,9 @@ func (c *call) readBody(r *http.Request) ([]byte, *rejection) {
 	}
 	c.bodyBytes = n
 	c.estInput = max(len(b)/4, 1)
+	if c.capture != nil {
+		c.reqBody = b
+	}
 	return b, nil
 }
 
@@ -205,7 +213,7 @@ func (c *call) finish(status int) {
 		s.m.cost.WithLabelValues(route).Add(c.row.CostUSD)
 	}
 	if s.rec != nil && c.key != nil {
-		s.rec.Submit(c.row)
+		s.rec.Submit(c.row, c.bodyRow())
 	}
 }
 

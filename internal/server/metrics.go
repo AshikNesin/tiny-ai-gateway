@@ -44,6 +44,8 @@ func newMetrics(s *Server) *metrics {
 			Help: "Request log rows dropped because the write queue was full."}, func() float64 { return float64(s.rec.Dropped()) }),
 		prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "tinygw_log_dropped_total",
 			Help: "Request log lines dropped because stdout was not keeping up."}, func() float64 { return float64(s.rec.LogDropped()) }),
+		prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "tinygw_body_dropped_total",
+			Help: "Request bodies not stored because the write queue held too many body bytes."}, func() float64 { return float64(s.rec.BodyDropped()) }),
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: "tinygw_usage_queue_length",
 			Help: "Request log rows waiting to be written."}, func() float64 { return float64(s.rec.QueueLen()) }),
 	)

@@ -26,6 +26,7 @@ type KeyRecord struct {
 	MaxConcurrency *int64     `json:"max_concurrency,omitempty"`
 	MaxBodyBytes   *int64     `json:"max_body_bytes,omitempty"`
 	BudgetUSDMonth *float64   `json:"budget_usd_month,omitempty"`
+	LogBodies      bool       `json:"log_bodies"` // store request and response bodies (ADR-0028)
 	CreatedAt      time.Time  `json:"created_at"`
 	ExpiresAt      *time.Time `json:"expires_at,omitempty"`
 	RevokedAt      *time.Time `json:"revoked_at,omitempty"`
@@ -39,17 +40,17 @@ func (d *DB) CreateKey(k KeyRecord) error {
 	models, _ := json.Marshal(nonNil(k.Models))
 	now := Now()
 	_, err := d.Exec(`INSERT INTO api_keys (id, secret_hash, name, models, rpm, tpm, max_concurrency,
-		max_body_bytes, budget_usd_month, created_at, updated_at, expires_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		max_body_bytes, budget_usd_month, log_bodies, created_at, updated_at, expires_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		k.ID, k.SecretHash, k.Name, string(models), k.RPM, k.TPM, k.MaxConcurrency,
-		k.MaxBodyBytes, k.BudgetUSDMonth, now, now, fmtTime(k.ExpiresAt))
+		k.MaxBodyBytes, k.BudgetUSDMonth, k.LogBodies, now, now, fmtTime(k.ExpiresAt))
 	return err
 }
 
 // ListKeys returns every key, revoked ones included, oldest first.
 func (d *DB) ListKeys() ([]KeyRecord, error) {
 	rows, err := d.Query(`SELECT id, secret_hash, name, models, rpm, tpm, max_concurrency,
-		max_body_bytes, budget_usd_month, created_at, expires_at, revoked_at
+		max_body_bytes, budget_usd_month, log_bodies, created_at, expires_at, revoked_at
 		FROM api_keys ORDER BY created_at, id`)
 	if err != nil {
 		return nil, err
@@ -61,7 +62,7 @@ func (d *DB) ListKeys() ([]KeyRecord, error) {
 		var models, created string
 		var expires, revoked sql.NullString
 		if err := rows.Scan(&k.ID, &k.SecretHash, &k.Name, &models, &k.RPM, &k.TPM, &k.MaxConcurrency,
-			&k.MaxBodyBytes, &k.BudgetUSDMonth, &created, &expires, &revoked); err != nil {
+			&k.MaxBodyBytes, &k.BudgetUSDMonth, &k.LogBodies, &created, &expires, &revoked); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(models), &k.Models)
@@ -77,6 +78,19 @@ func (d *DB) ListKeys() ([]KeyRecord, error) {
 func (d *DB) RevokeKey(id string) error {
 	now := Now()
 	res, err := d.Exec(`UPDATE api_keys SET revoked_at = COALESCE(revoked_at, ?), updated_at = ? WHERE id = ?`, now, now, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetLogBodies turns body storage on or off for a key (ADR-0028).
+// Bumping updated_at makes the gateway reload its keys within a second.
+func (d *DB) SetLogBodies(id string, on bool) error {
+	res, err := d.Exec(`UPDATE api_keys SET log_bodies = ?, updated_at = ? WHERE id = ?`, on, Now(), id)
 	if err != nil {
 		return err
 	}

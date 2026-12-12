@@ -27,7 +27,9 @@ Think in terms of what an attacker could want:
 - In memory they are wrapped in a `Secret` type whose `String()` prints `***`.
   The compiler then helps you: you cannot accidentally log one with `%v`.
 - Virtual keys are stored only as hashes (chapter 06).
-- Logs record headers from an allowlist. Bodies are not logged.
+- Logs record headers from an allowlist. Bodies are not logged. A key can
+  opt in to having its bodies stored in SQLite for a few days (ADR-0028);
+  they are never written to the log, and only the admin API reads them.
 - Error bodies from providers are not echoed to clients on unified routes;
   they are normalised. Provider errors sometimes quote parts of the request.
 

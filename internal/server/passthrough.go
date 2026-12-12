@@ -65,6 +65,7 @@ func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 		refuse(rj)
 		return
 	}
+	w = c.captureBodies(w)
 	body, rj := c.readBody(r)
 	if rj != nil {
 		refuse(rj)

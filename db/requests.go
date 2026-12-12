@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 	"strings"
 	"time"
 )
@@ -33,6 +34,21 @@ type RequestRow struct {
 	ErrorMessage     string  `json:"error_message"`
 	ClientCancelled  bool    `json:"client_cancelled"`
 	StreamTruncated  bool    `json:"stream_truncated"`
+	// HasBody is set when reading: a request_bodies row exists for it.
+	HasBody bool `json:"has_body,omitempty"`
+}
+
+// BodyRow is one row of request_bodies: what a client sent and what the
+// gateway sent back, for keys that opted in (ADR-0028). Each side is cut
+// at a size limit; the Truncated flags say so.
+type BodyRow struct {
+	RequestID         string `json:"request_id"`
+	TS                string `json:"ts"`
+	KeyID             string `json:"key_id"`
+	Request           string `json:"request"`
+	Response          string `json:"response"`
+	RequestTruncated  bool   `json:"request_truncated"`
+	ResponseTruncated bool   `json:"response_truncated"`
 }
 
 const requestCols = `id, ts, key_id, mode, route, provider, upstream_model, path, stream, status, attempts,
@@ -49,10 +65,10 @@ type SpendRow struct {
 	Requests     int64   `json:"requests"`
 }
 
-// WriteBatch inserts request rows and replaces spend totals in one
-// transaction. One transaction per batch is what makes SQLite fast here:
-// the cost of a write is mostly the commit.
-func (d *DB) WriteBatch(reqs []RequestRow, spend []SpendRow) error {
+// WriteBatch inserts request rows and bodies and replaces spend totals in
+// one transaction. One transaction per batch is what makes SQLite fast
+// here: the cost of a write is mostly the commit.
+func (d *DB) WriteBatch(reqs []RequestRow, bodies []BodyRow, spend []SpendRow) error {
 	tx, err := d.Begin()
 	if err != nil {
 		return err
@@ -74,6 +90,13 @@ func (d *DB) WriteBatch(reqs []RequestRow, spend []SpendRow) error {
 			}
 		}
 		stmt.Close()
+	}
+	for _, b := range bodies {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO request_bodies (request_id, ts, key_id, request, response,
+			request_truncated, response_truncated) VALUES (?,?,?,?,?,?,?)`,
+			b.RequestID, b.TS, b.KeyID, b.Request, b.Response, b.RequestTruncated, b.ResponseTruncated); err != nil {
+			return err
+		}
 	}
 	for _, s := range spend {
 		if _, err := tx.Exec(`INSERT INTO spend (key_id, month, cost_usd, input_tokens, output_tokens, requests)
@@ -109,7 +132,8 @@ func (d *DB) RecentRequests(limit int, keyID string) ([]RequestRow, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 100
 	}
-	q := `SELECT ` + requestCols + ` FROM requests`
+	q := `SELECT ` + requestCols + `,
+		EXISTS (SELECT 1 FROM request_bodies b WHERE b.request_id = requests.id) FROM requests`
 	args := []any{}
 	if keyID != "" {
 		q += ` WHERE key_id = ?`
@@ -129,7 +153,7 @@ func (d *DB) RecentRequests(limit int, keyID string) ([]RequestRow, error) {
 		if err := rows.Scan(&r.ID, &r.TS, &r.KeyID, &r.Mode, &r.Route, &r.Provider, &r.UpstreamModel, &r.Path,
 			&r.Stream, &r.Status, &r.Attempts, &ttft, &r.TotalMs, &r.InputTokens, &r.OutputTokens,
 			&r.CachedTokens, &r.CacheWriteTokens, &r.ReasoningTokens, &r.CostUSD, &r.UsageEstimated,
-			&r.ErrorType, &r.ErrorMessage, &r.ClientCancelled, &r.StreamTruncated, &r.PriceSource); err != nil {
+			&r.ErrorType, &r.ErrorMessage, &r.ClientCancelled, &r.StreamTruncated, &r.PriceSource, &r.HasBody); err != nil {
 			return nil, err
 		}
 		if ttft.Valid {
@@ -178,6 +202,27 @@ func (d *DB) UsageSummary(since time.Time, groupBy string) ([]UsageGroup, error)
 // PruneRequests deletes request rows older than before.
 func (d *DB) PruneRequests(before time.Time) (int64, error) {
 	res, err := d.Exec(`DELETE FROM requests WHERE ts < ?`, before.UTC().Format(TimeFormat))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// RequestBody returns the stored bodies of one request.
+func (d *DB) RequestBody(requestID string) (BodyRow, error) {
+	var b BodyRow
+	err := d.QueryRow(`SELECT request_id, ts, key_id, request, response, request_truncated, response_truncated
+		FROM request_bodies WHERE request_id = ?`, requestID).Scan(
+		&b.RequestID, &b.TS, &b.KeyID, &b.Request, &b.Response, &b.RequestTruncated, &b.ResponseTruncated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return b, ErrNotFound
+	}
+	return b, err
+}
+
+// PruneBodies deletes stored bodies older than before.
+func (d *DB) PruneBodies(before time.Time) (int64, error) {
+	res, err := d.Exec(`DELETE FROM request_bodies WHERE ts < ?`, before.UTC().Format(TimeFormat))
 	if err != nil {
 		return 0, err
 	}

@@ -39,7 +39,7 @@ func TestRecorder(t *testing.T) {
 	}
 	lim.Get("k").Spend.Add(limits.USDToNano(0.25))
 	for i := range 3 {
-		r.Submit(db.RequestRow{ID: string(rune('a' + i)), TS: db.Now(), KeyID: "k", InputTokens: 10, Status: 200})
+		r.Submit(db.RequestRow{ID: string(rune('a' + i)), TS: db.Now(), KeyID: "k", InputTokens: 10, Status: 200}, nil)
 	}
 	if r.Dropped() != 1 || r.LogDropped() != 1 {
 		t.Fatalf("dropped = %d, want 1", r.Dropped())
@@ -71,7 +71,7 @@ func TestBlockedLogNeverBlocksSubmit(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		for i := range 1000 {
-			r.Submit(db.RequestRow{ID: fmt.Sprint(i), TS: db.Now(), KeyID: "k"})
+			r.Submit(db.RequestRow{ID: fmt.Sprint(i), TS: db.Now(), KeyID: "k"}, nil)
 		}
 		close(done)
 	}()
@@ -105,4 +105,43 @@ func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
+}
+
+// Bodies are stored in SQLite, never printed in the log line, and are
+// dropped (but the row kept) when the queue holds too many body bytes.
+func TestBodies(t *testing.T) {
+	d, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log syncBuffer
+	r := New(Options{DB: d, Limits: limits.NewRegistry(), Log: &log, BodyQueueBytes: 100, Interval: time.Millisecond})
+	body := func(id string, n int) *db.BodyRow {
+		return &db.BodyRow{RequestID: id, TS: db.Now(), KeyID: "k", Request: "secret-prompt", Response: strings.Repeat("x", n)}
+	}
+	r.Submit(db.RequestRow{ID: "a", TS: db.Now(), KeyID: "k", Status: 200}, body("a", 10))
+	r.Submit(db.RequestRow{ID: "b", TS: db.Now(), KeyID: "k", Status: 200}, body("b", 200)) // over the byte cap
+	if r.Dropped() != 0 || r.BodyDropped() != 1 {
+		t.Fatalf("dropped = %d, bodies dropped = %d", r.Dropped(), r.BodyDropped())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go r.Run(ctx)
+	cancel()
+	r.Wait()
+	if r.bodyBytes.Load() != 0 {
+		t.Fatalf("queued body bytes = %d after drain", r.bodyBytes.Load())
+	}
+	rows, _ := d.RecentRequests(10, "")
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d, want 2", len(rows))
+	}
+	if b, err := d.RequestBody("a"); err != nil || b.Request != "secret-prompt" {
+		t.Fatalf("body a = %+v, %v", b, err)
+	}
+	if _, err := d.RequestBody("b"); err != db.ErrNotFound {
+		t.Fatalf("body b = %v, want not found", err)
+	}
+	if strings.Contains(log.String(), "secret-prompt") {
+		t.Fatal("a body reached the log line")
+	}
 }

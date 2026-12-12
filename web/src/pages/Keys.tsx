@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { KeyRound, Loader2, Plus } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@groot/ui/button";
+import { Checkbox } from "@groot/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -40,6 +41,24 @@ export function Keys() {
     success: "Key revoked",
     errorTitle: "Could not revoke the key",
     fallback: "Unable to revoke the key",
+    invalidate: [keys.keys],
+  });
+
+  // Storing bodies keeps prompts and answers on disk (ADR-0028), so
+  // turning it on asks first. Turning it off does not.
+  const bodies = useAction(({ id, on }: { id: string; on: boolean }) => gw.setLogBodies(id, on), {
+    confirm: ({ id, on }) =>
+      on
+        ? {
+            title: `Store bodies for ${list.data?.find((k) => k.id === id)?.name ?? id}?`,
+            description:
+              "Every prompt and answer sent with this key is saved in the gateway's database, up to 256 KB each, and kept for the days set in Settings. Anyone with the admin token can read them.",
+            confirmLabel: "Store bodies",
+          }
+        : null,
+    success: (_, { on }) => (on ? "Bodies will be stored" : "Bodies will no longer be stored"),
+    errorTitle: "Could not change the key",
+    fallback: "Unable to change the key",
     invalidate: [keys.keys],
   });
 
@@ -89,6 +108,19 @@ export function Keys() {
             header: "Budget",
             cell: (k) => (k.budget_usd_month ? usd(k.budget_usd_month) : "none"),
             className: "tabular-nums",
+          },
+          {
+            header: "Bodies",
+            cell: (k) => (
+              <label className="flex items-center gap-2 whitespace-nowrap" title="Store request and response bodies">
+                <Checkbox
+                  checked={k.log_bodies}
+                  disabled={!!k.revoked_at || bodies.isPending}
+                  onCheckedChange={(v) => void bodies.run({ id: k.id, on: v === true })}
+                />
+                {k.log_bodies ? "stored" : "off"}
+              </label>
+            ),
           },
           {
             header: "Created",
@@ -148,6 +180,7 @@ const numberOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { data: cfg } = useConfig();
   const [secret, setSecret] = useState<string | null>(null);
+  const [logBodies, setLogBodies] = useState(false);
   const create = useAction(
     (v: Values) =>
       gw.createKey({
@@ -156,6 +189,7 @@ function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
         rpm: numberOrNull(v.rpm),
         tpm: numberOrNull(v.tpm),
         budget_usd_month: numberOrNull(v.budget),
+        log_bodies: logBodies,
       }),
     {
       errorTitle: "Could not create the key",
@@ -166,7 +200,10 @@ function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   );
   const close = (o: boolean) => {
     onOpenChange(o);
-    if (!o) setSecret(null);
+    if (!o) {
+      setSecret(null);
+      setLogBodies(false);
+    }
   };
 
   return (
@@ -225,6 +262,19 @@ function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
                   <Input inputMode="decimal" placeholder="no budget" />
                 </FormField>
               </div>
+              <label className="flex items-start gap-2 text-sm">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={logBodies}
+                  onCheckedChange={(v) => setLogBodies(v === true)}
+                />
+                <span>
+                  Store request and response bodies
+                  <Text variant="meta" className="block">
+                    Keeps every prompt and answer for this key, to debug an app. Off is private.
+                  </Text>
+                </span>
+              </label>
               <Button type="submit" size="lg" className="w-full" disabled={create.isPending}>
                 {create.isPending ? <Loader2 className="animate-spin" /> : <Plus />}
                 {create.isPending ? "Creating…" : "Create key"}
