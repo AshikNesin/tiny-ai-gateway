@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Download, Gauge, Loader2, Palette } from "lucide-react";
+import { Download, Loader2 } from "lucide-react";
 import { Button } from "@groot/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@groot/ui/card";
 import { Checkbox } from "@groot/ui/checkbox";
@@ -9,7 +9,7 @@ import { SkeletonCard } from "@groot/ui/loading-skeleton";
 import { Text } from "@groot/ui/typography";
 import { ThemeSettings } from "@groot/shell/components/ThemeSettings";
 import { useAction } from "@groot/shell/lib/feedback";
-import { Settings, type SettingsSection } from "@groot/shell/pages/settings/Settings";
+import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { numberOrUndefined } from "@/components/ConfigDialog";
 import { configChanged, gw, useConfig } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -149,37 +149,33 @@ function BackupSettings() {
   );
 }
 
-const SECTIONS: SettingsSection[] = [
-  {
-    id: "limits",
-    label: "Limits",
-    group: "Gateway",
-    icon: Gauge,
-    description: "Default limits for keys, request size and how long the request log is kept.",
-    keywords: ["rate", "rpm", "tpm", "retention", "body", "providers"],
-    element: <LimitsSettings />,
-  },
-  {
-    id: "backup",
-    label: "Backup",
-    group: "Gateway",
-    icon: Download,
-    description: "Save the configuration to a file.",
-    keywords: ["export", "yaml", "import"],
-    element: <BackupSettings />,
-  },
-  {
-    id: "appearance",
-    label: "Appearance",
-    group: "Personal",
-    icon: Palette,
-    description: "How the admin page looks on this device.",
-    keywords: ["theme", "dark", "light", "system"],
-    items: [{ label: "Theme", description: "Light, dark or system" }],
-    element: <ThemeSettings />,
-  },
-];
+/** Settings › Limits. */
+export function LimitsPage() {
+  return (
+    <PageLayout
+      title="Limits"
+      description="Default limits for keys, request size and how long the request log is kept."
+      maxWidth="4xl"
+    >
+      <LimitsSettings />
+    </PageLayout>
+  );
+}
 
-export function GatewaySettingsPage() {
-  return <Settings sections={SECTIONS} />;
+/** Settings › Backup. */
+export function BackupPage() {
+  return (
+    <PageLayout title="Backup" description="Save the configuration to a file." maxWidth="4xl">
+      <BackupSettings />
+    </PageLayout>
+  );
+}
+
+/** Settings › Appearance. */
+export function AppearancePage() {
+  return (
+    <PageLayout title="Appearance" description="How the admin page looks on this device." maxWidth="4xl">
+      <ThemeSettings />
+    </PageLayout>
+  );
 }

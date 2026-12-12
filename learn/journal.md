@@ -904,3 +904,36 @@ back.
 Anthropic format in the playground; comparing two models side by side.
 
 **Next:** the owner tries it with real providers.
+
+## 2026-12-13: a top bar instead of the sidebar
+
+**Asked:** Move the sidebar to a top bar with only Overview and Requests,
+put everything else under Settings, and keep the UI clean.
+
+**Done:** `web/src/components/TopNav.tsx`: brand, Overview, Requests, and on
+the right ⌘K, a Settings gear and the account menu (command palette,
+settings, log out). It goes in through the shell's `Layout header` prop,
+so `web/vendor/groot/` is untouched. `web/src/pages/settings/SettingsShell.tsx`:
+a grouped menu (Access, Routing, Gateway, Personal) beside the page, a
+sideways-scrolling row on phones. `App.tsx` now has two lists, `MAIN` and
+`SETTINGS`, feeding the routes and ⌘K; `/keys` and the other old paths
+redirect to `/settings/<id>` with their query string. Limits, Backup and
+Appearance became pages with their own `PageLayout`. Links in Overview,
+Connect, Playground, Models and Routes point at the new paths. ADR-0036;
+chapter 14 section, worked example, experiment and question; glossary
+("Nested route"); DESIGN.md.
+
+**Decisions:** ADR-0036: our own settings layout rather than groot's
+full-page `Settings`, because our pages bring their own titles and buttons.
+
+**Checked:** `pnpm --dir web typecheck`, `make web`, `make test`. In a
+browser: `/admin/keys` lands on `/admin/settings/keys`; the layout at
+1280 px and at phone width.
+
+**Learned:** the shell's `Layout` already accepts a custom header, which
+also turns off its sidebar offset and mobile bar.
+
+**Not done / open:** the Playground sits under Settings as asked; it could
+move back to the top bar if it gets used daily.
+
+**Next:** the owner looks it over.

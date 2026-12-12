@@ -37,7 +37,7 @@ export function Models() {
   const add = () => {
     if (!cfg?.providers.length) {
       toast.info("Add a provider first", { description: "A model belongs to a provider." });
-      navigate("/providers?add=1");
+      navigate("/settings/providers?add=1");
       return;
     }
     setEditing({ isNew: true });

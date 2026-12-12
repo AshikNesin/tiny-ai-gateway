@@ -167,7 +167,7 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `GET /v1/models` | data | Models and aliases the calling key may use. |
 | `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). `openai`, `anthropic` and `gemini` also work as aliases for the first configured provider of that kind. |
 | `GET /health` | data, admin | Liveness check (`/health` and `/admin/health`). |
-| `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/keys`, `/settings/limits`) survive a reload. |
+| `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/requests`, `/settings/keys`) survive a reload. |
 | `/api/*` | admin | Keys (`PATCH /api/keys/{id}` turns body storage on or off), usage summary, recent requests (`GET /api/requests?limit=&key=&since=`, ADR-0031), a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config, reload. |
 | `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `POST models/{name}/test`. Every change carries the version it was based on (section 8). |
 | `GET /metrics` | admin | Prometheus metrics. |
@@ -619,7 +619,10 @@ the browser's local storage.
 **The admin page** (`web/`, ADR-0024) is the main way to set the gateway up.
 It is a React app built like release-hub's (the groot UI kit, React Query),
 compiled by `make web` into `web/dist`, embedded by `web/embed.go` and served
-by `internal/server/spa.go`. Until a provider, a key and a first request
+by `internal/server/spa.go`. A top bar (ADR-0036) links Overview and
+Requests; every other page (Keys, Connect, Playground, Providers, Models,
+Routes, Status, Limits, Backup, Appearance) lives under Settings at
+`/settings/<id>`, and the old paths (`/keys`) redirect there. Until a provider, a key and a first request
 exist, its Overview page shows a three-step checklist. "Add provider" offers presets (the
 built-in providers need only a key; Ollama and LM Studio fill in their local
 URL). The Connect page (ADR-0029) has setup steps per coding agent
