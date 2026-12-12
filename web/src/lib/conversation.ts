@@ -272,3 +272,32 @@ export function prettyBody(text: string): string {
     return text;
   }
 }
+
+/**
+ * A body as a value for the JSON viewer: the parsed document, or for a
+ * stream, `{ streamed_data: [...] }` with one entry per event's data (a line
+ * that is not JSON, such as one cut by the size limit, stays a string).
+ * Null when it is neither.
+ */
+export function bodyValue(text: string): unknown {
+  if (!text) return null;
+  if (isEventStream(text)) {
+    const events: unknown[] = [];
+    for (const line of text.split("\n")) {
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (!data || data === "[DONE]") continue;
+      try {
+        events.push(JSON.parse(data));
+      } catch {
+        events.push(data);
+      }
+    }
+    return { streamed_data: events };
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}

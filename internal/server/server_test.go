@@ -120,7 +120,7 @@ func chatBody(model string, stream bool) string {
 func (g *gw) lastRow(t *testing.T) db.RequestRow {
 	t.Helper()
 	for range 200 {
-		rows, _ := g.db.RecentRequests(1, "")
+		rows, _ := g.db.RecentRequests(1, "", time.Time{})
 		if len(rows) == 1 {
 			return rows[0]
 		}
@@ -133,7 +133,7 @@ func (g *gw) lastRow(t *testing.T) db.RequestRow {
 func (g *gw) rows(t *testing.T, n int) []db.RequestRow {
 	t.Helper()
 	for range 200 {
-		rows, _ := g.db.RecentRequests(n, "")
+		rows, _ := g.db.RecentRequests(n, "", time.Time{})
 		if len(rows) >= n {
 			return rows
 		}

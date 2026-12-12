@@ -10,7 +10,7 @@ import {
 } from "@groot/ui/input-group";
 import { cn } from "@groot/ui/lib/utils";
 
-async function writeClipboard(text: string) {
+export async function writeClipboard(text: string) {
   try {
     await navigator.clipboard.writeText(text);
   } catch {

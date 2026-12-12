@@ -255,7 +255,17 @@ func (s *Server) adminRequests(w http.ResponseWriter, r *http.Request) {
 	if n <= 0 || n > 1000 {
 		n = 100
 	}
-	rows, err := s.db.RecentRequests(n, r.URL.Query().Get("key"))
+	// since is optional here: without it, the newest n of all time.
+	var from time.Time
+	if v := r.URL.Query().Get("since"); v != "" {
+		d, err := parseSince(v)
+		if err != nil || d <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "since must look like 15m, 24h or 7d"})
+			return
+		}
+		from = s.now().Add(-d)
+	}
+	rows, err := s.db.RecentRequests(n, r.URL.Query().Get("key"), from)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

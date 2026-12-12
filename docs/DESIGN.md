@@ -168,7 +168,7 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). `openai`, `anthropic` and `gemini` also work as aliases for the first configured provider of that kind. |
 | `GET /health` | data, admin | Liveness check (`/health` and `/admin/health`). |
 | `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/keys`, `/settings/limits`) survive a reload. |
-| `/api/*` | admin | Keys (`PATCH /api/keys/{id}` turns body storage on or off), usage summary, recent requests, a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config, reload. |
+| `/api/*` | admin | Keys (`PATCH /api/keys/{id}` turns body storage on or off), usage summary, recent requests (`GET /api/requests?limit=&key=&since=`, ADR-0031), a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config, reload. |
 | `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `POST models/{name}/test`. Every change carries the version it was based on (section 8). |
 | `GET /metrics` | admin | Prometheus metrics. |
 | `/debug/pprof/*` | admin | Go profiler. |

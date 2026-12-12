@@ -1,288 +1,715 @@
-import { useCallback, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
-import { FileText, List, Pause, Play, SearchX } from "lucide-react";
+import {
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  FileText,
+  HelpCircle,
+  List,
+  MoreHorizontal,
+  Pause,
+  Play,
+  RotateCcw,
+  Search,
+  SearchX,
+  Tag,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@groot/ui/button";
-import { Text } from "@groot/ui/typography";
+import { Card } from "@groot/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@groot/ui/dropdown-menu";
+import { EmptyState, ErrorState } from "@groot/ui/empty-state";
+import { SkeletonList } from "@groot/ui/loading-skeleton";
 import { cn } from "@groot/ui/lib/utils";
+import { describeError } from "@groot/shell/lib/feedback";
 import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { Choice } from "@/components/Choice";
-import { RequestDetail, RequestStatus } from "@/components/RequestDetail";
-import { TableCard } from "@/components/TableCard";
+import { writeClipboard } from "@/components/copy";
+import { RequestDialog, RequestPanel, StatusDot, Unit, outcome } from "@/components/RequestDetail";
 import { useKeys, useRequests } from "@/lib/api";
-import {
-  compact,
-  formatDateTime,
-  keyLabel,
-  ms,
-  num,
-  priceNote,
-  shortTime,
-  usd,
-} from "@/lib/format";
+import { compact, keyLabel, num, usd } from "@/lib/format";
+import { FIELDS, QUICK_QUERIES, addTerm, matches, parse, term } from "@/lib/logQuery";
 import type { RequestRow } from "@/lib/types";
 
-const LIMIT = 200;
+const LIMIT = 1000; // the most the server returns in one list
 
-/** Which requests the status filter keeps. */
-const outcomes: Record<string, (r: RequestRow) => boolean> = {
-  all: () => true,
-  errors: (r) => r.status >= 400 || r.stream_truncated,
-  ok: (r) => r.status < 400 && !r.stream_truncated,
-  bodies: (r) => !!r.has_body,
-};
+/** Time windows; the value goes to the server as `since`. */
+const RANGES: [string, string][] = [
+  ["15m", "Last 15 minutes"],
+  ["1h", "Last hour"],
+  ["6h", "Last 6 hours"],
+  ["24h", "Last 24 hours"],
+  ["3d", "Last 3 days"],
+  ["7d", "Last 7 days"],
+  ["30d", "Last 30 days"],
+  ["all", "All time"],
+];
+const DEFAULT_RANGE = "24h";
+
+/** "GMT+5:30": the browser's offset, shown beside every time. */
+const zone =
+  new Intl.DateTimeFormat("en", { timeZoneName: "shortOffset" })
+    .formatToParts(new Date())
+    .find((p) => p.type === "timeZoneName")?.value ?? "";
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** 2026-12-11 03:30:10, in the browser's time zone. */
+function stamp(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/** The value at a percentile of a sorted list. */
+const pct = (sorted: number[], p: number) =>
+  sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))] : 0;
 
 export function Requests() {
   const [params, setParams] = useSearchParams();
   const key = params.get("key") ?? "";
-  const outcome = params.get("show") ?? "all";
-  const setParam = (name: string, value: string, empty: string) =>
-    setParams(
-      (p) => {
-        if (value === empty) p.delete(name);
-        else p.set(name, value);
-        return p;
-      },
-      { replace: true },
-    );
+  const range = params.get("range") ?? DEFAULT_RANGE;
+  // Old links said ?show=errors; the query box says it now.
+  const q = params.get("q") ?? ({ errors: "status:error", ok: "status:ok", bodies: "body:true" }[params.get("show") ?? ""] ?? "");
+  const linked = params.get("id");
+  const setParam = useCallback(
+    (name: string, value: string, empty = "") =>
+      setParams(
+        (p) => {
+          p.delete("show");
+          if (value === empty) p.delete(name);
+          else p.set(name, value);
+          return p;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
 
   const [live, setLive] = useState(true);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const list = useRequests(LIMIT, key, live && openId === null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // The full-screen request; a shared link (?id=) opens straight into it.
+  const [dialogId, setDialogId] = useState<string | null>(linked);
+  // Pause while reading, so rows do not move under the pointer.
+  const reading = expanded.size > 0 || dialogId !== null;
+  const list = useRequests(LIMIT, key, range === "all" ? "" : range, live && !reading);
   const { data: gatewayKeys } = useKeys();
-  const names = new Map(gatewayKeys?.map((k) => [k.id, k.name]));
+  const names = useMemo(() => new Map(gatewayKeys?.map((k) => [k.id, k.name])), [gatewayKeys]);
 
-  const rows = useMemo(
-    () => list.data?.filter(outcomes[outcome] ?? outcomes.all),
-    [list.data, outcome],
-  );
-  const open = rows?.find((r) => r.id === openId) ?? null;
+  const terms = useMemo(() => parse(q), [q]);
+  const rows = useMemo(() => list.data?.filter((r) => matches(terms, r, names)), [list.data, terms, names]);
+  const open = (dialogId && list.data?.find((r) => r.id === dialogId)) || null;
   const step = useCallback(
     (delta: -1 | 1) => {
       if (!rows) return;
-      const i = rows.findIndex((r) => r.id === openId);
-      const next = rows[i + delta];
-      if (next) setOpenId(next.id);
+      const next = rows[rows.findIndex((r) => r.id === dialogId) + delta];
+      if (next) setDialogId(next.id);
     },
-    [rows, openId],
+    [rows, dialogId],
   );
+  // A shared link to a request outside the loaded range: say so instead of waiting.
+  useEffect(() => {
+    if (dialogId && list.data && !list.isPlaceholderData && !list.data.some((r) => r.id === dialogId)) {
+      toast.error("That request is not in this time range", { description: "Pick a longer range, or All time." });
+      setDialogId(null);
+      if (linked) setParam("id", "");
+    }
+  }, [dialogId, list.data, list.isPlaceholderData, linked, setParam]);
+  const closeDialog = () => {
+    setDialogId(null);
+    if (linked) setParam("id", "");
+  };
 
-  const filtered = key !== "" || outcome !== "all";
-  const right = "text-right tabular-nums";
+  const toggle = (id: string) =>
+    setExpanded((s) => {
+      const n = new Set(s);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
+  const addQuery = (word: string) => setParam("q", addTerm(q, word));
+  const filtered = key !== "" || q !== "";
+  const clear = () => setParams(range === DEFAULT_RANGE ? {} : { range }, { replace: true });
+  const rangeLabel = RANGES.find(([v]) => v === range)?.[1] ?? range;
+
+  let body: ReactNode;
+  if (list.isLoading) body = <SkeletonList rows={6} />;
+  else if (list.error && !list.data)
+    body = (
+      <ErrorState
+        title="Could not load requests"
+        description={describeError(list.error, "The gateway did not answer. Check it is running.")}
+        action={
+          <Button variant="outline" size="sm" onClick={() => void list.refetch()}>
+            <RotateCcw />
+            Retry
+          </Button>
+        }
+      />
+    );
+  else if (!rows?.length)
+    body = filtered ? (
+      <EmptyState
+        icon={SearchX}
+        title="No requests match"
+        description={`None of the requests in ${rangeLabel.toLowerCase()} fit this search.`}
+        action={
+          <Button variant="outline" size="sm" onClick={clear}>
+            Clear search
+          </Button>
+        }
+      />
+    ) : (
+      <EmptyState
+        icon={List}
+        title={range === "all" ? "No requests yet" : `No requests in ${rangeLabel.toLowerCase()}`}
+        description="They appear here as soon as an app uses a key."
+        action={
+          range !== "all" && (
+            <Button variant="outline" size="sm" onClick={() => setParam("range", "all", DEFAULT_RANGE)}>
+              Show all time
+            </Button>
+          )
+        }
+      />
+    );
+  else
+    body = (
+      <LogTable
+        rows={rows}
+        names={names}
+        expanded={expanded}
+        onToggle={toggle}
+        onFilter={addQuery}
+        renderDetail={(r) => (
+          <RequestPanel key={r.id} r={r} gatewayKeys={gatewayKeys} onExpand={() => setDialogId(r.id)} />
+        )}
+      />
+    );
+
   return (
     <PageLayout
       title="Requests"
-      description="Every call through the gateway, newest first. Click one to see its timings and, for keys that store bodies, the conversation."
-      maxWidth="6xl"
-      actions={
+      description="Every call through the gateway, newest first. Click a row to see its timings, tokens and, for keys that store bodies, the request and response."
+      maxWidth="full"
+    >
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <QueryBox value={q} onChange={(v) => setParam("q", v)} />
+        <Choice
+          label="Key"
+          className="w-44"
+          value={key || "all"}
+          onChange={(v) => setParam("key", v === "all" ? "" : v)}
+          options={[["all", "All keys"], ...(gatewayKeys ?? []).map((k): [string, string] => [k.id, k.name])]}
+        />
+        <div className="relative">
+          <CalendarClock className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Choice
+            label="Time range"
+            className="w-44 pl-9"
+            value={range}
+            onChange={(v) => setParam("range", v, DEFAULT_RANGE)}
+            options={RANGES}
+          />
+        </div>
         <Button
           variant="outline"
           onClick={() => setLive(!live)}
           aria-pressed={live}
-          aria-label={
-            live
-              ? "Live: refreshing every 5 seconds. Click to pause"
-              : "Paused. Click to refresh every 5 seconds"
-          }
-          title={live ? "Stop refreshing" : "Refresh every 5 seconds"}
+          title={live ? "Refreshing every 5 seconds. Click to pause" : "Click to refresh every 5 seconds"}
         >
-          {live ? (
+          {!live ? (
+            <>
+              <Play />
+              Live
+            </>
+          ) : reading ? (
+            <>
+              <Pause className="text-muted-foreground" />
+              Paused while reading
+            </>
+          ) : (
             <>
               <span className="relative flex size-2">
                 <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
                 <span className="relative inline-flex size-2 rounded-full bg-success" />
               </span>
               Live
-              <Pause className="text-muted-foreground" />
-            </>
-          ) : (
-            <>
-              <Play />
-              Paused
             </>
           )}
         </Button>
-      }
-    >
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Choice
-          label="Key"
-          className="w-52"
-          value={key || "all"}
-          onChange={(v) => setParam("key", v === "all" ? "" : v, "")}
-          options={[
-            ["all", "All keys"],
-            ...(gatewayKeys ?? []).map((k): [string, string] => [k.id, k.name]),
-          ]}
-        />
-        <Choice
-          label="Show"
-          className="w-44"
-          value={outcome}
-          onChange={(v) => setParam("show", v, "all")}
-          options={[
-            ["all", "All requests"],
-            ["errors", "Errors only"],
-            ["ok", "Successful only"],
-            ["bodies", "With stored body"],
-          ]}
-        />
-        {filtered && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setParams({}, { replace: true })}
-          >
-            Clear filters
-          </Button>
-        )}
-        {rows && rows.length > 0 && (
-          <Text variant="meta" className="ml-auto">
-            {rows.length === list.data?.length
-              ? `Latest ${num(rows.length)}`
-              : `${num(rows.length)} of the latest ${num(list.data?.length)}`}
-          </Text>
-        )}
+        <MoreMenu rows={rows} onRefresh={() => void list.refetch()} onCollapse={expanded.size ? () => setExpanded(new Set()) : undefined} />
       </div>
-      <TableCard
-        rows={rows}
-        rowKey={(r) => r.id}
-        isLoading={list.isLoading}
-        error={list.error}
-        onRetry={() => void list.refetch()}
-        onRowClick={(r) => setOpenId(r.id)}
-        empty={
-          key !== "" && list.data?.length === 0
-            ? {
-                icon: List,
-                title: `No requests from ${names.get(key) ?? key} yet`,
-                description:
-                  "They appear here as soon as an app uses this key.",
-                action: (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setParams({}, { replace: true })}
-                  >
-                    Show all keys
-                  </Button>
-                ),
-              }
-            : filtered
-              ? {
-                  icon: SearchX,
-                  title: "No requests match",
-                  description: "None of the newest requests fit these filters.",
-                  action: (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setParams({}, { replace: true })}
-                    >
-                      Clear filters
-                    </Button>
-                  ),
-                }
-              : {
-                  icon: List,
-                  title: "No requests yet",
-                  description: "They appear here as soon as an app uses a key.",
-                }
-        }
-        columns={[
-          {
-            header: "Time",
-            cell: (r) => (
-              <span title={formatDateTime(r.ts)}>{shortTime(r.ts)}</span>
-            ),
-            className: "whitespace-nowrap tabular-nums text-muted-foreground",
-          },
-          {
-            header: "Model",
-            cell: (r) => (
-              <div className="min-w-0 max-w-[16rem]">
-                <p className="flex items-center gap-1.5 truncate font-medium">
-                  <span className="truncate">{r.route || r.path}</span>
-                  {r.has_body && (
-                    <FileText
-                      className="size-3.5 shrink-0 text-muted-foreground"
-                      aria-label="body stored"
-                    />
-                  )}
-                </p>
-                <Text variant="meta" className="block truncate normal-case">
-                  {keyLabel(r.key_id, names)}
-                  {r.provider && ` · ${r.provider}`}
-                </Text>
-              </div>
-            ),
-          },
-          {
-            header: "Status",
-            cell: (r) => (
-              <div className="min-w-0 max-w-[18rem]">
-                <RequestStatus r={r} />
-                {r.error_message && (
-                  <p
-                    className="mt-1 truncate text-xs text-muted-foreground"
-                    title={r.error_message}
-                  >
-                    {r.error_message}
-                  </p>
-                )}
-              </div>
-            ),
-          },
-          {
-            header: "Latency",
-            cell: (r) => (
-              <div
-                title={
-                  r.ttft_ms != null
-                    ? `first token after ${ms(r.ttft_ms)}`
-                    : undefined
-                }
-              >
-                {ms(r.total_ms)}
-                {r.attempts > 1 && (
-                  <p className="text-xs text-warning">{r.attempts} tries</p>
-                )}
-              </div>
-            ),
-            className: cn(right, "whitespace-nowrap"),
-          },
-          {
-            header: "Tokens",
-            cell: (r) => (
-              <span
-                title={`${num(r.input_tokens)} in, ${num(r.output_tokens)} out${r.usage_estimated ? " (estimated)" : ""}`}
-              >
-                {compact(r.input_tokens)}{" "}
-                <span className="text-muted-foreground">→</span>{" "}
-                {compact(r.output_tokens)}
-              </span>
-            ),
-            className: cn(right, "whitespace-nowrap"),
-          },
-          {
-            header: "Cost",
-            cell: (r) =>
-              r.price_source === "none" ? (
-                <span className="text-muted-foreground" title={priceNote.none}>
-                  no price
-                </span>
-              ) : (
-                <span title={priceNote[r.price_source]}>{usd(r.cost_usd)}</span>
-              ),
-            className: right,
-          },
-        ]}
-      />
-      <RequestDetail
-        row={open}
-        gatewayKeys={gatewayKeys}
-        onClose={() => setOpenId(null)}
-        onStep={step}
-      />
+
+      {rows && rows.length > 0 && <Summary rows={rows} total={list.data?.length ?? 0} capped={list.data?.length === LIMIT} />}
+
+      <Card className="overflow-hidden p-0">{body}</Card>
+
+      <RequestDialog row={open} gatewayKeys={gatewayKeys} onClose={closeDialog} onStep={step} />
     </PageLayout>
+  );
+}
+
+/** Totals over the rows on screen: they follow the search. */
+function Summary({ rows, total, capped }: { rows: RequestRow[]; total: number; capped: boolean }) {
+  const s = useMemo(() => {
+    const ms = rows.map((r) => r.total_ms).sort((a, b) => a - b);
+    return {
+      errors: rows.filter((r) => outcome(r) === "error" || outcome(r) === "cut").length,
+      inTok: rows.reduce((a, r) => a + r.input_tokens, 0),
+      outTok: rows.reduce((a, r) => a + r.output_tokens, 0),
+      cost: rows.reduce((a, r) => a + r.cost_usd, 0),
+      p50: pct(ms, 50),
+      p95: pct(ms, 95),
+    };
+  }, [rows]);
+  const cell = "min-w-0 px-4 py-3";
+  return (
+    <div className="mb-3 grid grid-cols-2 overflow-hidden rounded-2xl border bg-card sm:grid-cols-3 lg:grid-cols-5 lg:divide-x">
+      <div className={cell}>
+        <p className="text-xs text-muted-foreground">Requests</p>
+        <p className="mt-0.5 text-xl font-semibold tabular-nums">{num(rows.length)}</p>
+        <p className="truncate text-xs text-muted-foreground">
+          {rows.length === total ? (capped ? "newest 1,000 only" : "in this range") : `of ${num(total)} in this range`}
+        </p>
+      </div>
+      <div className={cell}>
+        <p className="text-xs text-muted-foreground">Errors</p>
+        <p className={cn("mt-0.5 text-xl font-semibold tabular-nums", s.errors > 0 && "text-destructive")}>{num(s.errors)}</p>
+        <p className="text-xs text-muted-foreground">{((s.errors / rows.length) * 100).toFixed(1)}% of requests</p>
+      </div>
+      <div className={cell}>
+        <p className="text-xs text-muted-foreground">Tokens</p>
+        <p className="mt-0.5 text-xl font-semibold tabular-nums" title={`${num(s.inTok)} in, ${num(s.outTok)} out`}>
+          {compact(s.inTok + s.outTok)}
+        </p>
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {compact(s.inTok)} in · {compact(s.outTok)} out
+        </p>
+      </div>
+      <div className={cell}>
+        <p className="text-xs text-muted-foreground">Cost</p>
+        <p className="mt-0.5 text-xl font-semibold tabular-nums">{usd(s.cost)}</p>
+        <p className="text-xs text-muted-foreground">where a price is known</p>
+      </div>
+      <div className={cell}>
+        <p className="text-xs text-muted-foreground">Duration</p>
+        <p className="mt-0.5 text-xl font-semibold tabular-nums">
+          <Unit v={num(s.p50)} unit="ms" />
+        </p>
+        <p className="text-xs text-muted-foreground tabular-nums">median · p95 {num(s.p95)} ms</p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A cell value with quick actions on hover or focus: filter for more or less
+ * than it (numbers) or for it (text), and copy it. The buttons float beside
+ * the value, over the next cell, so they never change the row's size.
+ */
+function Quick({
+  children,
+  field,
+  value,
+  numeric,
+  end,
+  onFilter,
+}: {
+  children: ReactNode;
+  field: string;
+  value: string | number;
+  numeric?: boolean;
+  /** Float the buttons on the left: the last column has no room on its right. */
+  end?: boolean;
+  onFilter: (word: string) => void;
+}) {
+  const chip = "grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground";
+  return (
+    <span className="group/q relative inline-flex min-w-0 items-center">
+      {children}
+      <span className={cn("invisible absolute top-1/2 z-20 flex", end ? "right-full mr-1.5" : "left-full ml-1.5", " -translate-y-1/2 items-center rounded-lg border bg-popover p-0.5 opacity-0 shadow-md transition-opacity delay-100 group-hover/q:visible group-hover/q:opacity-100 group-focus-within/q:visible group-focus-within/q:opacity-100")}>
+        {numeric ? (
+          <>
+            <button type="button" className={chip} title={`Only ${field} greater than ${value}`} aria-label={`Only ${field} greater than ${value}`} onClick={() => onFilter(term(field, ">", value))}>
+              <ChevronRight className="size-3.5" />
+            </button>
+            <button type="button" className={chip} title={`Only ${field} less than ${value}`} aria-label={`Only ${field} less than ${value}`} onClick={() => onFilter(term(field, "<", value))}>
+              <ChevronLeft className="size-3.5" />
+            </button>
+          </>
+        ) : (
+          <button type="button" className={chip} title={`Only ${field} ${value}`} aria-label={`Only ${field} ${value}`} onClick={() => onFilter(term(field, ":", value))}>
+            <Search className="size-3.5" />
+          </button>
+        )}
+        <button
+          type="button"
+          className={chip}
+          title="Copy"
+          aria-label="Copy"
+          onClick={() => void writeClipboard(String(value)).then(() => toast.success("Copied"))}
+        >
+          <Copy className="size-3.5" />
+        </button>
+      </span>
+    </span>
+  );
+}
+
+function LogTable({
+  rows,
+  names,
+  expanded,
+  onToggle,
+  onFilter,
+  renderDetail,
+}: {
+  rows: RequestRow[];
+  names: Map<string, string>;
+  expanded: Set<string>;
+  onToggle: (id: string) => void;
+  onFilter: (word: string) => void;
+  renderDetail: (r: RequestRow) => ReactNode;
+}) {
+  const th = "px-3 py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground first:pl-4 last:pr-4";
+  const td = "px-3 py-2 align-middle whitespace-nowrap first:pl-4 last:pr-4";
+  const cols = ["Time", "Status", "Model", "Provider", "Input tokens", "Output tokens", "Cost", "Duration", "Key"];
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="border-b">
+          <tr>
+            {cols.map((c) => (
+              <th key={c} className={th}>
+                {c}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const isOpen = expanded.has(r.id);
+            return (
+              <Fragment key={r.id}>
+                <tr
+                  tabIndex={0}
+                  aria-expanded={isOpen}
+                  className={cn(
+                    "cursor-pointer border-b transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none",
+                    isOpen && "border-transparent bg-muted/60 hover:bg-muted/60",
+                  )}
+                  onClick={(e) => {
+                    // A click on a control inside the row is that control's, not the row's.
+                    if ((e.target as HTMLElement).closest("button, a, input")) return;
+                    onToggle(r.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+                      e.preventDefault();
+                      onToggle(r.id);
+                    }
+                  }}
+                >
+                  <td className={td}>
+                    <span className="font-medium tabular-nums">{stamp(r.ts)}</span>
+                    <span className="ml-1.5 font-mono text-[11px] text-muted-foreground">{zone}</span>
+                  </td>
+                  <td className={td}>
+                    <StatusDot r={r} />
+                  </td>
+                  <td className={cn(td, "max-w-[22rem]")}>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Quick field="model" value={r.route || r.path} onFilter={onFilter}>
+                        <span className="truncate">{r.route || r.path}</span>
+                      </Quick>
+                      {r.has_body && <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-label="body stored" />}
+                    </span>
+                  </td>
+                  <td className={cn(td, "text-muted-foreground")}>
+                    {r.provider && (
+                      <Quick field="provider" value={r.provider} onFilter={onFilter}>
+                        {r.provider}
+                      </Quick>
+                    )}
+                  </td>
+                  <td className={td}>
+                    <Quick field="in" value={r.input_tokens} numeric onFilter={onFilter}>
+                      <Unit v={num(r.input_tokens)} unit="in" />
+                    </Quick>
+                  </td>
+                  <td className={td}>
+                    <Quick field="out" value={r.output_tokens} numeric onFilter={onFilter}>
+                      <Unit v={num(r.output_tokens)} unit="out" />
+                    </Quick>
+                  </td>
+                  <td className={cn(td, "tabular-nums")}>
+                    {r.price_source === "none" || (!r.cost_usd && !r.price_source) ? (
+                      <span className="text-muted-foreground">$ –</span>
+                    ) : (
+                      usd(r.cost_usd)
+                    )}
+                  </td>
+                  <td className={td}>
+                    <Quick field="ms" value={r.total_ms} numeric onFilter={onFilter}>
+                      <Unit v={num(r.total_ms)} unit="ms" />
+                    </Quick>
+                    {r.attempts > 1 && <span className="ml-1.5 text-xs text-warning">{r.attempts} tries</span>}
+                  </td>
+                  <td className={cn(td, "text-muted-foreground")}>
+                    <Quick field="key" value={names.get(r.key_id) ?? r.key_id} end onFilter={onFilter}>
+                      <span className="max-w-[12rem] truncate">{keyLabel(r.key_id, names)}</span>
+                    </Quick>
+                  </td>
+                </tr>
+                {isOpen && (
+                  <tr className="border-b bg-muted/20">
+                    <td colSpan={cols.length} className="max-w-0 px-4 pt-3 pb-5">
+                      {renderDetail(r)}
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * The search box. Typing shows the fields that match the word under the
+ * cursor; an empty box shows ready-made queries. ↑ ↓ pick, Enter or Tab
+ * accept, Esc closes, and "/" anywhere on the page jumps here.
+ */
+function QueryBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  // Follow the address (a hover filter, Clear), keeping a trailing space being typed.
+  useEffect(() => setDraft((d) => (d.trim() === value ? d : value)), [value]);
+
+  // Apply what is typed after a short pause, so the table does not redraw on every key.
+  useEffect(() => {
+    if (draft.trim() === value) return;
+    const t = window.setTimeout(() => onChange(draft.trim()), 250);
+    return () => window.clearTimeout(t);
+  }, [draft, value, onChange]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof Element && e.target.closest("input, textarea, [contenteditable], [role=dialog]");
+      if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        input.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // The word being typed: the text after the last space.
+  const last = draft.endsWith(" ") ? "" : (draft.split(" ").pop() ?? "");
+  const partial = last.replace(/^-/, "");
+  type Item = { kind: "field" | "quick"; label: string; type?: string; help: string; apply: () => void };
+  const items: Item[] = !draft.trim()
+    ? [
+        ...QUICK_QUERIES.map((qq): Item => ({ kind: "quick", label: qq.query, help: qq.label, apply: () => commit(qq.query) })),
+        ...FIELDS.map((f): Item => ({ kind: "field", label: f.name, type: f.type, help: f.help, apply: () => complete(f.name) })),
+      ]
+    : /^[a-z]*$/.test(partial)
+      ? FIELDS.filter((f) => f.name.startsWith(partial) && f.name !== partial).map(
+          (f): Item => ({ kind: "field", label: f.name, type: f.type, help: f.help, apply: () => complete(f.name) }),
+        )
+      : [];
+
+  function commit(v: string) {
+    setDraft(v);
+    onChange(v);
+    setOpen(false);
+  }
+  function complete(name: string) {
+    const head = draft.slice(0, draft.length - last.length);
+    const sign = last.startsWith("-") ? "-" : "";
+    const f = FIELDS.find((x) => x.name === name)!;
+    setDraft(`${head}${sign}${name}${f.type === "number" ? ">" : ":"}`);
+    setActive(0);
+    input.current?.focus();
+  }
+
+  const show = open && items.length > 0;
+  const quick = items.filter((i) => i.kind === "quick");
+  const fields = items.filter((i) => i.kind === "field");
+  const row = (it: Item, i: number) => (
+    <li key={it.kind + it.label}>
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onMouseEnter={() => setActive(i)}
+        onClick={it.apply}
+        className={cn("flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left", i === active && "bg-muted")}
+      >
+        {it.kind === "field" ? <Tag className="size-3.5 shrink-0 text-muted-foreground" /> : <Search className="size-3.5 shrink-0 text-muted-foreground" />}
+        <span className="font-mono text-xs">{it.label}</span>
+        {it.type && <span className="rounded bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary">{it.type}</span>}
+        <span className="ml-auto truncate pl-3 text-xs text-muted-foreground">{it.help}</span>
+      </button>
+    </li>
+  );
+
+  return (
+    <div className="relative min-w-[16rem] flex-1">
+      <div className="flex h-9 items-center gap-2 rounded-lg border bg-background px-3 focus-within:ring-2 focus-within:ring-ring/40">
+        <Search className="size-4 shrink-0 text-muted-foreground" />
+        <input
+          ref={input}
+          value={draft}
+          role="combobox"
+          aria-expanded={show}
+          aria-label="Search requests"
+          placeholder="Search: glm   status:error   in>30000   -provider:zai"
+          spellCheck={false}
+          className="min-w-0 flex-1 bg-transparent font-mono text-sm outline-none placeholder:font-sans placeholder:text-muted-foreground"
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setActive(0);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              if (show) setOpen(false);
+              else input.current?.blur();
+            } else if (show && e.key === "ArrowDown") {
+              e.preventDefault();
+              setActive((a) => (a + 1) % items.length);
+            } else if (show && e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((a) => (a - 1 + items.length) % items.length);
+            } else if (show && (e.key === "Tab" || (e.key === "Enter" && items[active]))) {
+              e.preventDefault();
+              items[active]?.apply();
+            } else if (e.key === "Enter") {
+              commit(draft.trim());
+            }
+          }}
+        />
+        {draft && (
+          <button type="button" aria-label="Clear search" className="text-muted-foreground hover:text-foreground" onClick={() => commit("")}>
+            <X className="size-4" />
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label="Search help"
+          title="Fields and examples"
+          className="text-muted-foreground hover:text-foreground"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setOpen(!show);
+            input.current?.focus();
+          }}
+        >
+          <HelpCircle className="size-4" />
+        </button>
+      </div>
+      {show && (
+        <div className="absolute top-full right-0 left-0 z-30 mt-1 max-h-[26rem] overflow-y-auto rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl">
+          {quick.length > 0 && (
+            <>
+              <p className="px-2 pt-1 pb-1 text-[11px] font-medium text-muted-foreground uppercase">Quick queries</p>
+              <ul>{quick.map((it) => row(it, items.indexOf(it)))}</ul>
+            </>
+          )}
+          {fields.length > 0 && (
+            <>
+              <p className="px-2 pt-2 pb-1 text-[11px] font-medium text-muted-foreground uppercase">Fields</p>
+              <ul>{fields.map((it) => row(it, items.indexOf(it)))}</ul>
+            </>
+          )}
+          <p className="mt-1 border-t px-2 pt-2 pb-1 text-[11px] text-muted-foreground">
+            <kbd className="font-mono">field:text</kbd> contains · <kbd className="font-mono">field&gt;n</kbd>{" "}
+            <kbd className="font-mono">&lt;</kbd> <kbd className="font-mono">&gt;=</kbd> <kbd className="font-mono">&lt;=</kbd> compare ·{" "}
+            <kbd className="font-mono">-word</kbd> excludes · <kbd className="font-mono">"two words"</kbd> · Enter/Tab accept · Esc close
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Refresh, export what is on screen, fold every open row. */
+function MoreMenu({
+  rows,
+  onRefresh,
+  onCollapse,
+}: {
+  rows: RequestRow[] | undefined;
+  onRefresh: () => void;
+  onCollapse?: () => void;
+}) {
+  const save = (name: string, type: string, text: string) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const json = () => JSON.stringify(rows ?? [], null, 2);
+  const csv = () => {
+    if (!rows?.length) return "";
+    const cols = Object.keys(rows[0]) as (keyof RequestRow)[];
+    const cell = (v: unknown) => {
+      const s = v == null ? "" : String(v);
+      return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+    };
+    return [cols.join(","), ...rows.map((r) => cols.map((c) => cell(r[c])).join(","))].join("\n");
+  };
+  const stampName = new Date().toISOString().slice(0, 19).replaceAll(":", "-");
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="icon" aria-label="More actions">
+          <MoreHorizontal />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuItem onSelect={onRefresh}>
+          <RotateCcw />
+          Refresh
+        </DropdownMenuItem>
+        {onCollapse && (
+          <DropdownMenuItem onSelect={onCollapse}>
+            <List />
+            Fold all rows
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={!rows?.length} onSelect={() => void writeClipboard(json()).then(() => toast.success(`${num(rows?.length)} requests copied`))}>
+          <Copy />
+          Copy as JSON
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={!rows?.length} onSelect={() => save(`requests-${stampName}.json`, "application/json", json())}>
+          <Download />
+          Download as JSON
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={!rows?.length} onSelect={() => save(`requests-${stampName}.csv`, "text/csv", csv())}>
+          <Download />
+          Download as CSV
+          <DropdownMenuShortcut>{num(rows?.length)}</DropdownMenuShortcut>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

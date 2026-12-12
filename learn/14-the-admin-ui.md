@@ -199,30 +199,61 @@ before anything else, because schemas are built while modules load.
 
 ### Reading a request
 
-The Requests page is a list you scan and a detail you read. Three ideas
-make that comfortable.
+The Requests page is a **log explorer**: a list you narrow down, and rows
+you open to read. Its shape follows Cloudflare's AI Gateway logs
+(ADR-0031). Five ideas make it work.
 
-- **Filters live in the URL.** `?key=wBOGxxw4&show=errors` is the page's
-  state (`useSearchParams`). A link from the Keys page opens it already
-  filtered, the back button undoes a filter, and you can paste the address
-  to someone. Only the key filter goes to the server (`&key=` on
-  `/api/requests`); "errors only" filters the rows already fetched, which
-  is why the count says "2 of the latest 10".
-- **Live, but not while you read.** The list refetches every 5 seconds. A
-  new row would move the one you are reading, so refreshing stops while
-  the detail is open, and the Live button stops it by hand.
-- **One conversation from four formats.** A stored body is what the app
-  sent and what the provider answered, in that provider's shape: OpenAI
-  `messages`, Anthropic `system` plus content blocks, Gemini `contents`,
-  or the Responses API `input`. `web/src/lib/conversation.ts` turns each
-  into the same list of turns (role, text, tool calls). A streamed answer
-  is stored as server-sent events, so the code replays the `data:` lines
-  and joins the pieces, the same way the app did. When a body was cut at
-  256 KB it is no longer valid JSON; the page says so and the Request tab
-  still shows the raw bytes.
+- **A time window, chosen on the server.** The time picker sends `since`
+  (`15m`, `24h`, `7d`) to `GET /api/requests`, and the key picker sends
+  `key`. SQLite does that filtering (`WHERE ts >= ?`), so the browser gets
+  only the rows of that window: at most 1,000, newest first.
+- **A query language, run in the browser.** The search box reads words
+  separated by spaces, and a row must match all of them:
 
-`j` and `k` (or the arrows in the corner) step to the older and newer
-request without closing the detail.
+  | You type | It means |
+  | --- | --- |
+  | `glm` | any text field (model, provider, key, error, id) contains "glm" |
+  | `model:glm-5` | that field contains the text |
+  | `status:error` | failed or cut short; also `ok`, `4xx`, `429` |
+  | `in>30000`, `ms<=500` | a number compared (`>`, `<`, `>=`, `<=`, `=`) |
+  | `-provider:zai`, `NOT key:ci` | the opposite |
+  | `model:"two words"` | quotes keep a space inside one word |
+
+  `web/src/lib/logQuery.ts` does it in two steps, like any small language:
+  `parse` turns the text into a list of **terms** (field, operator,
+  value, and whether it is negated), then `matches` checks a row against
+  every term. Splitting the two means the text is read once, not once per
+  row. Hovering a number in the table offers "greater than" and "less
+  than" buttons that add a term for you (`addTerm`), and an empty box
+  lists ready-made queries.
+- **Filters live in the URL.** `?range=3d&key=wBOGxxw4&q=status:error` is
+  the page's state (`useSearchParams`). A link from the Keys page opens it
+  already filtered, the back button undoes a filter, and the address can be
+  shared. The Share button on a request copies `?id=…`, which opens that
+  request full screen.
+- **Rows open in place.** Clicking a row opens its detail underneath, so
+  the list stays in view and two requests can be compared. Expand shows one
+  full screen; there `j` and `k` step to the older and newer request. The
+  list refetches every 5 seconds, but not while something is open: a new
+  row would push the one you are reading down.
+- **Bodies as trees.** A stored body is shown by `JsonTree`
+  (`web/src/components/JsonView.tsx`): objects and arrays fold, a folded
+  one says how many keys it holds, and colours tell strings from numbers.
+  It is a **recursive component**: `Node` draws one value, and for an
+  object or array it draws a `Node` for each child, one level deeper. The
+  filter box **prunes** the tree: it keeps a branch when its key or a
+  value inside it contains the text, and drops the rest. A streamed answer
+  is not one JSON document but many `data:` lines, so `bodyValue` in
+  `conversation.ts` collects them into `{ "streamed_data": [...] }`.
+
+The Conversation tab reads the same bodies differently. A stored body is
+what the app sent and what the provider answered, in that provider's
+shape: OpenAI `messages`, Anthropic `system` plus content blocks, Gemini
+`contents`, or the Responses API `input`. `conversation.ts` turns each into
+the same list of turns (role, text, tool calls). For a streamed answer it
+replays the `data:` lines and joins the pieces, the same way the app did.
+When a body was cut at 256 KB it is no longer valid JSON; the page says so
+and Details still shows the raw text.
 
 ## A worked example
 
@@ -294,8 +325,15 @@ Reloading the Keys page:
    run `eval("1+1")`. Read the error.
 10. Read a stream: turn on "Bodies" for a key, send one streamed and one
     plain request with it, and open each on the Requests page. Compare the
-    Response tab (raw) with the Conversation tab. Then filter to "Errors
-    only", copy the address, and open it in a new tab.
+    Response pane on Details with the Conversation tab. Type `usage` in the
+    Response pane's filter: which event carries the token counts?
+11. Query the log: search `status:error`, then add `-key:` and a key name.
+    Hover a token count and click "greater than". Read the address bar
+    after each step, copy it, and open it in a new tab.
+12. Change the language: add a field `served` to `FIELDS` in
+    `web/src/lib/logQuery.ts` (copy `upstream`), run `make web-dev`, and
+    search with it. Then break `parse` on purpose (drop the `-` handling)
+    and see which searches change.
 
 ## Check yourself
 
@@ -316,8 +354,10 @@ Reloading the Keys page:
    alone does not.
 8. Why can the Connect page not show your existing keys' secrets? Which
    screen can, and for how long?
-9. Why does the key filter go to the server, but "errors only" does not?
-   What would the count say if both were done in the browser?
+9. Why do the key and the time window go to the server, but the search
+   box does not? What would a search for one old request find in a busy
+   week if the window were done in the browser too?
+10. `in>30000` and `in:30000` both parse. What does each match, and why?
 
 ## Go deeper
 

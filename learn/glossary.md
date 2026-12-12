@@ -62,6 +62,7 @@ appears in a chapter.
 | Immutable | Never modified after it is built | 05 |
 | Jitter | Randomness added to retry delays so clients do not retry in step | 07 |
 | List price | The price per token a provider publishes for everyone; the actual charge can differ (discounts, long-context rates) | 09 |
+| Log explorer | A page for narrowing a large list of events (time window, search) and opening one to read it in full; the Requests page is one | 14 |
 | Master key | The secret (`TINY_AIGW_SECRET_KEY`) that encrypts stored provider keys; required to start, never stored itself | 12 |
 | Mock (`mockllm`) | A fake provider with controllable timing and failures | 11 |
 | models.dev | An open catalog of AI providers and models with their list prices; the gateway's fallback price source | 09 |
@@ -71,11 +72,15 @@ appears in a chapter.
 | Optimistic concurrency | Saving only if the data still has the version that was read; otherwise refusing with a conflict | 05 |
 | p50, p99 | The latency that 50% or 99% of requests are at or below | 10 |
 | Passthrough | Forwarding a provider-native request with only auth replaced | 04 |
+| Percentile | The value below which a share of the measurements fall: half are below the median (p50), 95 in 100 below p95 | 14 |
 | Price source | Where a request's cost came from: `config`, `provider`, `models.dev` or `none` | 09 |
 | Provider | A company or server that runs models: OpenAI, Anthropic, Ollama | 02 |
 | `provider/model` | A model name that picks a provider and its upstream model directly, without a route in the config | 07 |
+| Prune | Cut away the parts of a tree that do not match, keeping the branches that lead to a match | 14 |
 | Query key | The name React Query caches an answer under, such as `["keys"]`; invalidating it fetches the answer again | 14 |
+| Query language | A small set of rules for writing a search as text, such as `status:error in>30000`; it is parsed into terms, then each row is checked against them | 14 |
 | React Query | TanStack Query: a library that fetches, caches and refreshes server data for React components | 14 |
+| Recursive component | A component that draws itself for each child, one level deeper, until it reaches plain values; how a JSON tree is drawn | 14 |
 | Reserve-then-settle | Charge an estimate at admission; correct it when the real usage is known | 08 |
 | Retry budget | A cap on retries as a share of normal traffic | 07 |
 | Reverse proxy | A server that accepts requests on behalf of another and forwards them | 00 |
@@ -87,6 +92,7 @@ appears in a chapter.
 | SSRF | Server-side request forgery: making a server send requests an attacker chooses | 12 |
 | StripPrefix | Go's `http.StripPrefix`: cuts a path prefix off a request before passing it to the inner handler | 14 |
 | TAT | Theoretical arrival time: the single timestamp GCRA stores | 08 |
+| Term | One word of a query, read: a field, an operator, a value, and whether it is negated | 14 |
 | Token bucket | A rate limiter: tokens drip in at a steady rate; requests take them out | 08 |
 | Token | A piece of text as a model counts it; the unit of billing | 09 |
 | TPM, RPM | Tokens per minute, requests per minute | 08 |

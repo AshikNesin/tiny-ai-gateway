@@ -731,3 +731,58 @@ so `img-src 'self'` already allows it.
 model on a provider nobody has used yet; a release date from models.dev
 would allow "newest first".
 
+
+## 2026-12-12: the Requests page becomes a log explorer
+
+**Asked:** make the admin UI, the request log above all, as slick as
+Cloudflare's AI Gateway logs. Study the Cloudflare dashboard in the browser
+(through Aside) and bring the good parts over.
+
+**Done:**
+
+- `GET /api/requests` takes `since` (`15m`, `24h`, `7d`); `db.RecentRequests`
+  gained a `since` argument (`WHERE ts >= ?`). Test in `db/db_test.go`.
+- `web/src/pages/Requests.tsx`: one toolbar (search, key, time window, Live,
+  a "…" menu to refresh, copy or download the rows as JSON or CSV); totals
+  over the rows on screen (requests, errors, tokens, cost, median and p95
+  duration); a full-width table in Cloudflare's shape (`466 in`,
+  `1,042 ms`, a round status icon, the time with its UTC offset). Hovering
+  a value offers greater than / less than / filter / copy.
+- `web/src/lib/logQuery.ts`: the query language (`glm`, `model:glm`,
+  `status:error`, `in>30000`, `-provider:zai`), with suggestions as you
+  type and quick queries when the box is empty. `/` focuses it.
+- `web/src/components/RequestDetail.tsx`: a row opens in place (several
+  at once): cost, duration, first token, tokens, reasoning, cache; Details
+  (request and response side by side), Conversation, Raw JSON (the log
+  record with both bodies); Expand for full screen with `j`/`k`; Share
+  copies `?id=…`; a strip with endpoint, streaming, provider, upstream
+  model, key.
+- `web/src/components/JsonView.tsx`: a foldable JSON tree with a filter
+  that prunes to matching branches; streams appear as `streamed_data`.
+- Old `?show=errors` links still work (they become `status:error`).
+- ADR-0031; chapter 14 "Reading a request" rewritten, two experiments and
+  two questions added; six glossary terms; DESIGN.md's API row.
+
+**Decisions:** ADR-0031. The window and key are filtered by SQLite, the
+search by the browser over at most 1,000 rows, so no query parser in Go
+yet. The JSON viewer is hand-written rather than a dependency (ADR-0013).
+
+**Checked:** `make test`, `pnpm --dir web typecheck`, `make web`. In the
+browser against `mockllm` (streamed, plain, a 503 with a retry, a cut
+stream, a tool call): search and suggestions, hover filters, opening
+rows, the three views, the JSON filter, Expand, light and dark, and a
+390 px wide window (the table scrolls inside its card).
+
+**Learned:** Cloudflare's search "help" is not a page but the
+autocomplete list itself: every field with its type and one line. That is
+cheaper to build than docs and teaches the language as you type. A
+floating toolbar that is merely `invisible` still takes up room for
+scrolling, so the last column's toolbar opens to the left.
+
+**Not done / open:** Cloudflare's saved queries, the "group by" builder and
+the location and user-agent columns (the gateway stores neither). A shared
+link opens only inside the loaded time window.
+
+**Next:** store the client's `User-Agent` per request (a migration) so the
+log can show which app made each call; maybe a small requests-over-time
+bar chart above the table.

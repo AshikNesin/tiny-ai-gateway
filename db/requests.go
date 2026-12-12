@@ -127,17 +127,26 @@ func (d *DB) LoadSpend(month string) ([]SpendRow, error) {
 	return out, rows.Err()
 }
 
-// RecentRequests returns the newest rows, optionally for one key.
-func (d *DB) RecentRequests(limit int, keyID string) ([]RequestRow, error) {
+// RecentRequests returns the newest rows, optionally for one key and only
+// those at or after since (the zero time means no lower bound).
+func (d *DB) RecentRequests(limit int, keyID string, since time.Time) ([]RequestRow, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 100
 	}
 	q := `SELECT ` + requestCols + `,
 		EXISTS (SELECT 1 FROM request_bodies b WHERE b.request_id = requests.id) FROM requests`
+	var where []string
 	args := []any{}
 	if keyID != "" {
-		q += ` WHERE key_id = ?`
+		where = append(where, `key_id = ?`)
 		args = append(args, keyID)
+	}
+	if !since.IsZero() {
+		where = append(where, `ts >= ?`)
+		args = append(args, since.UTC().Format(TimeFormat))
+	}
+	if len(where) > 0 {
+		q += ` WHERE ` + strings.Join(where, ` AND `)
 	}
 	q += ` ORDER BY ts DESC LIMIT ?`
 	args = append(args, limit)

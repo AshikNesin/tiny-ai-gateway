@@ -238,7 +238,7 @@ func TestAdminUsedModels(t *testing.T) {
 		}
 	}
 	for i := 0; i < 200; i++ { // rows are written in the background
-		if rows, _ := g.db.RecentRequests(2, ""); len(rows) == 2 {
+		if rows, _ := g.db.RecentRequests(2, "", time.Time{}); len(rows) == 2 {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
