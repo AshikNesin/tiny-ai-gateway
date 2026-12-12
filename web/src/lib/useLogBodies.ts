@@ -15,7 +15,7 @@ export function useLogBodies(name: (id: string) => string) {
           ? {
               title: `Store bodies for ${name(id)}?`,
               description:
-                "Every prompt and answer sent with this key is saved in the gateway's database, up to 256 KB each, and kept for the days set in Settings. Anyone with the admin token can read them.",
+                "Every prompt and answer sent with this key is saved whole in the gateway's database and kept for the days set in Settings. Anyone with the admin token can read them.",
               confirmLabel: "Store bodies",
             }
           : null,

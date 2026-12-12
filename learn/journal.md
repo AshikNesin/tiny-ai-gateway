@@ -786,3 +786,41 @@ link opens only inside the loaded time window.
 **Next:** store the client's `User-Agent` per request (a migration) so the
 log can show which app made each call; maybe a small requests-over-time
 bar chart above the table.
+
+## 2026-12-12: whole bodies, and a request panel that slides in
+
+**Asked:** open a request in a panel on the right instead of under its row;
+stop cutting stored bodies at 256 KB, and explain what the cap was for.
+
+**Done:**
+
+- `RequestSheet` (`web/src/components/RequestDetail.tsx`) replaces the
+  inline detail and the full-screen dialog: a non-modal panel that slides
+  in from the right. Clicking another row switches to it, the open row is
+  marked, `j`/`k` step, Esc closes, Expand widens it to the whole window.
+  Request and response stack when narrow and sit side by side when wide,
+  by a container query on the panel.
+- `internal/server/bodies.go`: the request is stored whole; the response
+  up to 32 MiB (`maxStoredResponse`). `usage.Options.BodyQueueBytes`
+  default 32 MiB to 256 MiB. New check in `TestBodiesOptIn`: a 600 KB
+  prompt is stored whole.
+- UI wording no longer says 256 KB; the "store bodies?" confirmation says
+  bodies are saved whole.
+- ADR-0032 (amends 0028), ADR-0033 (amends 0031); chapters 10 and 14,
+  DESIGN.md, three glossary terms.
+
+**Decisions:** the cap had three jobs: bound in-flight memory, bound the
+write queue, limit disk. The request was already bounded by
+`max_body_bytes`, so its own cap only threw data away; the response keeps
+a ceiling no real reply reaches. Disk is the real cost, and
+`body_retention_days` is its lever (ADR-0032).
+
+**Checked:** `make test`, `pnpm --dir web typecheck`, `make web`. In the
+browser against `mockllm`: a 450 KB prompt (112K tokens) stored and shown
+whole, the panel opening, switching rows, Expand, Esc.
+
+**Learned:** the 256 KiB cap's own "revisit when" fired within a day: real
+agent prompts are 100K tokens. A side panel over the app needs to sit
+above the shell's sidebar, or Expand slides under it.
+
+**Next:** compress stored bodies (agent prompts repeat and shrink 5-10x).

@@ -8,6 +8,7 @@ import {
   Info,
   Link2,
   Maximize2,
+  Minimize2,
   Minus,
   Settings2,
   TriangleAlert,
@@ -18,7 +19,7 @@ import {
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@groot/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@groot/ui/dialog";
+import { Dialog as DialogPrimitive } from "radix-ui";
 import { SkeletonList } from "@groot/ui/loading-skeleton";
 import { Text } from "@groot/ui/typography";
 import { cn } from "@groot/ui/lib/utils";
@@ -100,23 +101,13 @@ export const requestLink = (id: string) => `${window.location.origin}/admin/requ
 type View = "details" | "conversation" | "raw";
 
 /**
- * Everything about one request, shown under its row or in the full-screen
- * dialog: the numbers, the stored request and response as JSON trees (for
- * keys that store bodies, ADR-0028), the conversation, and the raw record.
+ * Everything about one request, shown in the slide-over: the numbers, the
+ * stored request and response as JSON trees (for keys that store bodies,
+ * ADR-0028), the conversation, and the raw record. Request and response sit
+ * side by side when the panel is wide enough (a container query), and one
+ * above the other when it is not.
  */
-export function RequestPanel({
-  r,
-  gatewayKeys,
-  onExpand,
-  tall,
-}: {
-  r: RequestRow;
-  gatewayKeys: GatewayKey[] | undefined;
-  /** Shows the Expand button. */
-  onExpand?: () => void;
-  /** Fill the height given (the dialog) instead of a fixed pane height. */
-  tall?: boolean;
-}) {
+export function RequestPanel({ r, gatewayKeys }: { r: RequestRow; gatewayKeys: GatewayKey[] | undefined }) {
   const [view, setView] = useState<View>("details");
   const body = useRequestBody(r.has_body ? r.id : null);
   const names = new Map(gatewayKeys?.map((k) => [k.id, k.name]));
@@ -126,7 +117,7 @@ export function RequestPanel({
     const asked =
       requestTurns(b.request) ??
       (b.request_truncated
-        ? [{ role: "note", text: "The prompt was larger than 256 KB and was cut, so it cannot be shown as messages. Details has its first 256 KB." }]
+        ? [{ role: "note", text: "This prompt was stored cut short (before the gateway kept whole prompts), so it cannot be shown as messages. Details has the part that was kept." }]
         : null);
     const answered = responseTurns(b.response);
     return asked || answered ? [...(asked ?? []), ...(answered ?? [])] : null;
@@ -143,10 +134,10 @@ export function RequestPanel({
     ...(turns ? [["conversation", "Conversation"] as [View, string]] : []),
     ["raw", "Raw JSON"],
   ];
-  const paneHeight = tall ? "min-h-0 flex-1" : "h-[26rem]";
+  const paneHeight = "h-[min(36rem,70dvh)]";
 
   return (
-    <div className={cn("flex min-w-0 flex-col gap-4", tall && "min-h-0 flex-1")}>
+    <div className="@container flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <Metrics r={r} />
         <div className="flex items-center gap-1.5">
@@ -167,18 +158,6 @@ export function RequestPanel({
               </button>
             ))}
           </div>
-          {onExpand && (
-            <Button variant="outline" size="icon-sm" title="Expand" aria-label="Expand" onClick={onExpand}>
-              <Maximize2 />
-            </Button>
-          )}
-          <Button
-            size="sm"
-            onClick={() => void writeClipboard(requestLink(r.id)).then(() => toast.success("Link copied"))}
-          >
-            <Link2 />
-            Share
-          </Button>
         </div>
       </div>
 
@@ -210,7 +189,7 @@ export function RequestPanel({
         <div className={cn("space-y-2 overflow-y-auto rounded-xl", paneHeight)}>
           {b.response_truncated && (
             <Text variant="meta" className="block">
-              The reply was cut at 256 KB, so its end is missing.
+              The reply was cut short when stored, so its end is missing.
             </Text>
           )}
           {turns.map((t, i) => (
@@ -218,13 +197,13 @@ export function RequestPanel({
           ))}
         </div>
       ) : (
-        <div className={cn("grid gap-4 lg:grid-cols-2", tall && "min-h-0 flex-1")}>
+        <div className="grid gap-4 @4xl:grid-cols-2">
           <JsonPane
             title="Request"
             value={reqValue}
             text={b.request}
             className={paneHeight}
-            note={b.request_truncated && "Cut at 256 KB: the rest was not stored."}
+            note={b.request_truncated && "Cut short: stored before the gateway kept whole prompts."}
           />
           <JsonPane
             title={
@@ -236,7 +215,7 @@ export function RequestPanel({
             value={resValue}
             text={b.response}
             className={paneHeight}
-            note={b.response_truncated && "Cut at 256 KB: the rest was not stored."}
+            note={b.response_truncated && "Cut short when stored: the rest was not kept."}
           />
         </div>
       )}
@@ -356,10 +335,12 @@ function NoBody({ r, gatewayKeys }: { r: RequestRow; gatewayKeys: GatewayKey[] |
 }
 
 /**
- * One request, full screen. `onStep` moves to the next newer (-1) or older
- * (+1) request in the list; k and j do the same.
+ * One request in a panel that slides in from the right, over the list.
+ * It is not modal: the list stays usable, and clicking another row shows
+ * that request here. `onStep` moves to the next newer (-1) or older (+1)
+ * request; k and j do the same. Expand widens the panel to the whole window.
  */
-export function RequestDialog({
+export function RequestSheet({
   row,
   gatewayKeys,
   onClose,
@@ -370,11 +351,12 @@ export function RequestDialog({
   onClose: () => void;
   onStep: (delta: -1 | 1) => void;
 }) {
-  // Keep showing the last row while the dialog animates closed.
+  // Keep showing the last row while the panel slides out.
   const [shown, setShown] = useState(row);
   useEffect(() => {
     if (row) setShown(row);
   }, [row]);
+  const [wide, setWide] = useState(false);
 
   useEffect(() => {
     if (!row) return;
@@ -390,37 +372,74 @@ export function RequestDialog({
 
   const r = shown;
   return (
-    <Dialog open={row !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent
-        size="xl"
-        className="h-[calc(100dvh-2rem)] gap-4 overflow-hidden sm:max-w-[min(1400px,calc(100%-2rem))]"
-      >
-        {r && (
-          <>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pr-24">
-              <span className={cn("h-6 w-1 rounded-full", outcome(r) === "ok" ? "bg-primary" : "bg-destructive")} />
-              <DialogTitle className="truncate">{r.upstream_model || r.route || r.path}</DialogTitle>
-              <HttpPill r={r} />
-              <DialogDescription className="flex w-full items-center gap-1.5 pl-4 font-mono text-xs">
-                <span className="font-sans">{formatDateTime(r.ts)} · Log ID:</span>
-                <span className="truncate text-foreground">{r.id}</span>
-                <CopyButton text={r.id} label="Copy log id" what="Log id" className="-my-1.5" />
-              </DialogDescription>
-            </div>
-            <div className="absolute top-4 right-14 flex gap-1">
-              <Button variant="ghost" size="icon-sm" title="Newer request (k)" aria-label="Newer request" onClick={() => onStep(-1)}>
-                <ChevronUp />
-              </Button>
-              <Button variant="ghost" size="icon-sm" title="Older request (j)" aria-label="Older request" onClick={() => onStep(1)}>
-                <ChevronDown />
-              </Button>
-            </div>
-            {/* key: a new request starts on Details with empty filters. */}
-            <RequestPanel key={r.id} r={r} gatewayKeys={gatewayKeys} tall />
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
+    <DialogPrimitive.Root open={row !== null} onOpenChange={(o) => !o && onClose()} modal={false}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          // A click on the list (another row, the search) is not a reason to close.
+          onInteractOutside={(e) => e.preventDefault()}
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          className={cn(
+            "fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l bg-background shadow-2xl shadow-black/20 outline-none",
+            "transition-[max-width] duration-200 ease-out",
+            "data-[state=open]:animate-in data-[state=open]:slide-in-from-right data-[state=open]:duration-300",
+            "data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=closed]:duration-200",
+            wide ? "max-w-[calc(100vw-1rem)]" : "max-w-[min(56rem,calc(100vw-1rem))]",
+          )}
+        >
+          {r && (
+            <>
+              <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-5 py-3.5">
+                <span className={cn("h-6 w-1 rounded-full", outcome(r) === "ok" ? "bg-success" : "bg-destructive")} />
+                <DialogPrimitive.Title className="min-w-0 truncate text-base font-semibold">
+                  {r.upstream_model || r.route || r.path}
+                </DialogPrimitive.Title>
+                <HttpPill r={r} />
+                <div className="ml-auto flex items-center gap-1">
+                  <Button variant="ghost" size="icon-sm" title="Newer request (k)" aria-label="Newer request" onClick={() => onStep(-1)}>
+                    <ChevronUp />
+                  </Button>
+                  <Button variant="ghost" size="icon-sm" title="Older request (j)" aria-label="Older request" onClick={() => onStep(1)}>
+                    <ChevronDown />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title={wide ? "Narrow" : "Expand"}
+                    aria-label={wide ? "Narrow" : "Expand"}
+                    onClick={() => setWide(!wide)}
+                  >
+                    {wide ? <Minimize2 /> : <Maximize2 />}
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="mx-1"
+                    onClick={() => void writeClipboard(requestLink(r.id)).then(() => toast.success("Link copied"))}
+                  >
+                    <Link2 />
+                    Share
+                  </Button>
+                  <DialogPrimitive.Close asChild>
+                    <Button variant="ghost" size="icon-sm" title="Close (Esc)" aria-label="Close">
+                      <X />
+                    </Button>
+                  </DialogPrimitive.Close>
+                </div>
+                <p className="flex w-full items-center gap-1.5 pl-4 font-mono text-xs text-muted-foreground">
+                  <span className="font-sans">{formatDateTime(r.ts)} · Log ID:</span>
+                  <span className="truncate text-foreground">{r.id}</span>
+                  <CopyButton text={r.id} label="Copy log id" what="Log id" className="-my-1.5" />
+                </p>
+              </header>
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+                {/* key: a new request starts on Details with empty filters. */}
+                <RequestPanel key={r.id} r={r} gatewayKeys={gatewayKeys} />
+              </div>
+            </>
+          )}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 

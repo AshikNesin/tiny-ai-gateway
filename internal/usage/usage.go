@@ -41,8 +41,9 @@ type Options struct {
 	Interval  time.Duration
 	// BodyQueueBytes caps the bytes of stored bodies (ADR-0028) waiting
 	// in the queue. Rows are small and the queue is counted in rows;
-	// bodies are large, so they get their own limit in bytes.
-	BodyQueueBytes int64 // default 32 MiB
+	// bodies are large (whole agent prompts, ADR-0032), so they get their
+	// own limit in bytes.
+	BodyQueueBytes int64 // default 256 MiB
 }
 
 // entry is one queued request: its row and, for a key that stores
@@ -83,7 +84,7 @@ func New(o Options) *Recorder {
 		o.Interval = time.Second
 	}
 	if o.BodyQueueBytes <= 0 {
-		o.BodyQueueBytes = 32 << 20
+		o.BodyQueueBytes = 256 << 20
 	}
 	return &Recorder{o: o, ch: make(chan entry, o.QueueSize), logCh: make(chan db.RequestRow, o.QueueSize),
 		totals: map[string]*db.SpendRow{}, done: make(chan struct{})}
