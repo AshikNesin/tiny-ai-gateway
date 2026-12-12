@@ -1,0 +1,94 @@
+package pricing
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+const sample = `{
+  "anthropic": {"id": "anthropic", "models": {
+    "claude-haiku-4-5": {"name": "Haiku", "cost": {"input": 1, "output": 5, "cache_read": 0.1, "cache_write": 1.25}},
+    "no-price": {"name": "x"}
+  }},
+  "google": {"models": {"gemini-x": {"cost": {"input": 0.3, "output": 2.5}}}},
+  "openrouter": {"models": {"anthropic/claude-sonnet-4.6": {"cost": {"input": 3, "output": 15}}}}
+}`
+
+func TestBuiltin(t *testing.T) {
+	if n := Builtin().Len(); n < 100 {
+		t.Fatalf("built-in table has only %d prices", n)
+	}
+}
+
+func TestLookup(t *testing.T) {
+	tb, err := Parse([]byte(sample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tb.Len() != 3 {
+		t.Fatalf("len %d, want 3 (a model with no cost is skipped)", tb.Len())
+	}
+	cases := []struct {
+		provider, model string
+		input, cached   float64
+		ok              bool
+	}{
+		{"anthropic", "claude-haiku-4-5", 1, 0.1, true},
+		{"anthropic", "claude-haiku-4-5-20251001", 1, 0.1, true},   // date stripped
+		{"anthropic", "claude-haiku-4-5-2025-10-01", 1, 0.1, true}, // dashed date
+		{"gemini", "gemini-x", 0.3, 0.3, true},                     // alias; cache price defaults to input
+		{"gemini", "models/gemini-x", 0.3, 0.3, true},
+		{"openrouter", "anthropic/claude-sonnet-4.6", 3, 3, true},
+		{"anthropic", "no-price", 0, 0, false},
+		{"openai", "claude-haiku-4-5", 0, 0, false}, // wrong provider
+		{"anthropic", "claude-haiku-4-5-beta", 0, 0, false},
+	}
+	for _, c := range cases {
+		p, ok := tb.Lookup(c.provider, c.model)
+		if ok != c.ok || p.Input != c.input || p.CachedInput != c.cached {
+			t.Errorf("%s/%s: %+v %v", c.provider, c.model, p, ok)
+		}
+	}
+}
+
+func TestEncodeRoundTrip(t *testing.T) {
+	tb, _ := Parse([]byte(sample))
+	again, err := Parse(tb.Encode())
+	if err != nil {
+		t.Fatalf("%v\n%s", err, tb.Encode())
+	}
+	for k, p := range tb.prices {
+		if again.prices[k] != p {
+			t.Fatalf("%s: %+v != %+v", k, again.prices[k], p)
+		}
+	}
+}
+
+func TestCatalogDownload(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bad" {
+			w.Write([]byte(`{"x": {"models": {}}}`))
+			return
+		}
+		w.Write([]byte(sample))
+	}))
+	defer srv.Close()
+	c := NewCatalog()
+	if c.Len() != Builtin().Len() {
+		t.Fatal("a new catalog starts with the built-in table")
+	}
+	if _, err := Download(context.Background(), srv.Client(), srv.URL+"/bad"); err == nil || !strings.Contains(err.Error(), "no prices") {
+		t.Fatalf("an empty catalog must be refused, got %v", err)
+	}
+	tb, err := Download(context.Background(), srv.Client(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Set(tb)
+	if _, ok := c.Lookup("google", "gemini-x"); !ok || c.Len() != 3 {
+		t.Fatal("the downloaded table did not replace the built-in one")
+	}
+}

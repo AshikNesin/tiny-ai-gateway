@@ -74,9 +74,7 @@ func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 	model, stream, maxTokens := peek(kind, path, body)
 	c.row.Route, c.row.UpstreamModel, c.row.Stream = model, model, stream
 	cm := c.snap.ModelForUpstream(p.Name, model)
-	if cm != nil {
-		c.price = &cm.Price
-	}
+	c.model = cm
 	if c.key.Models != nil && !(model != "" && (c.key.Allows(model) || c.key.Allows(p.Name+"/"+model))) && !(cm != nil && c.key.Allows(cm.Name)) {
 		refuse(reject(http.StatusForbidden, "permission_error", "this key may not use model "+model))
 		return

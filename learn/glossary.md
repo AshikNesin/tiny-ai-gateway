@@ -20,6 +20,7 @@ appears in a chapter.
 | Budget | A cap on dollars spent by a key in a month | 08 |
 | Built-in catalog | The four providers the gateway knows without a config file, each turned on by its key's environment variable | 00 |
 | Bundler | A build tool (here Vite) that follows the imports from one entry file and writes a few files a browser can load | 14 |
+| BYOK | "Bring your own key": a router such as OpenRouter calls the provider with the caller's own provider key and charges only its fee | 09 |
 | Canonical schema | The single internal shape all requests and responses are converted to and from | 04 |
 | Cardinality | The number of distinct time series a metric creates across its label values | 10 |
 | Circuit breaker | A switch that stops sending traffic to a deployment that keeps failing | 07 |
@@ -58,13 +59,16 @@ appears in a chapter.
 | HTTP/2 multiplexing | Many independent request streams over one connection | 01 |
 | Immutable | Never modified after it is built | 05 |
 | Jitter | Randomness added to retry delays so clients do not retry in step | 07 |
+| List price | The price per token a provider publishes for everyone; the actual charge can differ (discounts, long-context rates) | 09 |
 | Master key | The secret (`TINY_AIGW_SECRET_KEY`) that encrypts stored provider keys; required to start, never stored itself | 12 |
 | Mock (`mockllm`) | A fake provider with controllable timing and failures | 11 |
+| models.dev | An open catalog of AI providers and models with their list prices; the gateway's fallback price source | 09 |
 | Nonce | A number used once: random bytes that make each encryption of the same data different | 12 |
 | Open-loop load | Load sent on a fixed schedule whatever the server's speed, which avoids coordinated omission | 11 |
 | Optimistic concurrency | Saving only if the data still has the version that was read; otherwise refusing with a conflict | 05 |
 | p50, p99 | The latency that 50% or 99% of requests are at or below | 10 |
 | Passthrough | Forwarding a provider-native request with only auth replaced | 04 |
+| Price source | Where a request's cost came from: `config`, `provider`, `models.dev` or `none` | 09 |
 | Provider | A company or server that runs models: OpenAI, Anthropic, Ollama | 02 |
 | `provider/model` | A model name that picks a provider and its upstream model directly, without a route in the config | 07 |
 | Query key | The name React Query caches an answer under, such as `["keys"]`; invalidating it fetches the answer again | 14 |

@@ -471,7 +471,7 @@ models:
     provider: anthropic
     upstream_model: claude-sonnet-5-5
     caps: { tools: true, vision: true, reasoning: true }
-    price: { input_per_mtok: 0, output_per_mtok: 0 }   # fill in from the provider's pricing page
+    price: { input_per_mtok: 0, output_per_mtok: 0 }   # 0 = use models.dev's list price (ADR-0027)
     timeouts: { headers: 30s, idle: 90s, total: 10m }
 
 routes:
@@ -532,6 +532,7 @@ CREATE TABLE requests (
   input_tokens     INTEGER, output_tokens INTEGER,
   cached_tokens    INTEGER, reasoning_tokens INTEGER,
   cost_usd         REAL,
+  price_source     TEXT NOT NULL DEFAULT '',  -- 003: config | provider | models.dev | none (ADR-0027)
   usage_estimated  INTEGER NOT NULL DEFAULT 0,
   error_type       TEXT,
   client_cancelled INTEGER NOT NULL DEFAULT 0,
@@ -695,7 +696,7 @@ cost, and a crash loses at most one batch window of spend.
 
 ## 13. Usage, cost and observability
 
-*Learn: [09](../learn/09-usage-and-cost.md), [10](../learn/10-observability.md). ADR: 0011.*
+*Learn: [09](../learn/09-usage-and-cost.md), [10](../learn/10-observability.md). ADR: 0011, 0027.*
 
 **Usage** comes from the provider's own numbers:
 
@@ -708,9 +709,22 @@ cost, and a crash loses at most one batch window of spend.
 If a client cancels mid-stream, output tokens are estimated from the bytes
 sent and the record is marked `usage_estimated`.
 
-**Cost** = input x input price + cached input x cached price + output
-(including reasoning) x output price, from the model's prices in
-the stored config.
+**Cost** = uncached input x input price + cached input x cached price +
+cache writes x cache-write price + output (including reasoning) x output
+price. The price comes from the first source that has one, and the source is
+stored in `requests.price_source` (ADR-0027):
+
+1. `provider`: a cost reported in the response (OpenRouter's `usage.cost`,
+   plus `cost_details.upstream_inference_cost` with BYOK). It is the
+   amount billed, so it is the source of truth.
+2. `config`: the configured model's price, if input or output is above 0.
+3. `models.dev`: the list price from `internal/pricing`, looked up by
+   provider and upstream model (`gemini` maps to `google`; a trailing date
+   is retried without it). The table is built into the binary
+   (`models.json`, rebuilt by `make prices`); `-pricing-refresh`
+   (`TINY_AIGW_PRICING_REFRESH`, default off) re-downloads it in the
+   background and swaps an atomic pointer.
+4. `none`: $0, listed on the Models page as having no price.
 
 **Pipeline.**
 
@@ -805,6 +819,7 @@ tiny-ai-gateway/
   cmd/
     tiny-ai-gateway/   serve | check | keys create|list|revoke | config import|export; flags with TINY_AIGW_* env overrides; signals
     mockllm/           the mock provider as a program
+    pricegen/          rebuilds internal/pricing/models.json from models.dev (make prices)
     loadgen/           open-loop load generator (p50/p99)
   internal/
     server/            both route tables, request lifecycle (call.go), retry loop (run.go),
@@ -821,6 +836,7 @@ tiny-ai-gateway/
     reliability/       breaker and cooldown per deployment, weighted pick, backoff, retry budget
     limits/            GCRA buckets, concurrency, spend per key
     usage/             cost, the async request log and SQLite writer
+    pricing/           models.dev list prices: built-in models.json, lookup, optional refresh
     secret/            Secret type, env:/file:/value:/enc: references; sealed.go (AES-GCM)
     mockllm/           the mock provider (OpenAI, Anthropic, Gemini formats)
   db/
@@ -1001,6 +1017,6 @@ ones are settled:
 4. **Admin auth.** A static admin token; the page sends it as a bearer token.
    A session login is not needed for one operator.
 
-Still open: golden and SDK conformance tests in CI, and a price table for
-`provider/model` names. (The Anthropic-compatible unified edge is built:
+Still open: golden and SDK conformance tests in CI. (Prices for
+`provider/model` names come from models.dev: ADR-0027.) (The Anthropic-compatible unified edge is built:
 ADR-0019.)

@@ -110,7 +110,10 @@ make site-dev
   `provider/model` names and reach any provider: OpenAI-shaped
   (`/v1/chat/completions`) and Anthropic-shaped (`/v1/messages`).
 - Virtual keys with model allowlists, rate limits and monthly budgets.
-- Usage and cost for every request.
+- Usage and cost for every request. The cost the provider reports comes
+  first, then your configured prices, then a built-in copy of
+  [models.dev](https://models.dev)'s list prices as the fallback
+  (`-pricing-refresh 24h` keeps it current; off by default).
 - Code conventions borrowed from
   [release-hub](https://github.com/AshikNesin/release-hub).
 

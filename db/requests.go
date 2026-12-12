@@ -27,6 +27,7 @@ type RequestRow struct {
 	CacheWriteTokens int     `json:"cache_write_tokens"`
 	ReasoningTokens  int     `json:"reasoning_tokens"`
 	CostUSD          float64 `json:"cost_usd"`
+	PriceSource      string  `json:"price_source"` // config | provider | models.dev | none
 	UsageEstimated   bool    `json:"usage_estimated"`
 	ErrorType        string  `json:"error_type"`
 	ErrorMessage     string  `json:"error_message"`
@@ -36,7 +37,7 @@ type RequestRow struct {
 
 const requestCols = `id, ts, key_id, mode, route, provider, upstream_model, path, stream, status, attempts,
 	ttft_ms, total_ms, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens,
-	cost_usd, usage_estimated, error_type, error_message, client_cancelled, stream_truncated`
+	cost_usd, usage_estimated, error_type, error_message, client_cancelled, stream_truncated, price_source`
 
 // SpendRow is one key's total for one month.
 type SpendRow struct {
@@ -59,7 +60,7 @@ func (d *DB) WriteBatch(reqs []RequestRow, spend []SpendRow) error {
 	defer tx.Rollback()
 	if len(reqs) > 0 {
 		stmt, err := tx.Prepare(`INSERT OR IGNORE INTO requests (` + requestCols + `)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 		if err != nil {
 			return err
 		}
@@ -67,7 +68,7 @@ func (d *DB) WriteBatch(reqs []RequestRow, spend []SpendRow) error {
 			if _, err := stmt.Exec(r.ID, r.TS, r.KeyID, r.Mode, r.Route, r.Provider, r.UpstreamModel, r.Path,
 				r.Stream, r.Status, r.Attempts, r.TTFTms, r.TotalMs, r.InputTokens, r.OutputTokens,
 				r.CachedTokens, r.CacheWriteTokens, r.ReasoningTokens, r.CostUSD, r.UsageEstimated,
-				r.ErrorType, r.ErrorMessage, r.ClientCancelled, r.StreamTruncated); err != nil {
+				r.ErrorType, r.ErrorMessage, r.ClientCancelled, r.StreamTruncated, r.PriceSource); err != nil {
 				stmt.Close()
 				return err
 			}
@@ -128,7 +129,7 @@ func (d *DB) RecentRequests(limit int, keyID string) ([]RequestRow, error) {
 		if err := rows.Scan(&r.ID, &r.TS, &r.KeyID, &r.Mode, &r.Route, &r.Provider, &r.UpstreamModel, &r.Path,
 			&r.Stream, &r.Status, &r.Attempts, &ttft, &r.TotalMs, &r.InputTokens, &r.OutputTokens,
 			&r.CachedTokens, &r.CacheWriteTokens, &r.ReasoningTokens, &r.CostUSD, &r.UsageEstimated,
-			&r.ErrorType, &r.ErrorMessage, &r.ClientCancelled, &r.StreamTruncated); err != nil {
+			&r.ErrorType, &r.ErrorMessage, &r.ClientCancelled, &r.StreamTruncated, &r.PriceSource); err != nil {
 			return nil, err
 		}
 		if ttft.Valid {
@@ -192,6 +193,9 @@ type SeenModel struct {
 	OutputTokens  int64   `json:"output_tokens"`
 	CostUSD       float64 `json:"cost_usd"`
 	LastSeen      string  `json:"last_seen"`
+	// Unpriced counts requests that used tokens but found no price. Rows
+	// from before price_source existed count when they used tokens.
+	Unpriced int64 `json:"unpriced"`
 }
 
 // SeenModels lists every provider and upstream model used since a time,
@@ -199,7 +203,9 @@ type SeenModel struct {
 // paid for but have no price, so their cost is not tracked.
 func (d *DB) SeenModels(since time.Time) ([]SeenModel, error) {
 	rows, err := d.Query(`SELECT provider, upstream_model, COUNT(*), SUM(input_tokens), SUM(output_tokens),
-		SUM(cost_usd), MAX(ts) FROM requests WHERE ts >= ? AND provider != '' AND upstream_model != ''
+		SUM(cost_usd), MAX(ts),
+		SUM(price_source = 'none' OR (price_source = '' AND input_tokens + output_tokens > 0))
+		FROM requests WHERE ts >= ? AND provider != '' AND upstream_model != ''
 		GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 200`, since.UTC().Format(TimeFormat))
 	if err != nil {
 		return nil, err
@@ -208,7 +214,7 @@ func (d *DB) SeenModels(since time.Time) ([]SeenModel, error) {
 	out := []SeenModel{}
 	for rows.Next() {
 		var m SeenModel
-		if err := rows.Scan(&m.Provider, &m.UpstreamModel, &m.Requests, &m.InputTokens, &m.OutputTokens, &m.CostUSD, &m.LastSeen); err != nil {
+		if err := rows.Scan(&m.Provider, &m.UpstreamModel, &m.Requests, &m.InputTokens, &m.OutputTokens, &m.CostUSD, &m.LastSeen, &m.Unpriced); err != nil {
 			return nil, err
 		}
 		out = append(out, m)

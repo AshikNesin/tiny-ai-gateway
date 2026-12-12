@@ -36,9 +36,9 @@ type call struct {
 
 	usage     schema.Usage
 	usageSeen bool
-	price     *config.Price
-	outEst    int // estimated output tokens, used only if the provider reports none
-	estInput  int // input tokens estimated from the body size
+	model     *config.Model // the configured model, for its price; may be nil
+	outEst    int           // estimated output tokens, used only if the provider reports none
+	estInput  int           // input tokens estimated from the body size
 	firstByte time.Time
 }
 
@@ -183,8 +183,8 @@ func (c *call) finish(status int) {
 	c.row.InputTokens, c.row.OutputTokens = u.Input, u.Output
 	c.row.CachedTokens, c.row.CacheWriteTokens, c.row.ReasoningTokens = u.CachedInput, u.CacheWrite, u.Reasoning
 	c.row.UsageEstimated = u.Estimated
-	if c.price != nil {
-		c.row.CostUSD = usage.Cost(u, *c.price)
+	if u.Input > 0 || u.Output > 0 {
+		c.row.CostUSD, c.row.PriceSource = s.cost(c.row.Provider, c.row.UpstreamModel, c.model, u)
 	}
 	if c.key != nil {
 		if c.reserved > 0 {
@@ -223,4 +223,39 @@ func setRetryAfter(w http.ResponseWriter, d time.Duration) {
 	if d > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int((d+time.Second-1)/time.Second)))
 	}
+}
+
+// Where a request's cost came from, stored in requests.price_source.
+const (
+	PriceProvider  = "provider"   // the cost the provider reported
+	PriceConfig    = "config"     // a price in the configuration
+	PriceModelsDev = "models.dev" // the list price from the pricing catalog
+	PriceNone      = "none"       // no price anywhere: recorded as $0
+)
+
+// cost prices one request. The sources are tried in order (ADR-0027):
+// a cost the provider reported is what was actually billed, so it is the
+// source of truth; a configured price is the owner's choice; a models.dev
+// list price is the fallback.
+func (s *Server) cost(provider, upstream string, m *config.Model, u schema.Usage) (float64, string) {
+	if u.CostUSD > 0 {
+		return u.CostUSD, PriceProvider
+	}
+	if m != nil && m.Price.IsSet() {
+		return usage.Cost(u, m.Price), PriceConfig
+	}
+	if p, ok := s.prices.Lookup(provider, upstream); ok {
+		return usage.Cost(u, p), PriceModelsDev
+	}
+	return 0, PriceNone
+}
+
+// hasPrice reports whether a model would be priced without the provider's
+// help: by the configuration or by the pricing catalog.
+func (s *Server) hasPrice(provider, upstream string, m *config.Model) bool {
+	if m != nil && m.Price.IsSet() {
+		return true
+	}
+	_, ok := s.prices.Lookup(provider, upstream)
+	return ok
 }

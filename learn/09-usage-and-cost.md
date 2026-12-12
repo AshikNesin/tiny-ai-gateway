@@ -1,6 +1,6 @@
 # 09. Usage and cost
 
-*Status: built (`internal/usage`, `internal/provider/tap.go`, `db/`).*
+*Status: built (`internal/usage`, `internal/pricing`, `internal/provider/tap.go`, `db/`).*
 
 ## The problem
 
@@ -52,17 +52,60 @@ estimates are never mistaken for facts.
 ### Cost
 
 ```
-cost = input x input_price
+cost = (input - cached_input - cache_write) x input_price
      + cached_input x cached_price
-     + (output + reasoning) x output_price
+     + cache_write x cache_write_price
+     + output x output_price                 (prices per million tokens)
 ```
 
-Prices are per million tokens and are stored with each model, set on the
-admin page's Models tab. That tab also lists models that served traffic
-without a price.
-They are config, not code, because providers change them. Example with
-made-up prices of $3 and $15 per million: 1,834 input and 612 output tokens
-cost `1834 x 3 / 1e6 + 612 x 15 / 1e6` = $0.0055 + $0.0092 = $0.0147.
+`input` already counts the cached and cache-write tokens, so they are taken
+out and charged at their own rates. `output` already counts reasoning tokens.
+Example with made-up prices of $3 and $15 per million and no caching: 1,834
+input and 612 output tokens cost `1834 x 3 / 1e6 + 612 x 15 / 1e6` =
+$0.0055 + $0.0092 = $0.0147.
+
+### Where the price comes from
+
+A **list price** is the price a provider publishes for everyone. The real
+charge can differ: a negotiated discount, a cheaper batch rate, a higher
+rate for very long prompts. So the gateway takes the price from the first of
+four places that has one ([ADR-0027](../docs/adr/0027-prices-from-models-dev.md))
+and records which one it used as the request's **price source**:
+
+| Order | `price_source` | Where | Why it is in this place |
+| --- | --- | --- | --- |
+| 1 | `provider` | A cost the provider put in the response (OpenRouter's `usage.cost`) | It is what was actually billed: the source of truth |
+| 2 | `config` | A price on the model, set on the Models tab or in `gateway.yaml` | Your own figure, for a provider that reports no cost |
+| 3 | `models.dev` | The list price from [models.dev](https://models.dev), an open catalog of model prices | The fallback: a good guess when nothing better is known |
+| 4 | `none` | Nowhere | The cost stays $0, and the model is listed on the Models tab as having no price |
+
+Worked example: a client sends `anthropic/claude-haiku-4-5` and nothing is
+configured. Anthropic reports no cost and nothing is configured, so step 3 looks up
+`anthropic/claude-haiku-4-5` in the catalog: $1 in, $5 out, $0.10 for cache
+reads. With 2,000 input tokens (500 of them cache reads) and 300 output:
+`1500 x 1 / 1e6 + 500 x 0.1 / 1e6 + 300 x 5 / 1e6` = $0.0015 + $0.00005 +
+$0.0015 = $0.00305, recorded with `price_source = models.dev`.
+
+Two details of the lookup. Providers often answer with a dated name
+(`claude-haiku-4-5-20251001`), so if the exact name is missing the date is
+removed and the name is tried again. And the gateway calls Google's provider
+`gemini` while models.dev calls it `google`; that is the one name that is
+translated.
+
+OpenRouter with **BYOK** ("bring your own key": OpenRouter calls the
+provider with your provider key) reports only its own fee as `cost`. The
+provider's charge is in `cost_details.upstream_inference_cost`, so the
+gateway adds the two.
+
+**Where the catalog lives.** A copy of models.dev's prices is built into the
+binary with `go:embed`, a Go directive that puts a file's bytes into the
+program when it is compiled. So the gateway can price requests with no
+network access, starting from its first request. `make prices` downloads a
+fresh copy for the next build. If you want newer prices without rebuilding,
+start the gateway with `-pricing-refresh 24h`: a background goroutine
+downloads the catalog and swaps it in with an atomic pointer, so no request
+ever waits for the download. Refresh is off by default, so the gateway makes
+no outbound calls you did not ask for.
 
 A retried request may be billed more than once (chapter 07). Each attempt that
 reports usage is counted.
@@ -120,11 +163,19 @@ than 30 days. The `spend` table has one row per key per month and is kept.
   responses of all three families without changing them.
 - `internal/usage/usage.go`: `Cost`, and the `Recorder`: a bounded queue, one
   writer goroutine, one transaction per batch.
+- `internal/server/call.go`: `Server.cost` picks the price source in the order
+  above when a request finishes.
+- `internal/pricing/pricing.go`: the models.dev catalog: `Parse`, `Lookup`,
+  `Catalog` (atomic pointer, optional `Refresh`). `models.json` is the
+  built-in copy; `cmd/pricegen` (`make prices`) rebuilds it.
+- `internal/provider/openai.go`: `reportedCost`, the provider's own cost
+  (OpenRouter), read in unified mode and by the tap.
 - `db/requests.go`, `db/migrations/001-base.sql`: the `requests` and `spend`
-  tables. Queries are written by hand
+  tables; `003-price-source.sql` adds `price_source`. Queries are written by hand
   ([ADR-0016](../docs/adr/0016-hand-written-sql.md)).
 - Decisions: [ADR-0003](../docs/adr/0003-single-binary-sqlite.md),
-  [ADR-0011](../docs/adr/0011-non-blocking-observability.md).
+  [ADR-0011](../docs/adr/0011-non-blocking-observability.md),
+  [ADR-0027](../docs/adr/0027-prices-from-models-dev.md).
 
 ## Try it
 
@@ -137,8 +188,27 @@ sqlite3 data/gateway.db "select key_id, round(sum(cost_usd),4), sum(input_tokens
 
 Compare the month's total with the provider's own dashboard. They should
 agree closely; if they do not, find out which requests differ. A cost of 0
-means the model has no price set; `usage_estimated = 1` means
-the provider sent no counts and the gateway estimated from bytes.
+with `price_source = 'none'` means no price was found anywhere;
+`usage_estimated = 1` means the provider sent no counts and the gateway
+estimated from bytes.
+
+See where your costs come from:
+
+```bash
+sqlite3 data/gateway.db "select price_source, count(*), round(sum(cost_usd),4)
+                         from requests group by 1;"
+```
+
+Watch the price sources change. Send a request to an unconfigured model,
+for example `anthropic/claude-haiku-4-5`: its row says `models.dev`. Add a
+price for that model on the Models tab and send it again: now `config`. Send
+an OpenRouter request: `provider`, even if you also gave that model a price.
+Ask `internal/pricing` directly:
+
+```bash
+grep -n '"claude-haiku-4-5"' internal/pricing/models.json   # every provider that lists it
+make prices && git diff --stat internal/pricing/models.json # what changed since the last build
+```
 
 ## Check yourself
 
@@ -149,6 +219,8 @@ the provider sent no counts and the gateway estimated from bytes.
 4. Why one writer goroutine? Why batches?
 5. Why may a log record be dropped but spend may not, and how is that
    achieved?
+6. A model has a configured price, and OpenRouter also reports a cost.
+   Which one is recorded, and why? When would a models.dev price be wrong?
 
 ## Go deeper
 

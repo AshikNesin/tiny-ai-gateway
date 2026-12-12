@@ -99,7 +99,8 @@ export function Models() {
         <div>
           <h2 className="text-base font-semibold">Used in the last 30 days, with no price</h2>
           <Text variant="meta">
-            Requests to these went through, but their cost is recorded as $0. Add a price to track it.
+            Requests to these went through, but no price was configured, models.dev does not list them and the
+            provider did not report a cost, so their cost is recorded as $0. Add a price to track it.
           </Text>
         </div>
         <TableCard
@@ -231,7 +232,7 @@ function ModelDialog({
       open
       onOpenChange={(o) => !o && onClose()}
       title={isNew ? "Add model" : `Edit model ${model?.name}`}
-      description="Prices are only for cost tracking and budgets. Leave them empty to record $0."
+      description="Prices are only for cost tracking and budgets. A cost the provider reports always wins; leave these empty to fall back to the models.dev list price."
       saved="Model saved"
       save={async () => save()}
     >

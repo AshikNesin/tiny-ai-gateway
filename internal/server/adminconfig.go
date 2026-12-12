@@ -208,7 +208,9 @@ func providerUsedBy(f *config.File, name string) []string {
 	return out
 }
 
-// unpriced finds models used in the last 30 days that have no price.
+// unpriced finds models used in the last 30 days that have no price: the
+// provider reported no cost, none is configured and none is in the pricing
+// catalog.
 func (s *Server) unpriced(snap *config.Snapshot) []unpriced {
 	seen, err := s.db.SeenModels(s.now().Add(-30 * 24 * time.Hour))
 	if err != nil {
@@ -220,7 +222,7 @@ func (s *Server) unpriced(snap *config.Snapshot) []unpriced {
 			continue // a provider since removed
 		}
 		m := snap.ModelForUpstream(sm.Provider, sm.UpstreamModel)
-		if m != nil && (m.Price.Input > 0 || m.Price.Output > 0) {
+		if sm.Unpriced == 0 || s.hasPrice(sm.Provider, sm.UpstreamModel, m) {
 			continue
 		}
 		u := unpriced{SeenModel: sm}

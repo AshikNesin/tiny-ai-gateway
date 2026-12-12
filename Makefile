@@ -2,7 +2,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: help build web go web-dev test race bench run mock load check docker site site-dev clean
+.PHONY: help build web go web-dev test race bench run mock load check prices docker site site-dev clean
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-9s %s\n", $$1, $$2}'
@@ -41,6 +41,9 @@ load: go ## 500 req/s for 10s against a local gateway (needs TINY_AIGW_KEY)
 
 check: go ## validate gateway.yaml
 	./bin/tiny-ai-gateway check
+
+prices: ## refresh the list prices built into the binary from models.dev
+	go run ./cmd/pricegen
 
 docker: ## build the container image
 	docker build --build-arg VERSION=$(VERSION) -t tiny-ai-gateway:$(VERSION) .

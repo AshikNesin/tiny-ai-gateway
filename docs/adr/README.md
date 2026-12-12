@@ -40,6 +40,8 @@ Rules:
 | [0023](0023-errors-that-name-the-fix.md) | A provider refusing the gateway's key is a 502, and errors name the fix | Accepted |
 | [0024](0024-react-admin-ui.md) | The admin UI is a React app built like release-hub's, embedded in the binary | Accepted |
 | [0025](0025-master-key-required.md) | The gateway does not start without `TINY_AIGW_SECRET_KEY` | Accepted (amends 0022) |
+| [0026](0026-one-port-admin-under-prefix.md) | One port; the admin side lives under `/admin/` | Accepted (supersedes 0014) |
+| [0027](0027-prices-from-models-dev.md) | Price a request from the provider's reported cost, then config, then models.dev | Accepted |
 
 0006 and 0012 were "Proposed" until the owner accepted the recommended
 answers to the PRD's open questions on 2026-12-06.

@@ -128,6 +128,9 @@ type Usage struct {
 	CacheWrite  int  `json:"cache_write,omitempty"`
 	Reasoning   int  `json:"reasoning,omitempty"`
 	Estimated   bool `json:"estimated,omitempty"`
+	// CostUSD is what the provider says the request cost, when it says
+	// so (OpenRouter does). Zero means "not reported".
+	CostUSD float64 `json:"cost_usd,omitempty"`
 }
 
 // IsZero reports whether no tokens were counted.
@@ -139,6 +142,7 @@ func (u Usage) Add(o Usage) Usage {
 		Input: u.Input + o.Input, Output: u.Output + o.Output,
 		CachedInput: u.CachedInput + o.CachedInput, CacheWrite: u.CacheWrite + o.CacheWrite,
 		Reasoning: u.Reasoning + o.Reasoning, Estimated: u.Estimated || o.Estimated,
+		CostUSD: u.CostUSD + o.CostUSD,
 	}
 }
 

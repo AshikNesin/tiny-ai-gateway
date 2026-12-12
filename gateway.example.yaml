@@ -30,7 +30,9 @@ providers:
 
 models:
   # Short names with prices (USD per million tokens). Prices also apply to
-  # the long form, e.g. "anthropic/claude-sonnet-4-5".
+  # the long form, e.g. "anthropic/claude-sonnet-4-5". A cost the provider
+  # reports (OpenRouter) wins over these; a model with no price falls back to
+  # models.dev's list price (ADR-0027).
   - name: sonnet
     provider: anthropic
     upstream_model: claude-sonnet-4-5

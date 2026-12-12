@@ -29,6 +29,7 @@ type gw struct {
 	db    *db.DB
 	key   string
 	st    *State
+	s     *Server
 }
 
 // config template: %[1]s is the mock's URL, %[2]s extra provider lines.
@@ -93,7 +94,7 @@ func newGateway(t *testing.T, extraProviders ...string) *gw {
 	h := s.Handler()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &gw{url: srv.URL, admin: h, mock: mock, db: d, key: full, st: st}
+	return &gw{url: srv.URL, admin: h, mock: mock, db: d, key: full, st: st, s: s}
 }
 
 func (g *gw) post(t *testing.T, path, key, body string) *http.Response {
