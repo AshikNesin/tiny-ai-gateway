@@ -6,6 +6,7 @@ import { Button } from "@groot/ui/button";
 import { Checkbox } from "@groot/ui/checkbox";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -253,7 +254,7 @@ function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
               <DialogTitle>Key created</DialogTitle>
               <DialogDescription>Copy it now: it is not shown again.</DialogDescription>
             </DialogHeader>
-            <div className="min-w-0 space-y-4">
+            <DialogBody className="min-w-0 space-y-4">
               <CopyField value={secret} what="Key" />
               <ConnectAgents apiKey={secret} model={exampleModel(cfg)} />
               {exampleModel(cfg).includes("<model>") && (
@@ -262,7 +263,7 @@ function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
                   route to get a short name.
                 </Text>
               )}
-            </div>
+            </DialogBody>
             <DialogFooter>
               <Button onClick={() => close(false)}>Done</Button>
             </DialogFooter>
