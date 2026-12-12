@@ -3,8 +3,29 @@ import relativeTime from "dayjs/plugin/relativeTime";
 
 dayjs.extend(relativeTime);
 
-export const usd = (v: number | undefined) => `$${(v ?? 0).toFixed(4)}`;
+/**
+ * Dollars: whole cents from $1 up, four places below it (a request often
+ * costs a fraction of a cent), and "$0" for nothing at all.
+ */
+export function usd(v: number | undefined): string {
+  const n = v ?? 0;
+  if (n === 0) return "$0";
+  if (Math.abs(n) >= 1) return `$${n.toFixed(2)}`;
+  if (Math.abs(n) < 0.0001) return "<$0.0001";
+  return `$${n.toFixed(4)}`;
+}
 export const num = (v: number | undefined) => (v ?? 0).toLocaleString();
+
+const compactFormat = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+/** A count for a busy table: 950, 75.0K, 1.2M. The full number belongs in a title. */
+export const compact = (v: number | undefined) => compactFormat.format(v ?? 0);
+
+/** A duration: "850 ms" under a second, "1.2 s" above. */
+export function ms(v: number | null | undefined): string {
+  if (v == null) return "";
+  if (v < 1000) return `${v} ms`;
+  return `${(v / 1000).toFixed(v < 10_000 ? 1 : 0)} s`;
+}
 export const fromNow = (iso: string) => dayjs(iso).fromNow();
 export const formatDateTime = (iso: string) => dayjs(iso).format("MMM D, YYYY HH:mm:ss");
 
@@ -19,3 +40,11 @@ export function keyLabel(id: string, names: Map<string, string>): string {
   if (id === "admin") return "admin page (Test)";
   return names.get(id) ?? id;
 }
+
+/** Where a request's cost came from (ADR-0027), in words. */
+export const priceNote: Record<string, string> = {
+  config: "price from the model's configuration",
+  provider: "cost reported by the provider",
+  "models.dev": "list price from models.dev",
+  none: "no price known; add one on the Models page",
+};

@@ -36,21 +36,32 @@ export interface RequestRow {
   id: string;
   ts: string;
   key_id: string;
+  /** unified | passthrough | admin_test */
+  mode: string;
   route: string;
   provider: string;
   upstream_model: string;
+  /** The path the client called, such as /v1/chat/completions. */
+  path: string;
+  stream: boolean;
   status: number;
   attempts: number;
   ttft_ms: number | null;
   total_ms: number;
   input_tokens: number;
   output_tokens: number;
+  cached_tokens: number;
+  cache_write_tokens: number;
+  reasoning_tokens: number;
+  /** The counts were estimated from bytes: the provider reported none. */
+  usage_estimated: boolean;
   cost_usd: number;
   /** config | provider | models.dev | none; empty for old rows and rows with no tokens. */
   price_source: string;
   error_type: string;
   error_message: string;
   client_cancelled: boolean;
+  stream_truncated: boolean;
   /** Bodies are stored for this request: GET /api/requests/{id}/body. */
   has_body?: boolean;
 }

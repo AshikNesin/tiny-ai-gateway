@@ -623,3 +623,36 @@ once rows carry large bodies, so it needs a byte limit too.
 
 **Next:** see whether 256 KiB cuts most real agent prompts; if so, make the
 cap a setting. Perhaps store the provider-side request on unified routes.
+
+## 2026-12-12: a Requests page you can read
+
+**Done:** went through the admin UI in a browser as a user would and fixed
+what got in the way.
+
+- Requests: the table no longer runs off the side. A row opens a detail
+  dialog: timings, tokens, cost and where the price came from, provider,
+  endpoint, request id, the error, and, for keys that store bodies, the
+  conversation (Conversation, Request and Response tabs). `j`/`k` step
+  through requests. Filters by key and outcome live in the URL; a Live
+  button pauses refreshing, and refreshing also stops while a detail is
+  open. Empty states say why the list is empty and how to change that.
+- `web/src/lib/conversation.ts` reads OpenAI, Anthropic, Gemini and
+  Responses bodies, plain or streamed, into one list of turns.
+- Keys: the name links to that key's requests; limits, a spend bar against
+  the budget, and the Bodies switch fit on one row; Revoke moved into a
+  "…" menu. A request with no body offers to turn storage on for its key,
+  with the same confirmation as the Keys page (`useLogBodies`).
+- Numbers: `$0`, `<$0.0001`, `1.2 s`, `12.3K` instead of long decimals.
+
+**Checked:** `pnpm --dir web typecheck`, `make web`, `make test`; by hand
+in the browser against the mock provider: OpenAI and Anthropic streams, a
+404, a 503 with a retry, a 300 KB prompt cut at 256 KB, the no-body offer
+and its confirmation, the menu, the filters, and a 768 px wide window
+(the table scrolls inside its card there).
+
+**Learned:** a stored stream has to be replayed, not parsed as one JSON
+document. A body cut at its size limit is not JSON any more, so the page
+must say so rather than show nothing.
+
+**Next:** a search box over the requests (model, error text); maybe hide
+the token column on narrow screens.
