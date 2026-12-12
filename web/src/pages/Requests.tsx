@@ -36,7 +36,7 @@ import { describeError } from "@groot/shell/lib/feedback";
 import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { Choice } from "@/components/Choice";
 import { writeClipboard } from "@/components/copy";
-import { RequestDialog, RequestPanel, StatusDot, Unit, outcome } from "@/components/RequestDetail";
+import { RequestSheet, StatusDot, Unit, outcome } from "@/components/RequestDetail";
 import { useKeys, useRequests } from "@/lib/api";
 import { compact, keyLabel, num, usd } from "@/lib/format";
 import { FIELDS, QUICK_QUERIES, addTerm, matches, parse, term } from "@/lib/logQuery";
@@ -96,11 +96,10 @@ export function Requests() {
   );
 
   const [live, setLive] = useState(true);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  // The full-screen request; a shared link (?id=) opens straight into it.
+  // The request open in the slide-over; a shared link (?id=) opens straight into it.
   const [dialogId, setDialogId] = useState<string | null>(linked);
   // Pause while reading, so rows do not move under the pointer.
-  const reading = expanded.size > 0 || dialogId !== null;
+  const reading = dialogId !== null;
   const list = useRequests(LIMIT, key, range === "all" ? "" : range, live && !reading);
   const { data: gatewayKeys } = useKeys();
   const names = useMemo(() => new Map(gatewayKeys?.map((k) => [k.id, k.name])), [gatewayKeys]);
@@ -129,12 +128,8 @@ export function Requests() {
     if (linked) setParam("id", "");
   };
 
-  const toggle = (id: string) =>
-    setExpanded((s) => {
-      const n = new Set(s);
-      if (!n.delete(id)) n.add(id);
-      return n;
-    });
+  // A click opens a row; a second click on the open row closes it.
+  const toggle = (id: string) => (id === dialogId ? closeDialog() : setDialogId(id));
   const addQuery = (word: string) => setParam("q", addTerm(q, word));
   const filtered = key !== "" || q !== "";
   const clear = () => setParams(range === DEFAULT_RANGE ? {} : { range }, { replace: true });
@@ -186,12 +181,9 @@ export function Requests() {
       <LogTable
         rows={rows}
         names={names}
-        expanded={expanded}
+        openId={dialogId}
         onToggle={toggle}
         onFilter={addQuery}
-        renderDetail={(r) => (
-          <RequestPanel key={r.id} r={r} gatewayKeys={gatewayKeys} onExpand={() => setDialogId(r.id)} />
-        )}
       />
     );
 
@@ -246,14 +238,14 @@ export function Requests() {
             </>
           )}
         </Button>
-        <MoreMenu rows={rows} onRefresh={() => void list.refetch()} onCollapse={expanded.size ? () => setExpanded(new Set()) : undefined} />
+        <MoreMenu rows={rows} onRefresh={() => void list.refetch()} />
       </div>
 
       {rows && rows.length > 0 && <Summary rows={rows} total={list.data?.length ?? 0} capped={list.data?.length === LIMIT} />}
 
       <Card className="overflow-hidden p-0">{body}</Card>
 
-      <RequestDialog row={open} gatewayKeys={gatewayKeys} onClose={closeDialog} onStep={step} />
+      <RequestSheet row={open} gatewayKeys={gatewayKeys} onClose={closeDialog} onStep={step} />
     </PageLayout>
   );
 }
@@ -368,17 +360,15 @@ function Quick({
 function LogTable({
   rows,
   names,
-  expanded,
+  openId,
   onToggle,
   onFilter,
-  renderDetail,
 }: {
   rows: RequestRow[];
   names: Map<string, string>;
-  expanded: Set<string>;
+  openId: string | null;
   onToggle: (id: string) => void;
   onFilter: (word: string) => void;
-  renderDetail: (r: RequestRow) => ReactNode;
 }) {
   const th = "px-3 py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground first:pl-4 last:pr-4";
   const td = "px-3 py-2 align-middle whitespace-nowrap first:pl-4 last:pr-4";
@@ -397,15 +387,15 @@ function LogTable({
         </thead>
         <tbody>
           {rows.map((r) => {
-            const isOpen = expanded.has(r.id);
+            const isOpen = r.id === openId;
             return (
               <Fragment key={r.id}>
                 <tr
                   tabIndex={0}
-                  aria-expanded={isOpen}
+                  aria-selected={isOpen}
                   className={cn(
                     "cursor-pointer border-b transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none",
-                    isOpen && "border-transparent bg-muted/60 hover:bg-muted/60",
+                    isOpen && "bg-primary/5 shadow-[inset_3px_0_0_var(--primary)] hover:bg-primary/10",
                   )}
                   onClick={(e) => {
                     // A click on a control inside the row is that control's, not the row's.
@@ -470,13 +460,6 @@ function LogTable({
                     </Quick>
                   </td>
                 </tr>
-                {isOpen && (
-                  <tr className="border-b bg-muted/20">
-                    <td colSpan={cols.length} className="max-w-0 px-4 pt-3 pb-5">
-                      {renderDetail(r)}
-                    </td>
-                  </tr>
-                )}
               </Fragment>
             );
           })}
@@ -649,15 +632,13 @@ function QueryBox({ value, onChange }: { value: string; onChange: (v: string) =>
   );
 }
 
-/** Refresh, export what is on screen, fold every open row. */
+/** Refresh, and export what is on screen. */
 function MoreMenu({
   rows,
   onRefresh,
-  onCollapse,
 }: {
   rows: RequestRow[] | undefined;
   onRefresh: () => void;
-  onCollapse?: () => void;
 }) {
   const save = (name: string, type: string, text: string) => {
     const a = document.createElement("a");
@@ -689,12 +670,6 @@ function MoreMenu({
           <RotateCcw />
           Refresh
         </DropdownMenuItem>
-        {onCollapse && (
-          <DropdownMenuItem onSelect={onCollapse}>
-            <List />
-            Fold all rows
-          </DropdownMenuItem>
-        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={!rows?.length} onSelect={() => void writeClipboard(json()).then(() => toast.success(`${num(rows?.length)} requests copied`))}>
           <Copy />

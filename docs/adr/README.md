@@ -42,10 +42,12 @@ Rules:
 | [0025](0025-master-key-required.md) | The gateway does not start without `TINY_AIGW_SECRET_KEY` | Accepted (amends 0022) |
 | [0026](0026-one-port-admin-under-prefix.md) | One port; the admin side lives under `/admin/` | Accepted (supersedes 0014) |
 | [0027](0027-prices-from-models-dev.md) | Price a request from the provider's reported cost, then config, then models.dev | Accepted |
-| [0028](0028-opt-in-body-storage.md) | Store request and response bodies only for keys that opt in | Accepted |
+| [0028](0028-opt-in-body-storage.md) | Store request and response bodies only for keys that opt in | Accepted (amended by 0032) |
 | [0029](0029-connect-page.md) | A Connect page with per-agent setup steps, built in the browser | Accepted (amended by 0030) |
 | [0030](0030-connect-placeholder-and-logos.md) | Connect asks for nothing: a key placeholder, a real model, official logos | Accepted (amends 0029) |
-| [0031](0031-requests-log-explorer.md) | The Requests page is a log explorer: a time window on the server, a query language in the browser | Accepted |
+| [0031](0031-requests-log-explorer.md) | The Requests page is a log explorer: a time window on the server, a query language in the browser | Accepted (amended by 0033) |
+| [0032](0032-store-whole-bodies.md) | Store bodies whole: the request always, the response up to 32 MiB | Accepted (amends 0028) |
+| [0033](0033-request-detail-slide-over.md) | A request opens in a panel that slides in from the right | Accepted (amends 0031) |
 
 0006 and 0012 were "Proposed" until the owner accepted the recommended
 answers to the PRD's open questions on 2026-12-06.

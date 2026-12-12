@@ -32,6 +32,7 @@ appears in a chapter.
 | Compare-and-swap | Store a new value only if the old one is unchanged since you read it | 08 |
 | Component | In React, a function that takes values and returns what to show; pages are built from them | 14 |
 | Connection pool | Open connections kept for reuse | 01 |
+| Container query | A CSS rule that depends on the width of an element's container, not the window; the request panel uses one to put request and response side by side only when it is wide | 14 |
 | Content block | One piece of an Anthropic message (text, tool use, thinking), streamed as start, deltas and stop events | 04 |
 | Content hash | A short fingerprint of a file's bytes put in its name, so a changed file gets a new name and old copies can be cached forever | 14 |
 | Content-Security-Policy | A response header telling the browser which scripts, styles and frames a page may use; here, scripts only from the gateway itself | 14 |
@@ -66,6 +67,7 @@ appears in a chapter.
 | Master key | The secret (`TINY_AIGW_SECRET_KEY`) that encrypts stored provider keys; required to start, never stored itself | 12 |
 | Mock (`mockllm`) | A fake provider with controllable timing and failures | 11 |
 | models.dev | An open catalog of AI providers and models with their list prices; the gateway's fallback price source | 09 |
+| Non-modal | A panel or dialog that leaves the rest of the page usable while it is open; a modal one blocks the page until it is closed | 14 |
 | Nonce | A number used once: random bytes that make each encryption of the same data different | 12 |
 | Open-loop load | Load sent on a fixed schedule whatever the server's speed, which avoids coordinated omission | 11 |
 | Opt-in | A setting that is off until someone deliberately turns it on | 10 |
@@ -87,6 +89,7 @@ appears in a chapter.
 | Route | The model name a client asks for; maps to one or more deployments | 07 |
 | RSS | Resident set size: the memory the operating system charges to a process | 11 |
 | Single-page app (SPA) | A web UI that loads one HTML page and a program once, then asks the server only for data | 14 |
+| Slide-over | A panel that slides in from the edge of the screen over the page, here to show one request while the list stays usable | 14 |
 | Snapshot | The complete, immutable, compiled configuration requests read | 05 |
 | SSE | Server-Sent Events: a line-based text format for streaming over HTTP | 03 |
 | SSRF | Server-side request forgery: making a server send requests an attacker chooses | 12 |

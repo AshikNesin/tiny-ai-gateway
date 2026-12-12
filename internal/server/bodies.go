@@ -6,14 +6,17 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/db"
 )
 
-// maxStoredBody is the most of each body (request, response) kept for a
-// key that stores bodies (ADR-0028). The rest is cut off and the row is
-// marked truncated. It also bounds the extra memory a stored request
-// costs while it is in flight.
-const maxStoredBody = 256 << 10
+// maxStoredResponse is the most of a response kept for a key that stores
+// bodies (ADR-0032). Nothing else limits how long a response is, so this
+// bounds the copy held in memory while it streams; past it the rest is cut
+// and the row marked truncated. A model's reply never comes near it.
+//
+// The request has no limit of its own: it is already in memory, whole,
+// and the key's max_body_bytes (25 MiB unless set) caps it on the way in.
+const maxStoredResponse = 32 << 20
 
 // bodyCapture is an http.ResponseWriter that passes everything through to
-// the client and keeps a copy of the first maxStoredBody bytes. It sees
+// the client and keeps a copy of the first maxStoredResponse bytes. It sees
 // exactly what the client sees: a passthrough response byte for byte, a
 // unified response after translation, a stream event by event, an error
 // body the gateway wrote itself.
@@ -24,7 +27,7 @@ type bodyCapture struct {
 }
 
 func (b *bodyCapture) Write(p []byte) (int, error) {
-	if room := maxStoredBody - len(b.buf); room > 0 {
+	if room := maxStoredResponse - len(b.buf); room > 0 {
 		b.buf = append(b.buf, p[:min(len(p), room)]...)
 		if len(p) > room {
 			b.truncated = true
@@ -52,18 +55,13 @@ func (c *call) captureBodies(w http.ResponseWriter) http.ResponseWriter {
 }
 
 // bodyRow builds the stored bodies, or nil for a key that does not store
-// them. The request is copied, so the row does not hold the whole body in
-// memory while it waits in the queue.
+// them. The request is stored whole; string() copies it, so the row does
+// not keep the handler's buffer alive while it waits in the queue.
 func (c *call) bodyRow() *db.BodyRow {
 	if c.capture == nil {
 		return nil
 	}
-	req := c.reqBody
-	reqCut := len(req) > maxStoredBody
-	if reqCut {
-		req = req[:maxStoredBody]
-	}
 	return &db.BodyRow{RequestID: c.row.ID, TS: c.row.TS, KeyID: c.row.KeyID,
-		Request: string(req), Response: string(c.capture.buf),
-		RequestTruncated: reqCut, ResponseTruncated: c.capture.truncated}
+		Request: string(c.reqBody), Response: string(c.capture.buf),
+		ResponseTruncated: c.capture.truncated}
 }

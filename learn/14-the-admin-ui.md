@@ -231,11 +231,16 @@ you open to read. Its shape follows Cloudflare's AI Gateway logs
   already filtered, the back button undoes a filter, and the address can be
   shared. The Share button on a request copies `?id=…`, which opens that
   request full screen.
-- **Rows open in place.** Clicking a row opens its detail underneath, so
-  the list stays in view and two requests can be compared. Expand shows one
-  full screen; there `j` and `k` step to the older and newer request. The
-  list refetches every 5 seconds, but not while something is open: a new
-  row would push the one you are reading down.
+- **A panel slides in from the right** (ADR-0033). Clicking a row opens
+  its detail in a side panel over the list. The panel is **not modal**:
+  the list stays usable, so clicking another row shows that one, and `j`
+  and `k` step to the older and newer request. Expand widens the panel to
+  the whole window. Request and response sit one above the other when the
+  panel is narrow and side by side when it is wide: a **container query**
+  (`@container`, then `@4xl:grid-cols-2`) asks how wide the *panel* is,
+  where a media query (`lg:`) could only ask about the window. The list
+  refetches every 5 seconds, but not while a request is open: a new row
+  would push the one you are reading down.
 - **Bodies as trees.** A stored body is shown by `JsonTree`
   (`web/src/components/JsonView.tsx`): objects and arrays fold, a folded
   one says how many keys it holds, and colours tell strings from numbers.
@@ -252,8 +257,9 @@ shape: OpenAI `messages`, Anthropic `system` plus content blocks, Gemini
 `contents`, or the Responses API `input`. `conversation.ts` turns each into
 the same list of turns (role, text, tool calls). For a streamed answer it
 replays the `data:` lines and joins the pieces, the same way the app did.
-When a body was cut at 256 KB it is no longer valid JSON; the page says so
-and Details still shows the raw text.
+Bodies are stored whole (ADR-0032). One stored before that, cut at
+256 KB, is no longer valid JSON; the page says so and Details still shows
+the raw text.
 
 ## A worked example
 

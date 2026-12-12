@@ -130,7 +130,7 @@ type bodyCapture struct {
 }
 
 func (b *bodyCapture) Write(p []byte) (int, error) {
-    // keep a copy of up to maxStoredBody bytes, then forward
+    // keep a copy of up to maxStoredResponse bytes, then forward
     return b.ResponseWriter.Write(p)
 }
 ```
@@ -142,11 +142,22 @@ has an `Unwrap` method, which `http.ResponseController` uses to reach the
 real writer underneath.
 
 **Bodies are big.** A log row is a few hundred bytes; an agent's prompt can
-be hundreds of kilobytes. So each side is **truncated** (cut) at 256 KiB,
-with a flag that says it was cut, and the queue that carries rows to SQLite
-also counts body bytes: past 32 MiB queued, new bodies are dropped (and
-counted in `tinygw_body_dropped_total`) while their rows still go through.
-A queue counted only in rows would let 10,000 large bodies use gigabytes.
+be hundreds of kilobytes, because an agent resends its whole conversation
+every turn. Every copy needs a limit (ADR-0011), but a body cut short is no
+longer valid JSON and cannot be read, so the limits sit where they cost
+nothing in practice (ADR-0032):
+
+- The request is stored whole. It is already in memory, whole, and the
+  key's `max_body_bytes` (25 MiB unless set) capped it on the way in.
+- The response is copied up to 32 MiB (`maxStoredResponse`). Nothing else
+  limits a response, so this guards against a runaway stream; past it the
+  rest is **truncated** (cut) and a flag says so.
+- The queue that carries rows to SQLite also counts body bytes: past
+  256 MiB queued, new bodies are dropped (and counted in
+  `tinygw_body_dropped_total`) while their rows still go through. A queue
+  counted only in rows would let 10,000 large bodies use gigabytes.
+
+The price is disk: 2,000 agent calls a day at 400 KB is 800 MB a day.
 
 **Bodies are private.** They are kept for a short time
 (`body_retention_days`, 7 by default), go only to SQLite (never the stdout

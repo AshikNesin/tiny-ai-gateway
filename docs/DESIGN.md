@@ -551,8 +551,8 @@ CREATE TABLE spend (
 -- 004-request-bodies.sql: bodies for keys with log_bodies (ADR-0028)
 CREATE TABLE request_bodies (
   request_id TEXT PRIMARY KEY, ts TEXT NOT NULL, key_id TEXT NOT NULL,
-  request    TEXT NOT NULL,   -- as the client sent it, at most 256 KiB
-  response   TEXT NOT NULL,   -- as the client received it, at most 256 KiB
+  request    TEXT NOT NULL,   -- as the client sent it, whole (ADR-0032)
+  response   TEXT NOT NULL,   -- as the client received it, at most 32 MiB
   request_truncated INTEGER NOT NULL DEFAULT 0, response_truncated INTEGER NOT NULL DEFAULT 0
 );
 
@@ -768,11 +768,11 @@ responses or keys are logged.
 
 **Stored bodies** (ADR-0028). For a key with `log_bodies` on, the handler
 wraps its `ResponseWriter` right after authentication (`bodyCapture`,
-`internal/server/bodies.go`), which copies up to 256 KiB of what the client
-receives. `finish` hands the row and a `BodyRow` (the client's request,
+`internal/server/bodies.go`), which copies up to 32 MiB of what the client
+receives (ADR-0032; the request is stored whole). `finish` hands the row and a `BodyRow` (the client's request,
 the copied response, truncation flags) to `Submit` together; the writer
 stores both in one transaction. The queue also caps queued body bytes
-(32 MiB): over it the body is dropped and counted
+(256 MiB): over it the body is dropped and counted
 (`tinygw_body_dropped_total`), the row is kept. Bodies never go to stdout.
 
 **Metrics** (`/admin/metrics`, Prometheus format, `internal/server/metrics.go`):

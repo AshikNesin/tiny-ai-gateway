@@ -1,6 +1,6 @@
 # 0031. The Requests page is a log explorer: a time window on the server, a query language in the browser
 
-- Status: Accepted
+- Status: Accepted (how a request opens amended by 0033)
 - Date: 2026-12-12
 - Learn: [14 The admin UI](../../learn/14-the-admin-ui.md), section
   "Reading a request"

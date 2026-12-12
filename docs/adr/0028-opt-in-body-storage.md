@@ -1,6 +1,6 @@
 # 0028. Store request and response bodies only for keys that opt in
 
-- Status: Accepted
+- Status: Accepted (point 3 and the queue limit amended by 0032)
 - Date: 2026-12-12
 - Learn: [10 Observability](../../learn/10-observability.md#storing-bodies-opt-in)
 

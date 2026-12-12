@@ -80,6 +80,16 @@ func TestBodiesOptIn(t *testing.T) {
 		t.Fatalf("passthrough body = %+v", b)
 	}
 
+	// A large prompt, like an agent's whole conversation, is stored whole
+	// (ADR-0032): it was cut at 256 KiB before.
+	big := `{"model":"fast","messages":[{"role":"user","content":"` + strings.Repeat("a", 600<<10) + `"}]}`
+	resp = g.post(t, "/v1/chat/completions", g.key, big)
+	io.ReadAll(resp.Body)
+	b = g.waitBody(t, resp.Header.Get("X-Gateway-Request-Id"))
+	if b.Request != big || b.RequestTruncated {
+		t.Fatalf("large request stored %d of %d bytes, truncated %v", len(b.Request), len(big), b.RequestTruncated)
+	}
+
 	// A refusal after authentication is stored too: the client saw it.
 	resp = g.post(t, "/v1/chat/completions", g.key, chatBody("no-such-model", false))
 	got, _ = io.ReadAll(resp.Body)
@@ -118,16 +128,16 @@ func TestBodiesOptIn(t *testing.T) {
 	}
 }
 
-// Bodies larger than maxStoredBody are cut and marked, and the client
+// Responses larger than maxStoredResponse are cut and marked, and the client
 // still receives the whole response.
 func TestBodyCapture(t *testing.T) {
 	rec := httptest.NewRecorder()
 	c := &bodyCapture{ResponseWriter: rec}
-	chunk := strings.Repeat("a", maxStoredBody/2+1)
+	chunk := strings.Repeat("a", maxStoredResponse/2+1)
 	c.Write([]byte(chunk))
 	c.Write([]byte(chunk))
 	c.Write([]byte("tail"))
-	if len(c.buf) != maxStoredBody || !c.truncated {
+	if len(c.buf) != maxStoredResponse || !c.truncated {
 		t.Fatalf("kept %d, truncated %v", len(c.buf), c.truncated)
 	}
 	if rec.Body.Len() != 2*len(chunk)+4 {
