@@ -76,6 +76,7 @@ appears in a chapter.
 | Optimistic concurrency | Saving only if the data still has the version that was read; otherwise refusing with a conflict | 05 |
 | p50, p99 | The latency that 50% or 99% of requests are at or below | 10 |
 | Passthrough | Forwarding a provider-native request with only auth replaced | 04 |
+| Playground | The admin page that sends a hand-written conversation to a model and shows the answer as it streams | 14 |
 | Percentile | The value below which a share of the measurements fall: half are below the median (p50), 95 in 100 below p95 | 14 |
 | Price source | Where a request's cost came from: `config`, `provider`, `models.dev` or `none` | 09 |
 | Provider | A company or server that runs models: OpenAI, Anthropic, Ollama | 02 |

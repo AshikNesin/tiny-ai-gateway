@@ -630,6 +630,10 @@ origin (the page is served by the gateway, so that is the address clients
 use too), a model from the config, and a `<your-gateway-key>`
 placeholder (ADR-0030). Each agent shows its official logo. A new key is
 shown once, with the same picker filled in with the real secret. Usage and Requests refresh every 5 seconds.
+The Playground page (ADR-0035) sends a hand-written conversation to
+`POST /admin/api/playground/chat`, which runs it through `unifiedChat` like
+`/v1/chat/completions` but as the built-in identity `playground` (every
+model, no limits); its rows have mode `playground`.
 
 ## 11. Reliability
 

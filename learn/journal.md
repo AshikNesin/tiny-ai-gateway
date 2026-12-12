@@ -870,3 +870,37 @@ as `ConfigDialog` already does. Header and footer stay put while it scrolls.
 **Not done / open:** nothing.
 
 **Next:** none from this fix.
+
+## 2026-12-13: a playground for trying models
+
+**Asked:** A playground like the provider consoles: a system message, a
+conversation, a model picker, settings, the answer streaming in, and the
+request as code.
+
+**Done:** `POST /admin/api/playground/chat` (`internal/server/playground.go`)
+runs an OpenAI-format chat through `unifiedChat` as the built-in identity
+`playground`; `unifiedChat` takes an optional key and `call.useKey` sets it.
+Rows have mode `playground` and the full `/admin/...` path. A Playground
+page (`web/src/pages/Playground.tsx`, `web/src/lib/playground.ts`): system
+message, user/assistant turns (click the role to switch it), ⌘↵ to send,
+Stop, a Reasoning fold, timing and tokens with a link to the request,
+Parameters (temperature, max completion tokens, top P, reasoning effort,
+stop sequences, stream) and a Code tab (Python, TypeScript, curl). Test in
+`internal/server/playground_test.go`. ADR-0035; chapter 14 section,
+experiment and question; DESIGN.md; glossary.
+
+**Decisions:** ADR-0035: run as a built-in identity behind the admin token
+rather than ask for a virtual key or create a hidden one.
+
+**Checked:** `make test`, `pnpm --dir web typecheck`, `make web`. Against
+`mockllm`, a streamed call through the route returned 40 tokens and logged
+a row with key `playground`, mode `playground`.
+
+**Learned:** the admin side strips `/admin` before its handlers run, so a
+row logged from there would say `/api/...`; the playground puts the prefix
+back.
+
+**Not done / open:** the screenshot's "Studio" tab; tools, images and the
+Anthropic format in the playground; comparing two models side by side.
+
+**Next:** the owner tries it with real providers.

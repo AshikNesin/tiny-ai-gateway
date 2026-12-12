@@ -75,9 +75,15 @@ func (c *call) authenticate(r *http.Request, allowQuery bool) *rejection {
 		c.s.m.rejected.WithLabelValues("auth").Inc()
 		return reject(auth.Status(err), "authentication_error", err.Error())
 	}
+	c.useKey(k)
+	return nil
+}
+
+// useKey makes k the call's identity: its limits apply and its id goes in
+// the request log.
+func (c *call) useKey(k *config.Key) {
 	c.key, c.row.KeyID = k, k.ID
 	c.ks = c.s.lim.Get(k.ID)
-	return nil
 }
 
 // readBody reads the request body under the key's size limit and the

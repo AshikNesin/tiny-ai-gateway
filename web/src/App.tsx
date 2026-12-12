@@ -7,6 +7,7 @@ import {
   KeyRound,
   LayoutDashboard,
   List,
+  MessagesSquare,
   Network,
   Plug,
   Server,
@@ -29,9 +30,10 @@ import { Routes as RoutesPage } from "@/pages/Routes";
 import { StatusPage } from "@/pages/Status";
 import { useConfig } from "@/lib/api";
 
-// Route-level code splitting: settings is off the main path, and the
-// Requests page (query language, JSON viewer) is the heaviest one.
+// Route-level code splitting: settings and the playground are off the main
+// path, and the Requests page (query language, JSON viewer) is the heaviest one.
 const Requests = lazy(() => import("@/pages/Requests").then((m) => ({ default: m.Requests })));
+const Playground = lazy(() => import("@/pages/Playground").then((m) => ({ default: m.Playground })));
 const GatewaySettingsPage = lazy(() =>
   import("@/pages/settings/GatewaySettings").then((m) => ({ default: m.GatewaySettingsPage })),
 );
@@ -47,6 +49,7 @@ const PAGES: Array<NavDestination & { element: ReactNode; path?: string }> = [
   { label: "Overview", icon: LayoutDashboard, to: "/overview", primary: true, element: <Overview /> },
   { label: "Keys", icon: KeyRound, to: "/keys", primary: true, element: <Keys /> },
   { label: "Connect", icon: Plug, to: "/connect", primary: true, element: <Connect /> },
+  { label: "Playground", icon: MessagesSquare, to: "/playground", primary: true, element: <Playground /> },
   { label: "Requests", icon: List, to: "/requests", primary: true, element: <Requests /> },
   { label: "Providers", icon: Server, to: "/providers", primary: true, element: <Providers /> },
   { label: "Models", icon: Boxes, to: "/models", primary: true, element: <Models /> },

@@ -261,6 +261,43 @@ Bodies are stored whole (ADR-0032). One stored before that, cut at
 256 KB, is no longer valid JSON; the page says so and Details still shows
 the raw text.
 
+### The playground
+
+**The problem.** To see how a model answers a prompt, you would write a
+script, paste a key into it, and run it. To change the temperature, you
+edit and run it again. And the admin page cannot call `/v1` itself: that
+route wants a virtual key, and the gateway keeps only their hashes.
+
+**The idea.** The Playground page builds the request for you and sends it
+to an admin route, `POST /admin/api/playground/chat`. The admin token
+already says the caller is the owner, so that route does not look for a
+virtual key; it hands `unifiedChat` a ready-made identity, a `config.Key`
+with id `playground`, no model allowlist and no limits. From there the
+request takes exactly the path an app's does (ADR-0035).
+
+**Reading a stream in the browser.** `fetch` gives the body as a stream of
+byte chunks. `readEvents` in `web/src/lib/playground.ts` decodes them to
+text, splits on newlines, collects `data:` lines, and hands one event's
+data on at each blank line: the same rules as the Go reader in
+`internal/sse` (chapter 03). A chunk boundary can fall in the middle of a
+line, so the unfinished tail waits in `buf` for the next chunk. Stop
+aborts the `fetch` with an `AbortController`; the gateway sees the client
+hang up and cancels the provider call.
+
+**Worked example.** Pick `fast`, type "hi", press ⌘↵:
+
+1. `buildRequest` makes `{"model":"fast","messages":[{"role":"user",
+   "content":"hi"}],"stream":true,"stream_options":{"include_usage":true}}`.
+   Empty settings are left out, so the provider's defaults apply.
+2. The admin guard checks the token, then `adminPlaygroundChat` calls
+   `unifiedChat(..., as)` with the playground key. `useKey` sets it where
+   `authenticate` would have.
+3. Each `data:` chunk's `delta.content` is appended to the assistant
+   message; `delta.reasoning_content`, if any, goes in the Reasoning fold.
+   The last chunk before `[DONE]` carries `usage`.
+4. The answer's `X-Gateway-Request-Id` header becomes the "View request"
+   link: the row is on the Requests page with mode `playground`.
+
 ## A worked example
 
 Reloading the Keys page:
@@ -294,6 +331,9 @@ Reloading the Keys page:
 - `internal/server/spa.go`: the handler described above;
   `internal/server/spa_test.go` checks each case.
 - `internal/server/admin.go`: `guarded` decides which paths need the token.
+- `internal/server/playground.go` and `web/src/pages/Playground.tsx`,
+  `web/src/lib/playground.ts`: the playground route, page, stream reader
+  and code snippets; `playground_test.go` checks the route.
 - `Makefile` (`web`, `go`, `build`, `web-dev`), `Dockerfile` (`ui` stage).
 
 ## Try it
@@ -341,6 +381,11 @@ Reloading the Keys page:
     search with it. Then break `parse` on purpose (drop the `-` handling)
     and see which searches change.
 
+13. Use the playground: send a message, then open "View request". Which
+    key and mode does the row show? Press Stop halfway through a long
+    answer to `mock/mock_tokens500` (run `make mock`): what does the row
+    say about the client?
+
 ## Check yourself
 
 1. Why must the server answer `/keys` with `index.html`, but `/assets/x.js`
@@ -364,6 +409,9 @@ Reloading the Keys page:
    box does not? What would a search for one old request find in a busy
    week if the window were done in the browser too?
 10. `in>30000` and `in:30000` both parse. What does each match, and why?
+
+11. The playground route needs no virtual key. Why does that not let a
+    stranger on the internet use your models?
 
 ## Go deeper
 

@@ -87,22 +87,33 @@ func (c *call) writeRejection(w http.ResponseWriter, rj *rejection) {
 
 // handleChat is POST /v1/chat/completions: OpenAI format in and out.
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
-	s.unifiedChat(w, r, schema.FormatOpenAI)
+	s.unifiedChat(w, r, schema.FormatOpenAI, nil)
 }
 
 // handleMessages is POST /v1/messages: Anthropic format in and out
 // (ADR-0019), with any provider behind it.
 func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
-	s.unifiedChat(w, r, schema.FormatAnthropic)
+	s.unifiedChat(w, r, schema.FormatAnthropic, nil)
 }
 
 // unifiedChat serves both chat formats. Only parsing, error bodies and
 // response encoding differ; routing, limits and retries are shared.
-func (s *Server) unifiedChat(w http.ResponseWriter, r *http.Request, format string) {
-	c := s.newCall(r, "unified")
+//
+// as is nil for a client's request: the virtual key in its headers says who
+// it is. The admin page's playground passes its own identity instead
+// (ADR-0035), and the request is logged with mode "playground".
+func (s *Server) unifiedChat(w http.ResponseWriter, r *http.Request, format string, as *config.Key) {
+	mode := "unified"
+	if as != nil {
+		mode = "playground"
+	}
+	c := s.newCall(r, mode)
 	c.format = format
 	w.Header().Set("X-Gateway-Request-Id", c.row.ID)
-	if rj := c.authenticate(r, false); rj != nil {
+	if as != nil {
+		c.row.Path = "/admin" + r.URL.Path // the admin side sees its paths without the prefix
+		c.useKey(as)
+	} else if rj := c.authenticate(r, false); rj != nil {
 		c.writeRejection(w, rj)
 		return
 	}
