@@ -45,6 +45,7 @@ Rules:
 | [0028](0028-opt-in-body-storage.md) | Store request and response bodies only for keys that opt in | Accepted |
 | [0029](0029-connect-page.md) | A Connect page with per-agent setup steps, built in the browser | Accepted (amended by 0030) |
 | [0030](0030-connect-placeholder-and-logos.md) | Connect asks for nothing: a key placeholder, a real model, official logos | Accepted (amends 0029) |
+| [0031](0031-requests-log-explorer.md) | The Requests page is a log explorer: a time window on the server, a query language in the browser | Accepted |
 
 0006 and 0012 were "Proposed" until the owner accepted the recommended
 answers to the PRD's open questions on 2026-12-06.

@@ -131,7 +131,7 @@ func TestBodies(t *testing.T) {
 	if r.bodyBytes.Load() != 0 {
 		t.Fatalf("queued body bytes = %d after drain", r.bodyBytes.Load())
 	}
-	rows, _ := d.RecentRequests(10, "")
+	rows, _ := d.RecentRequests(10, "", time.Time{})
 	if len(rows) != 2 {
 		t.Fatalf("rows = %d, want 2", len(rows))
 	}

@@ -23,14 +23,15 @@ import { Login } from "@/pages/auth/Login";
 import { Overview } from "@/pages/Overview";
 import { Keys } from "@/pages/Keys";
 import { Connect } from "@/pages/Connect";
-import { Requests } from "@/pages/Requests";
 import { Providers } from "@/pages/Providers";
 import { Models } from "@/pages/Models";
 import { Routes as RoutesPage } from "@/pages/Routes";
 import { StatusPage } from "@/pages/Status";
 import { useConfig } from "@/lib/api";
 
-// Route-level code splitting: settings is the one page off the main path.
+// Route-level code splitting: settings is off the main path, and the
+// Requests page (query language, JSON viewer) is the heaviest one.
+const Requests = lazy(() => import("@/pages/Requests").then((m) => ({ default: m.Requests })));
 const GatewaySettingsPage = lazy(() =>
   import("@/pages/settings/GatewaySettings").then((m) => ({ default: m.GatewaySettingsPage })),
 );

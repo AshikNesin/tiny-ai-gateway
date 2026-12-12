@@ -57,7 +57,7 @@ export const keys = {
   config: ["config"] as const,
   keys: ["keys"] as const,
   usage: (since: string, group: string) => ["usage", since, group] as const,
-  requests: (limit: number, key = "") => ["requests", limit, key] as const,
+  requests: (limit: number, key = "", since = "") => ["requests", limit, key, since] as const,
   body: (id: string) => ["body", id] as const,
   status: ["status"] as const,
 };
@@ -87,12 +87,18 @@ export const useUsage = (since: string, group: string) =>
     ...LIVE,
   });
 
-/** The newest requests, for one key or all. `live` false pauses the refresh. */
-export const useRequests = (limit: number, key = "", live = true) =>
+/**
+ * The newest requests, for one key or all, within `since` (such as "24h";
+ * empty for all time). `live` false pauses the refresh.
+ */
+export const useRequests = (limit: number, key = "", since = "", live = true) =>
   useQuery({
-    queryKey: keys.requests(limit, key),
+    queryKey: keys.requests(limit, key, since),
     queryFn: () =>
-      api<RequestRow[]>("GET", `/api/requests?limit=${limit}${key ? `&key=${enc(key)}` : ""}`),
+      api<RequestRow[]>(
+        "GET",
+        `/api/requests?limit=${limit}${key ? `&key=${enc(key)}` : ""}${since ? `&since=${enc(since)}` : ""}`,
+      ),
     placeholderData: (previous) => previous,
     ...(live ? LIVE : {}),
   });

@@ -49,9 +49,16 @@ func TestKeysAndBatch(t *testing.T) {
 	if len(sp) != 1 || sp[0].CostUSD != 0.75 {
 		t.Fatalf("spend = %+v", sp)
 	}
-	rows, _ := d.RecentRequests(10, "abc")
+	rows, _ := d.RecentRequests(10, "abc", time.Time{})
 	if len(rows) != 1 || rows[0].CostUSD != 0.5 {
 		t.Fatalf("recent = %+v", rows)
+	}
+	// since drops rows older than it: none here is from the future.
+	if rows, _ := d.RecentRequests(10, "", time.Now().Add(time.Hour)); len(rows) != 0 {
+		t.Fatalf("recent since the future = %+v", rows)
+	}
+	if rows, _ := d.RecentRequests(10, "", time.Now().Add(-time.Hour)); len(rows) != 1 {
+		t.Fatalf("recent since an hour ago = %+v", rows)
 	}
 	sum, _ := d.UsageSummary(time.Now().Add(-time.Hour), "key")
 	if len(sum) != 1 || sum[0].Requests != 1 {
@@ -89,7 +96,7 @@ func TestBodies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, _ := d.RecentRequests(10, "")
+	rows, _ := d.RecentRequests(10, "", time.Time{})
 	has := map[string]bool{}
 	for _, r := range rows {
 		has[r.ID] = r.HasBody
