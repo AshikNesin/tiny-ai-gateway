@@ -851,3 +851,22 @@ exactly what compression removes.
 **Next:** if disk is still the limit, store each agent conversation once
 and each request as its new turns; agent prompts are the previous prompt
 plus a few messages.
+
+## 2026-12-12: the "Key created" dialog scrolls
+
+**Asked:** After creating a key and picking OpenCode, the long config ran off
+the bottom of the dialog and could not be reached.
+
+**Done:** `web/src/pages/Keys.tsx` wraps the key-created content in groot's
+`DialogBody` instead of a plain `div`.
+
+**Decisions:** none.
+
+**Learned:** groot's `DialogContent` caps its height at the viewport and
+hides overflow; only `DialogBody` scrolls (`min-h-0 flex-1 overflow-y-auto`).
+Any dialog whose content can grow should put that content in `DialogBody`,
+as `ConfigDialog` already does. Header and footer stay put while it scrolls.
+
+**Not done / open:** nothing.
+
+**Next:** none from this fix.
