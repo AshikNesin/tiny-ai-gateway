@@ -31,6 +31,7 @@ appears in a chapter.
 | Commit point | The moment the first response byte goes to the client; no retries after it | 07 |
 | Compare-and-swap | Store a new value only if the old one is unchanged since you read it | 08 |
 | Component | In React, a function that takes values and returns what to show; pages are built from them | 14 |
+| Compression | Storing data in fewer bytes by writing repeats as references to earlier text; undone exactly on read | 10 |
 | Connection pool | Open connections kept for reuse | 01 |
 | Container query | A CSS rule that depends on the width of an element's container, not the window; the request panel uses one to put request and response side by side only when it is wide | 14 |
 | Content block | One piece of an Anthropic message (text, tool use, thinking), streamed as start, deltas and stop events | 04 |
@@ -56,6 +57,7 @@ appears in a chapter.
 | go:embed | A Go directive that copies files into the binary at compile time | 14 |
 | Golden file | A stored expected output that a test compares against exactly | 13 |
 | Goroutine | A lightweight thread managed by the Go runtime | 01 |
+| gzip | A standard compression format (DEFLATE) in Go's standard library; stored bodies use it | 10 |
 | Half-open | The breaker state after its open period: one probe request is let through to test the deployment | 07 |
 | Hash | A one-way fingerprint of some bytes | 06 |
 | Hop-by-hop header | A header about one connection, not the message; never forwarded | 01 |
