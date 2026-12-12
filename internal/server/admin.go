@@ -33,6 +33,7 @@ func (s *Server) adminHandler() http.Handler {
 	mux.HandleFunc("GET /api/requests/{id}/body", s.adminRequestBody)
 	mux.HandleFunc("GET /api/config", s.adminConfig)
 	mux.HandleFunc("POST /api/reload", s.adminReload)
+	mux.HandleFunc("POST /api/playground/chat", s.adminPlaygroundChat)
 	s.adminConfigRoutes(mux)
 	mux.Handle("GET /metrics", promhttp.HandlerFor(s.m.reg, promhttp.HandlerOpts{}))
 	mux.HandleFunc("GET /debug/pprof/", pprof.Index)

@@ -36,7 +36,7 @@ export interface RequestRow {
   id: string;
   ts: string;
   key_id: string;
-  /** unified | passthrough | admin_test */
+  /** unified | passthrough | playground | admin_test */
   mode: string;
   route: string;
   provider: string;

@@ -49,6 +49,7 @@ Rules:
 | [0032](0032-store-whole-bodies.md) | Store bodies whole: the request always, the response up to 32 MiB | Accepted (amends 0028) |
 | [0033](0033-request-detail-slide-over.md) | A request opens in a panel that slides in from the right | Accepted (amends 0031) |
 | [0034](0034-compress-stored-bodies.md) | Compress stored bodies with gzip, on the writer | Accepted |
+| [0035](0035-playground.md) | A playground on the admin page, running as its own identity | Accepted |
 
 0006 and 0012 were "Proposed" until the owner accepted the recommended
 answers to the PRD's open questions on 2026-12-06.
