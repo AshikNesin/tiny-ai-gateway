@@ -166,7 +166,7 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `POST /v1/embeddings` | data | Unified embeddings for OpenAI-compatible upstreams. |
 | `GET /v1/models` | data | Routes and models the calling key may use, then `provider/model` for each model the pricing catalog knows on an enabled provider (other `provider/model` names work too). |
 | `/v1/*` (anything else) | data | 405 for a known path with the wrong method, otherwise 404 naming the four unified routes and the passthrough prefix. Without it, `/v1/responses` would be read as a provider named `v1`. |
-| `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). `openai`, `anthropic` and `gemini` also work as aliases for the first configured provider of that kind. |
+| `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). `openai`, `anthropic` and `gemini` also work as aliases for the first configured provider of that kind, unless `passthrough:` names another (section 8.3). |
 | `GET /health` | data, admin | Liveness check (`/health` and `/admin/health`). |
 | `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/requests`, `/settings/keys`) survive a reload. |
 | `/api/*` | admin | Keys (`PUT /api/keys/{id}` edits name, models, limits and budget, keeping the secret, ADR-0038; `PATCH /api/keys/{id}` turns body storage on or off), usage summary, recent requests (`GET /api/requests?limit=&key=&since=`, ADR-0031), a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config, reload. |
@@ -489,7 +489,25 @@ defaults:
   request_retention_days: 30
   body_retention_days: 7        # stored bodies (ADR-0028)
   retry_budget_ratio: 0.2
+
+auto_providers: true            # default; false = only the providers listed above
+# passthrough:
+#   openai: my-azure            # /openai/... goes to a provider named my-azure
 ```
+
+Two settings that change which providers exist and how passthrough paths
+find them (`internal/config/catalog.go`, `snapshot.go`):
+
+- `auto_providers` (default `true`): every built-in provider whose key
+  variable is set (`OPENAI_API_KEY` and so on) is added even if it is not
+  listed. A listed built-in only needs its name; missing fields come from
+  the catalog. Set it to `false` to have exactly the providers listed.
+- `passthrough`: picks which provider the aliases `openai`, `anthropic` and
+  `gemini` mean in `/{provider}/*` paths. An **alias** here is a path name
+  that is not a provider's own name. Without an entry, the alias means the
+  provider with that name if there is one, else the first provider of that
+  kind (OpenAI-compatible, Anthropic, Gemini). Naming an unknown provider is
+  a config error.
 
 `gateway.example.yaml` in the repository root is a commented version, ready
 for `tiny-ai-gateway config import`.
@@ -609,9 +627,13 @@ Provider keys are `secret.Secret` values whose `String()` and `MarshalJSON()`
 return `***`, so a stray log of a config struct cannot leak them. Several keys
 per provider are allowed, with weights, for rate-limit headroom and rotation.
 
-The admin API is protected by an admin token (`TINY_AIGW_ADMIN_TOKEN`). Without
-one it answers only requests from this machine: a loopback address, a
-loopback `Host`, and no forwarding header (`Forwarded`, `X-Forwarded-For`,
+**Signing in to the admin side.** The admin API is protected by an admin
+token: the value of the `TINY_AIGW_ADMIN_TOKEN` environment variable, sent as
+`Authorization: Bearer <token>` (compared in constant time; a wrong or
+missing token gets 401). The admin page asks for it once and keeps it.
+`serve` warns if it is shorter than 16 characters. Without a token set, the
+admin API answers only requests from this machine (403 otherwise): a
+loopback address, a loopback `Host`, and no forwarding header (`Forwarded`, `X-Forwarded-For`,
 `X-Forwarded-Host`, `X-Real-IP`), because a reverse proxy on the same machine
 connects from loopback. Only `/admin/api/`, `/admin/metrics` and
 `/admin/debug/` are guarded; the UI's files hold nothing secret. The UI checks the token
@@ -645,7 +667,9 @@ model, no limits); its rows have mode `playground`.
 *Learn: [07](../learn/07-reliability.md). ADR: 0009.*
 
 Vocabulary: a **deployment** is one concrete target (provider, upstream model,
-key). A **route** is the alias a client asks for; it maps to deployments. A
+key). Its id is the model's name and the key's position, e.g. `sonnet#0`; a
+passthrough deployment uses the provider's name instead, e.g. `anthropic#0`.
+A **route** is the alias a client asks for; it maps to deployments. A
 **retry** tries the same request on the same or another deployment in the
 route. A **fallback** moves to another route.
 
@@ -653,10 +677,10 @@ route. A **fallback** moves to another route.
 | --- | --- |
 | Connection refused, DNS or TLS failure | Retry on another deployment. The provider never saw the request. |
 | Timeout before response headers | Retry, counted against the retry budget. The provider may still bill it. |
-| 429 | Try another key or deployment. Cooldown on this one until `Retry-After`. |
+| 429 | Try another key or deployment. Cooldown on this one until `Retry-After` (at most 2 minutes). |
 | 500, 502, 503, Anthropic 529 | Retry with exponential backoff and jitter. |
 | 400, 404, 422 | Never retry. Context-length errors may fall back if configured. |
-| 401, 403 | Never retry on that key. Mark the key unhealthy and log loudly. |
+| 401, 403 | Never retry on that key. Five-minute cooldown on this deployment. |
 | Anything after the first byte was sent | Never retry (the commit point). |
 
 `fallback_on` names which of these failure classes move on to the fallback
@@ -683,10 +707,17 @@ stateDiagram-v2
 ```
 
 Only failures that say something about the deployment count: 5xx, 529,
-timeouts, connect errors. A 400 is the client's fault. A 429 triggers a
-cooldown (its `Retry-After`, else 5 s), and a 401 or 403 from the provider a
-five-minute cooldown for that key; both are separate from the breaker. The
-breaker's state sits behind a small mutex: it changes only when an attempt
+timeouts, connect errors. A 400 is the client's fault. A **cooldown** is a
+pause during which the deployment is skipped. A 429 triggers one (its
+`Retry-After`, else 5 s, at most 2 minutes), and a 401 or 403 from the
+provider a five-minute one. Cooldowns are separate from the breaker.
+
+What a cooldown covers: today it is kept per deployment, that is per
+model × key. So a 429 on `sonnet#0` pauses only `sonnet` on that key;
+another model on the same provider key is still tried, and finds out for
+itself. The code is `Health.Failure` in `internal/reliability`.
+
+The breaker's state sits behind a small mutex: it changes only when an attempt
 finishes, and a mutex is easier to read correctly than atomics.
 (Planned: a failure rate over a time window. Built: consecutive failures,
 which is simpler and enough for a personal gateway.)
@@ -716,8 +747,8 @@ per key, updated with a compare-and-swap. The worked example is in
 A request's token cost is unknown when it starts, so admission uses
 **reserve, then settle**:
 
-1. Estimate: input tokens = prompt bytes / 4; output = `max_tokens` or a
-   per-model default.
+1. Estimate: input tokens = request body bytes / 4; output = the request's
+   `max_tokens`, or 1024 when it has none (`limits.EstimateTokens`).
 2. Reserve that amount. If it does not fit, return 429 with `Retry-After`.
 3. When real usage arrives, refund the difference or charge the overshoot.
 
@@ -866,7 +897,7 @@ tiny-ai-gateway/
     pricegen/          rebuilds internal/pricing/models.json from models.dev (make prices)
     loadgen/           open-loop load generator (p50/p99)
   internal/
-    server/            both route tables, request lifecycle (call.go), retry loop (run.go),
+    server/            both route tables (data, and admin under /admin/), request lifecycle (call.go), retry loop (run.go),
                        one upstream attempt (send.go: send, transportError; health is told here),
                        unified.go, passthrough.go, admin.go, adminconfig.go (config editing API), spa.go (serves the UI),
                        metrics.go, state.go (the live snapshot, Change, reload)
@@ -908,7 +939,7 @@ What is borrowed from release-hub and what differs:
 
 | Borrowed from release-hub | Different here |
 | --- | --- |
-| `http.ServeMux` with method patterns; one canonical route table | Two listeners: data and admin |
+| `http.ServeMux` with method patterns; one canonical route table | One port, two route tables: LLM traffic, and the admin side under `/admin/` (ADR-0026) |
 | `modernc.org/sqlite`, WAL, embedded numbered migrations | SQLite is written only by a background batcher; hand-written SQL instead of sqlc |
 | Flags with environment overrides | Topology in SQLite, edited on the admin page and hot-reloaded |
 | `Options` struct injected into `New` | `internal/` packages per concept instead of one `srv` package |

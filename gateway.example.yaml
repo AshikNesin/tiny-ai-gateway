@@ -59,3 +59,13 @@ defaults:
   key_limits: {rpm: 600, max_body_bytes: 25MB}   # per virtual key, unless the key says otherwise
   request_retention_days: 30
   body_retention_days: 7     # bodies of keys that store them (ADR-0028)
+
+# Built-in providers whose key variable is set are added even when not listed
+# above. Set false to have exactly the providers listed. Default true.
+# auto_providers: false
+
+# Which provider the passthrough paths /openai/..., /anthropic/... and
+# /gemini/... reach. Without an entry: the provider with that name, else the
+# first provider of that kind. Here, OpenAI-style native calls go to Ollama:
+# passthrough:
+#   openai: ollama
