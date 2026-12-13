@@ -1070,3 +1070,39 @@ with the providers named, the edit saved and the same secret still
 answering, Status "none", fallback defaulting to another model.
 
 **Next:** the owner reviews.
+
+## 2026-12-13: pick models instead of typing them
+
+**Asked:** The Models page asked for a model's name to be typed even
+though the provider was configured. Offer the available models, let the
+owner pick, and make adding models quicker.
+
+**Done:**
+- `provider.ListModels` (`internal/provider/models.go`) asks a provider
+  for its model list in each wire format.
+- `GET /admin/api/config/providers/{name}/models` returns that list with
+  models.dev prices, or models.dev's list with the reason when the
+  provider cannot be asked.
+- "Add models" (`web/src/components/ModelPicker.tsx`,
+  `web/src/pages/Models.tsx`): a searchable checklist with prices, chips
+  for what is picked, Enter to pick the first match, any typed name
+  allowed, several models in one save. Models already added show as
+  "added". Names never overwrite an existing model. Editing a model
+  suggests names from the same list; price boxes show the models.dev
+  price as their placeholder.
+
+**Decisions:** ADR-0039: ask the provider first, fall back to models.dev,
+do not copy prices into the configuration.
+
+**Learned:** every provider already publishes its model list; the
+gateway holds the key, so it is the natural one to ask.
+
+**Checked:** `make test` (new `TestAdminProviderModels`,
+`TestParseModelList`), `pnpm --dir web typecheck`, `make web`; against
+the mock (live list) and OpenAI with a bad key (models.dev list with the
+401 explained).
+
+**Not done / open:** the dialog was not clicked through in a browser.
+
+**Next:** the owner tries "Add models" with a real key.
+

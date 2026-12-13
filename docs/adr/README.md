@@ -53,6 +53,7 @@ Rules:
 | [0036](0036-top-bar-and-settings.md) | A top bar with two pages; everything else under Settings | Accepted |
 | [0037](0037-one-way-in-to-shared-rules.md) | Shared rules live in the package that owns them, not in main or the HTTP layer | Accepted |
 | [0038](0038-edit-keys-in-place.md) | A key's settings can be edited in place; its allowlist is checked against the providers | Accepted |
+| [0039](0039-pick-models-from-the-provider.md) | New models are picked from the provider's own list | Accepted |
 
 0006 and 0012 were "Proposed" until the owner accepted the recommended
 answers to the PRD's open questions on 2026-12-06.

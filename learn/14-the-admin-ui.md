@@ -196,6 +196,49 @@ Each agent's tile shows its own logo, drawn inline as SVG
 from the agents' sites, so the page works offline and the
 Content-Security-Policy below needs no change.
 
+### Picking a model
+
+**The problem.** A model in the configuration needs the provider's exact
+name for it: `gpt-4.1-mini`, `claude-haiku-4-5-20251001`. Typing that from
+memory, or copying it from the provider's docs, is slow and easy to get
+wrong, and the mistake only shows up as an error on the first request.
+
+**The idea.** Every provider can already tell you its models. Each wire
+format has a *model list endpoint*: a GET that returns the ids the key may
+call.
+
+| Format | Request | Answer |
+|---|---|---|
+| OpenAI-compatible | `GET {base}/models` | `{"data":[{"id":"gpt-4.1"}]}` |
+| Anthropic | `GET {base}/v1/models?limit=1000` | `{"data":[{"id":"claude-..."}]}` |
+| Gemini | `GET {base}/v1beta/models` | `{"models":[{"name":"models/gemini-..."}]}` |
+
+The gateway holds the key, so it asks on the page's behalf:
+`GET /admin/api/config/providers/{name}/models`. Each id comes back with
+its models.dev price when the catalog knows it. If the provider cannot be
+asked (a wrong key, a server without the endpoint) the answer is
+models.dev's list for that provider instead, with the reason in `error`,
+so the page still has something to offer and says why it is not live.
+
+**Worked example.** A provider `openai` with a revoked key:
+
+```json
+{"source":"catalog",
+ "error":"openai answered 401: Incorrect API key provided: ...",
+ "models":[{"id":"gpt-4.1","price":{"input_per_mtok":2,"output_per_mtok":8,...}}, ...]}
+```
+
+The "Add models" dialog shows that list with a search box and a checkbox
+per model. Tick three, press "Add 3 models", and three models are saved,
+each under its own name. Prices stay empty on purpose: an empty price
+means "use models.dev" at request time (chapter 09), which stays current
+when the catalog refreshes. A copy would not.
+
+**In this codebase.** `internal/provider/models.go` (`ListModels`,
+`parseModelList`), `adminProviderModels` in
+`internal/server/adminconfig.go`, `web/src/components/ModelPicker.tsx`,
+and `ModelDialog` in `web/src/pages/Models.tsx`. Decision: ADR-0039.
+
 ### The admin token in the browser
 
 The admin API wants `Authorization: Bearer <token>` when
@@ -419,6 +462,12 @@ Reloading the Keys page:
     you on, and what happens to `?add=1` in `/admin/keys?add=1`? Then
     add a page to `SETTINGS` in `web/src/App.tsx` and see it appear in
     the menu, in ⌘K and at its old-style address.
+
+- **Ask a provider for its models.** With the gateway running,
+  `curl -s 127.0.0.1:8080/admin/api/config/providers/openai/models | head -c 300`.
+  Then give that provider a wrong key on the Providers page and run it
+  again: `source` turns to `catalog` and `error` says what the provider
+  answered.
 
 ## Check yourself
 
