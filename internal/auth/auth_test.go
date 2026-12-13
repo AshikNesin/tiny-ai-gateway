@@ -37,6 +37,9 @@ func TestGenerateCheck(t *testing.T) {
 	if _, err := Check(s, "sk-abc", now); err != ErrMalformed {
 		t.Fatal("malformed")
 	}
+	if _, err := Check(s, full[:len(full)-3], now); err != ErrTruncated {
+		t.Fatalf("truncated: %v", err)
+	}
 }
 
 func TestFromRequest(t *testing.T) {

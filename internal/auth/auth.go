@@ -30,6 +30,7 @@ const (
 var (
 	ErrMissing         = errors.New("missing API key: send a gateway key (tgw_...) as the API key")
 	ErrMalformed       = errors.New("malformed API key: expected a gateway key (tgw_...), not a provider key")
+	ErrTruncated       = errors.New("this gateway key looks truncated (wrong length): copy the whole tgw_... key")
 	ErrInvalid         = errors.New("invalid API key")
 	ErrRevoked         = errors.New("API key revoked")
 	ErrExpired         = errors.New("API key expired")
@@ -63,8 +64,11 @@ func randomString(n int) string {
 // Parse splits a full key into id and secret.
 func Parse(full string) (id, sec string, err error) {
 	rest, ok := strings.CutPrefix(full, prefix)
-	if !ok || len(rest) != idLen+1+secretLen || rest[idLen] != '_' {
+	if !ok {
 		return "", "", ErrMalformed
+	}
+	if len(rest) != idLen+1+secretLen || rest[idLen] != '_' {
+		return "", "", ErrTruncated
 	}
 	return rest[:idLen], rest[idLen+1:], nil
 }
