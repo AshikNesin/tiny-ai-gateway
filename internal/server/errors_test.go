@@ -2,6 +2,7 @@ package server
 
 import (
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -64,6 +65,33 @@ func TestEmptyListsAreArrays(t *testing.T) {
 		g.admin.ServeHTTP(w, req)
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("%s: %s", path, w.Body)
+		}
+	}
+}
+
+// A wrong method or an unknown path under /v1/ names the routes that exist,
+// instead of looking for a provider called "v1".
+func TestUnknownUnifiedRouteNamesWhatWorks(t *testing.T) {
+	g := newGateway(t)
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		want         string
+	}{
+		{"GET", "/v1/messages", 405, "use POST"},
+		{"POST", "/v1/models", 405, "use GET"},
+		{"POST", "/v1/responses", 404, "/openai/v1/responses"},
+	} {
+		req, _ := http.NewRequest(tc.method, g.url+tc.path, strings.NewReader("{}"))
+		req.Header.Set("Authorization", "Bearer "+g.key)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != tc.status || !strings.Contains(string(b), tc.want) || strings.Contains(string(b), "provider named") {
+			t.Errorf("%s %s: %d %s", tc.method, tc.path, resp.StatusCode, b)
 		}
 	}
 }

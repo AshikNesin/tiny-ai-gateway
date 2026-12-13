@@ -193,7 +193,9 @@ func (d *DB) UsageSummary(since time.Time, groupBy string) ([]UsageGroup, error)
 	if col == "" {
 		col = "key_id"
 	}
-	rows, err := d.Query(`SELECT `+col+`, COUNT(*), SUM(status >= 400), SUM(input_tokens), SUM(output_tokens),
+	// A stream that broke after its first byte was answered 200 but did not
+	// finish: it counts as an error, as on the Requests page.
+	rows, err := d.Query(`SELECT `+col+`, COUNT(*), SUM(status >= 400 OR stream_truncated), SUM(input_tokens), SUM(output_tokens),
 		SUM(cost_usd), COALESCE(AVG(ttft_ms), 0) FROM requests WHERE ts >= ? GROUP BY 1 ORDER BY 6 DESC`,
 		since.UTC().Format(TimeFormat))
 	if err != nil {
@@ -209,6 +211,17 @@ func (d *DB) UsageSummary(since time.Time, groupBy string) ([]UsageGroup, error)
 		out = append(out, g)
 	}
 	return out, rows.Err()
+}
+
+// Prune applies the retention periods: request rows older than
+// retentionDays and stored bodies older than bodyDays are deleted. A body
+// never outlives its request row, so bodyDays is capped at retentionDays.
+func (d *DB) Prune(now time.Time, retentionDays, bodyDays int) (requests, bodies int64, err error) {
+	if requests, err = d.PruneRequests(now.AddDate(0, 0, -retentionDays)); err != nil {
+		return 0, 0, err
+	}
+	bodies, err = d.PruneBodies(now.AddDate(0, 0, -min(bodyDays, retentionDays)))
+	return requests, bodies, err
 }
 
 // PruneRequests deletes request rows older than before.

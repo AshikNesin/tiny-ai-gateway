@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Owner | Ashik Nesin |
-| Status | Built (v1). Updated to match the code on 6 Dec 2026 |
+| Status | Built (v1). Updated to match the code on 13 Dec 2026 |
 | Date | 6 Dec 2026 |
 | Related | [PRD.md](PRD.md), [ADRs](adr/README.md), [learn/](../learn/README.md), [research](../learn/research/2026-11-25-ai-gateway-first-principles.md) |
 
@@ -164,12 +164,13 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `POST /v1/chat/completions` | data | Unified mode. OpenAI-shaped request, any provider, streaming or not. |
 | `POST /v1/messages` | data | Unified mode in Anthropic's format (ADR-0019), for Claude Code and the Anthropic SDKs. Any provider; Anthropic models get the body forwarded unchanged. Errors use Anthropic's error shape. |
 | `POST /v1/embeddings` | data | Unified embeddings for OpenAI-compatible upstreams. |
-| `GET /v1/models` | data | Models and aliases the calling key may use. |
+| `GET /v1/models` | data | Routes and models the calling key may use, then `provider/model` for each model the pricing catalog knows on an enabled provider (other `provider/model` names work too). |
+| `/v1/*` (anything else) | data | 405 for a known path with the wrong method, otherwise 404 naming the four unified routes and the passthrough prefix. Without it, `/v1/responses` would be read as a provider named `v1`. |
 | `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). `openai`, `anthropic` and `gemini` also work as aliases for the first configured provider of that kind. |
 | `GET /health` | data, admin | Liveness check (`/health` and `/admin/health`). |
 | `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/requests`, `/settings/keys`) survive a reload. |
-| `/api/*` | admin | Keys (`PATCH /api/keys/{id}` turns body storage on or off), usage summary, recent requests (`GET /api/requests?limit=&key=&since=`, ADR-0031), a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config, reload. |
-| `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `POST models/{name}/test`. Every change carries the version it was based on (section 8). |
+| `/api/*` | admin | Keys (`PUT /api/keys/{id}` edits name, models, limits and budget, keeping the secret, ADR-0038; `PATCH /api/keys/{id}` turns body storage on or off), usage summary, recent requests (`GET /api/requests?limit=&key=&since=`, ADR-0031), a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config, reload. |
+| `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `POST models/{name}/test` (one tiny request as the built-in `admin` identity, logged and priced like any other, with a throwaway breaker so a test never pauses a deployment). Every change carries the version it was based on (section 8). |
 | `GET /metrics` | admin | Prometheus metrics. |
 | `/debug/pprof/*` | admin | Go profiler. |
 
@@ -480,7 +481,8 @@ routes:
       - { model: claude-sonnet, weight: 1 }
     retry: { max_attempts: 3, backoff_base: 200ms, backoff_max: 2s }
     fallback: [fast]
-    fallback_on: [rate_limited, unavailable]
+    fallback_on: [rate_limited, unavailable]   # any of: rate_limited, unavailable, timeout,
+                                               # connect, upstream_auth, context_length_exceeded
 
 defaults:
   key_limits: { rpm: 600, tpm: 200000, concurrency: 50, max_body_bytes: 25MB }
@@ -657,6 +659,10 @@ route. A **fallback** moves to another route.
 | 401, 403 | Never retry on that key. Mark the key unhealthy and log loudly. |
 | Anything after the first byte was sent | Never retry (the commit point). |
 
+`fallback_on` names which of these failure classes move on to the fallback
+route (default `rate_limited, unavailable`). A name that is not a class is
+a config error, so a typo cannot quietly turn fallback off.
+
 **Backoff.** A random delay in `[0, base x 2^attempt]`, capped. The randomness
 (jitter) stops many clients retrying at the same instant.
 
@@ -732,6 +738,10 @@ cost, and a crash loses at most one batch window of spend.
 
 If a client cancels mid-stream, output tokens are estimated from the bytes
 sent and the record is marked `usage_estimated`.
+
+A stream that breaks after its first byte is logged with status 200 (that
+is what the client got) and `stream_truncated`. The Overview's error count
+and the Requests page's `status:error` filter both count it as an error.
 
 **Cost** = uncached input x input price + cached input x cached price +
 cache writes x cache-write price + output (including reasoning) x output
@@ -850,19 +860,23 @@ default, after v1 unless needed sooner.
 ```
 tiny-ai-gateway/
   cmd/
-    tiny-ai-gateway/   serve | check | keys create|list|revoke | config import|export; flags with TINY_AIGW_* env overrides; signals
+    tiny-ai-gateway/   serve | check | keys create|list|revoke|bodies | config import|export | help; flags with
+                       TINY_AIGW_* env overrides; signals. Wiring only: the rules it runs live in the packages below
     mockllm/           the mock provider as a program
     pricegen/          rebuilds internal/pricing/models.json from models.dev (make prices)
     loadgen/           open-loop load generator (p50/p99)
   internal/
     server/            both route tables, request lifecycle (call.go), retry loop (run.go),
+                       one upstream attempt (send.go: send, transportError; health is told here),
                        unified.go, passthrough.go, admin.go, adminconfig.go (config editing API), spa.go (serves the UI),
-                       metrics.go, state.go (snapshot, Change, reload)
-    config/            File structs, validate and compile to Snapshot; store.go (rows, YAML export);
+                       metrics.go, state.go (the live snapshot, Change, reload)
+    config/            File structs, validate and compile to Snapshot; rows.go (rows, YAML export);
+                       stored.go (Load, Compile, Import: the one way in to the stored config);
                        built-in catalog; provider/model resolution
-    auth/              virtual key generation, parsing, constant-time check
+    auth/              virtual key generation, parsing, constant-time check; create.go (Create, for the API and CLI)
     schema/            canonical types; imports nothing else in this module
-    edge/              client formats: OpenAI and Anthropic Messages parsing and encoding
+    edge/              client formats: OpenAI and Anthropic Messages parsing and encoding;
+                       errors.go (the gateway's own errors in OpenAI, Anthropic and Gemini shape)
     provider/          Adapter interface; openai.go, anthropic.go, gemini.go; tap.go (passthrough usage)
     sse/               incremental SSE reader and writer (fuzzed)
     upstream/          per-provider clients, SSRF-safe dialer, header/idle/total timeouts
@@ -884,7 +898,8 @@ tiny-ai-gateway/
   learn/               the course, the journal, the research
   website/             the project website: a static Astro site, its own npm package (ADR-0020)
   gateway.example.yaml  an example to import with `config import`
-  Dockerfile  Makefile  AGENTS.md
+  examples/lab.yaml  the mock-provider lab that `make lab` runs (learn/00)
+  Dockerfile  Makefile  AGENTS.md  CONTRIBUTING.md
 ```
 
 Module path: `github.com/ashiknesin/tiny-ai-gateway`.

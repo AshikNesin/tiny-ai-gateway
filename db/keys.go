@@ -32,6 +32,17 @@ type KeyRecord struct {
 	RevokedAt      *time.Time `json:"revoked_at,omitempty"`
 }
 
+// Status is "revoked", "expired" or "active" at time now.
+func (k KeyRecord) Status(now time.Time) string {
+	switch {
+	case k.RevokedAt != nil:
+		return "revoked"
+	case k.ExpiresAt != nil && now.After(*k.ExpiresAt):
+		return "expired"
+	}
+	return "active"
+}
+
 // ErrNotFound is returned when a row does not exist.
 var ErrNotFound = errors.New("not found")
 
@@ -91,6 +102,20 @@ func (d *DB) RevokeKey(id string) error {
 // Bumping updated_at makes the gateway reload its keys within a second.
 func (d *DB) SetLogBodies(id string, on bool) error {
 	res, err := d.Exec(`UPDATE api_keys SET log_bodies = ?, updated_at = ? WHERE id = ?`, on, Now(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UpdateKey changes a key's name, allowlist, rate limits and budget.
+func (d *DB) UpdateKey(id, name string, models []string, rpm, tpm *int64, budget *float64) error {
+	m, _ := json.Marshal(nonNil(models))
+	res, err := d.Exec(`UPDATE api_keys SET name = ?, models = ?, rpm = ?, tpm = ?, budget_usd_month = ?,
+		updated_at = ? WHERE id = ?`, name, string(m), rpm, tpm, budget, Now(), id)
 	if err != nil {
 		return err
 	}

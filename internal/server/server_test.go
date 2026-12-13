@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/ashiknesin/tiny-ai-gateway/db"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/mockllm"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/pricing"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/upstream"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
@@ -76,7 +78,7 @@ func newGateway(t *testing.T, extraProviders ...string) *gw {
 	if err != nil {
 		t.Fatal(err)
 	}
-	full, _, err := CreateKey(d, CreateKeyRequest{Name: "test"})
+	full, _, err := auth.Create(d, nil, auth.CreateRequest{Name: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +347,7 @@ func TestAuthAndLimits(t *testing.T) {
 		t.Fatalf("unknown model: %d", r.StatusCode)
 	}
 	rpm := int64(1)
-	limited, _, _ := CreateKey(g.db, CreateKeyRequest{Name: "l", Models: []string{"fast"}, RPM: &rpm})
+	limited, _, _ := auth.Create(g.db, nil, auth.CreateRequest{Name: "l", Models: []string{"fast"}, RPM: &rpm})
 	g.st.ReloadKeys()
 	if r := g.post(t, "/v1/chat/completions", limited, chatBody("claude", false)); r.StatusCode != 403 {
 		t.Fatalf("model allowlist: %d", r.StatusCode)
@@ -426,7 +428,7 @@ func TestCloudflareStyle(t *testing.T) {
 		t.Fatalf("unknown provider: %d", r.StatusCode)
 	}
 	// A wildcard allowlist.
-	k, _, _ := CreateKey(g.db, CreateKeyRequest{Name: "w", Models: []string{"ant/*"}})
+	k, _, _ := auth.Create(g.db, nil, auth.CreateRequest{Name: "w", Models: []string{"ant/*"}})
 	g.st.ReloadKeys()
 	if r := g.post(t, "/v1/chat/completions", k, chatBody("ant/mock_tokens1", false)); r.StatusCode != 200 {
 		t.Fatalf("wildcard allow: %d", r.StatusCode)
@@ -474,6 +476,21 @@ func TestEmbeddingsAndModels(t *testing.T) {
 	mresp.Body.Close()
 	if !strings.Contains(string(b), `"resilient"`) || !strings.Contains(string(b), `"fast"`) {
 		t.Fatalf("models: %s", b)
+	}
+
+	// provider/model names from the pricing catalog are listed too, for
+	// enabled providers only.
+	tb, err := pricing.Parse([]byte(`{"ant":{"models":{"claude-x":{"cost":{"input":1,"output":2}}}},
+		"nope":{"models":{"m":{"cost":{"input":1,"output":2}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.s.prices.Set(tb)
+	mresp, _ = http.DefaultClient.Do(req)
+	b, _ = io.ReadAll(mresp.Body)
+	mresp.Body.Close()
+	if !strings.Contains(string(b), `"ant/claude-x"`) || strings.Contains(string(b), `"nope/m"`) {
+		t.Fatalf("catalog models: %s", b)
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -307,30 +306,6 @@ func EncodeMessagesResponse(r *schema.ChatResponse, model string) []byte {
 	return b
 }
 
-// MessagesErrorBody is the Anthropic error envelope. The error type
-// follows from the status, as it does in Anthropic's own API.
-func MessagesErrorBody(status int, message string) []byte {
-	typ := "api_error"
-	switch status {
-	case http.StatusBadRequest:
-		typ = "invalid_request_error"
-	case http.StatusUnauthorized:
-		typ = "authentication_error"
-	case http.StatusForbidden:
-		typ = "permission_error"
-	case http.StatusNotFound:
-		typ = "not_found_error"
-	case http.StatusRequestEntityTooLarge:
-		typ = "request_too_large"
-	case http.StatusTooManyRequests:
-		typ = "rate_limit_error"
-	case http.StatusServiceUnavailable, 529:
-		typ = "overloaded_error"
-	}
-	b, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]string{"type": typ, "message": message}})
-	return b
-}
-
 // MessagesStreamEncoder turns canonical events into Messages SSE events:
 // message_start, then for each content block a start, deltas and a stop,
 // then message_delta with the stop reason and usage, then message_stop.
@@ -384,9 +359,9 @@ func (e *MessagesStreamEncoder) Encode(dst []byte, ev schema.StreamEvent) []byte
 	case schema.EvToolStart:
 		dst = e.closeBlock(dst)
 		e.tools[ev.ToolIndex] = e.next
-		b := AppendString([]byte(`{"type":"tool_use","id":`), ev.ToolID)
+		b := appendString([]byte(`{"type":"tool_use","id":`), ev.ToolID)
 		b = append(b, `,"name":`...)
-		b = AppendString(b, ev.ToolName)
+		b = appendString(b, ev.ToolName)
 		dst = e.openBlock(dst, string(append(b, `,"input":{}}`...)))
 	case schema.EvToolArgs:
 		if i, ok := e.tools[ev.ToolIndex]; ok {
@@ -403,7 +378,7 @@ func (e *MessagesStreamEncoder) start(dst []byte) []byte {
 	}
 	e.started = true
 	b := []byte(`{"type":"message_start","message":{"id":"msg_` + NewID() + `","type":"message","role":"assistant","model":`)
-	b = AppendString(b, e.model)
+	b = appendString(b, e.model)
 	b = append(b, `,"content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}`...)
 	return sse.AppendEvent(dst, "message_start", b)
 }
@@ -426,7 +401,7 @@ func (e *MessagesStreamEncoder) closeBlock(dst []byte) []byte {
 
 func (e *MessagesStreamEncoder) delta(dst []byte, index int, head, s string) []byte {
 	b := []byte(`{"type":"content_block_delta","index":` + strconv.Itoa(index) + `,"delta":` + head)
-	b = AppendString(b, s)
+	b = appendString(b, s)
 	return sse.AppendEvent(dst, "content_block_delta", append(b, "}}"...))
 }
 

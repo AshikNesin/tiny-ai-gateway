@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ashiknesin/tiny-ai-gateway/db"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/schema"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/secret"
 )
 
@@ -136,6 +138,25 @@ func (k *Key) Allows(name string) bool {
 	}
 	p, _, ok := strings.Cut(name, "/")
 	return ok && k.Models[p+"/*"]
+}
+
+// CheckAllowlist reports key allowlist entries that can never match: a
+// "provider/..." entry whose provider is not configured, such as the typo
+// "mok/*". Bare names are not checked, since on a passthrough route a key
+// may name the provider's own model ids, which no config lists.
+func (s *Snapshot) CheckAllowlist(models []string) error {
+	var bad []string
+	for _, m := range models {
+		if p, _, ok := strings.Cut(m, "/"); ok && s.Providers[p] == nil {
+			bad = append(bad, m)
+		}
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	provs := slices.Sorted(maps.Keys(s.Providers))
+	return fmt.Errorf("unknown provider in %s: the providers are %s (write provider/model or provider/*)",
+		strings.Join(bad, ", "), strings.Join(provs, ", "))
 }
 
 // Defaults are compiled gateway-wide settings.
@@ -289,6 +310,9 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 		r := &Route{Name: name, MaxAttempts: rf.Retry.MaxAttempts, BackoffBase: time.Duration(rf.Retry.BackoffBase),
 			BackoffMax: time.Duration(rf.Retry.BackoffMax), Fallback: rf.Fallback, FallbackOn: map[string]bool{}}
 		for _, on := range rf.FallbackOn {
+			if !slices.Contains(schema.FallbackClasses, on) {
+				bad("route %q: fallback_on %q is not one of %s", name, on, strings.Join(schema.FallbackClasses, ", "))
+			}
 			r.FallbackOn[on] = true
 		}
 		if len(rf.FallbackOn) == 0 {

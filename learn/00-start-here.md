@@ -126,6 +126,11 @@ EOF
 export TINY_AIGW_KEY=$(./bin/tiny-ai-gateway keys create -db /tmp/lab.db -name lab | grep tgw_ | tr -d ' ')
 ```
 
+The same lab in one command: `make lab` builds the binaries and runs the
+mock and a gateway with [examples/lab.yaml](../examples/lab.yaml) and
+`data/lab.db` (Ctrl-C stops both). Then make a key with
+`./bin/tiny-ai-gateway keys create -db data/lab.db -name lab`.
+
 `/tmp/lab.yaml` is imported into `/tmp/lab.db` on the first start only; after
 that the config lives in the database (chapter 05). To change it, use the
 admin page at http://localhost:8080/admin/, or edit the file and load it again:

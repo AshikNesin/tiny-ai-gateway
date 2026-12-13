@@ -937,3 +937,136 @@ also turns off its sidebar offset and mobile bar.
 move back to the top bar if it gets used daily.
 
 **Next:** the owner looks it over.
+
+## 2026-12-13: an end-to-end pass, and one home for each shared rule
+
+**Asked:** Test the app end to end, find the frictions and fix them;
+improve the architecture (the improve-codebase-architecture skill) and
+organise the code so others can use it.
+
+**Done:** Ran the lab (`mockllm` plus the gateway) and went through the
+CLI, the unified and passthrough APIs (streaming, errors, limits) and the
+admin page, including the playground. Fixed what got in the way:
+
+- The Overview's error count ignored streams that broke after the first
+  byte (logged as 200 with `stream_truncated`); `db.UsageSummary` now
+  counts them, as the Requests page already did.
+- `GET /v1/messages` or `POST /v1/responses` said "no provider named v1".
+  A `/v1/{path...}` handler now answers 405 (wrong method) or 404 naming
+  the unified routes and the passthrough prefix.
+- The unknown-provider error pointed at `gateway.yaml`; it now points at
+  the admin page.
+- `tiny-ai-gateway -h` printed `serve`'s flags as if they were the
+  program's. `help`, `-h` and `--help` now list the commands; unknown
+  commands point at `help`.
+- `keys create` printed `localhost:8080` whatever `TINY_AIGW_ADDR` said,
+  and did not say a running gateway needs up to a second to accept the
+  key (the first request I sent was refused for exactly that reason).
+- `/v1/models` answered 401 for every auth error and skipped the
+  `rejected{auth}` metric.
+- A `fallback_on` typo silently disabled fallback; `config.Build` now
+  refuses names that are not failure classes (`schema.FallbackClasses`).
+- `make lab` and `examples/lab.yaml`: the lab in one command.
+
+Architecture (ADR-0037): `config.Load`, `Compile` and `Import` are the one
+way in to the stored config (they replace six hand-written copies in
+`state.go` and `main.go`); `auth.Create` replaces `server.CreateKey`;
+`db.KeyRecord.Status` and `db.Prune` take rules out of `main`;
+`internal/edge/errors.go` holds every error body, which fixed a drift
+(Anthropic passthrough 503 was `api_error`, now `overloaded_error` as on
+`/v1/messages`). Removed dead code: `server/util.go`, `edge.ParseDataURL`,
+`State.Store`, two copies of a sorted-keys helper. Renamed
+`config/store.go` to `rows.go`, since it converts and stores nothing.
+`CONTRIBUTING.md` (setup, the lab, a "where to change what" table) linked
+from the README. Chapter 05: "One way in: a deep module", an experiment
+and a question; glossary ("Deep module"); DESIGN.md sections 5, 11, 13, 15.
+
+**Decisions:** ADR-0037.
+
+**Checked:** `make test` (new tests: truncated streams counted as errors,
+`db.Prune`, unknown `/v1/` paths, `fallback_on` typos). `make lab` with
+`TINY_AIGW_ADDR=127.0.0.1:8189`: chat, streaming, an in-stream error
+(counted in `/admin/api/usage`), the new 404 and 405 answers, `help`,
+`keys list`, `check`. The playground streamed `mock/mock_err2_tokens5`
+and showed the error.
+
+**Learned:** the error types for the same status had drifted between two
+copies of one table within a few weeks. Copies diverge; that is the case
+for one home per rule.
+
+**Not done / open:** the upstream attempt step (`upstream.Do`, classify,
+`h.Failure`) is still written four times (passthrough, chat, embeddings,
+model test), each slightly different; folding it into one function touches
+the commit-point rules (ADR-0009) and deserves its own session.
+`adminTestModel` prices with the configured price only, skipping
+provider-reported cost and models.dev. `/v1/models` lists nothing when only
+`provider/model` names are in use.
+
+**Next:** the owner reviews; then the shared attempt step.
+
+## 2026-12-13: the rest of the architecture review
+
+**Asked:** Do all the recommendations from the review above.
+
+**Done:**
+- `internal/server/send.go`: `send` makes one upstream request,
+  classifies a failure and tells the deployment's health. Passthrough,
+  chat, embeddings and the model test all use it; `transportError` moved
+  there too. Side effect: a redirect on the unified API is now a client
+  error that is never retried, as it already was on passthrough.
+- `call.settle` ends a unified request; chat and embeddings share it, so
+  embeddings errors now carry `Retry-After` and follow the client's format.
+- The model test runs through the call lifecycle as the built-in `admin`
+  identity: logged with metrics and priced in ADR-0027's order (it used
+  the configured price only), with `price_source` in its answer and on
+  the Models page ("no price known"). It uses a throwaway health, so
+  testing a failing model six times no longer opens the breaker clients
+  depend on.
+- `/v1/models` also lists `provider/model` for each model the pricing
+  catalog knows on an enabled provider, so model pickers in OpenCode or
+  Cline are not empty when nothing is configured.
+- `edge.AppendString` unexported (only `edge` uses it).
+- ADR-0037 gained two rows; chapter 07: where `send` lives, an experiment
+  and a question; DESIGN.md sections 5 and 15.
+
+**Decisions:** keep `edge.NewID` where it is: the code scan suggested
+moving it, but `edge` uses it for response ids, so it belongs there.
+`GET /api/config` and `GET /api/config/all` stay two views; merging them
+means changing the Status page and buys little.
+
+**Checked:** `make test`, `go test -race ./internal/server`,
+`pnpm --dir web typecheck`, `make web`. New tests: model test pricing,
+its log row, the breaker left closed; catalog names in `/v1/models`. In
+the lab: chat, a 503, an embeddings 429 with `Retry-After: 2`, a
+passthrough 503 forwarded as the provider sent it, and a model test with
+`price_source: config`.
+
+**Next:** the owner reviews.
+
+## 2026-12-13: an end-to-end pass over the admin UI
+
+**Asked:** Test the UI end to end, find frictions and fix them.
+
+**Done:** Walked every page in the lab (onboarding, keys, providers,
+models and their test, routes, requests and the detail panel, status,
+limits, backup, connect, appearance, the ⌘K search). Fixed:
+- A typo in a key's models list (`mok/*`) was saved, and then every
+  request got 403. `provider/...` entries must now name a configured
+  provider, on the admin page and in `keys create` (ADR-0038).
+- Keys could not be edited. The Keys page has an Edit item;
+  `PUT /admin/api/keys/{id}` changes name, models, limits and budget and
+  keeps the secret (ADR-0038, chapter 06 "Changing a key").
+- On the Routes form, "Add fallback" started on the route's own model.
+  A new row now starts on the first model not already in the other list.
+- Status showed "1" key for providers with no key set (an empty secret
+  was counted). It shows "none" now.
+
+**Learned:** the secret answers "who", the settings answer "what". Keeping
+them apart is what lets a budget change without breaking any app.
+
+**Checked:** `make test` (new `TestAdminKeyAllowlistAndEdit`),
+`pnpm --dir web typecheck`, `make web`; in the browser: the typo refused
+with the providers named, the edit saved and the same secret still
+answering, Status "none", fallback defaulting to another model.
+
+**Next:** the owner reviews.

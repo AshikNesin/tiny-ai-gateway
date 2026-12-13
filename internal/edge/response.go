@@ -102,7 +102,7 @@ type StreamEncoder struct {
 func NewStreamEncoder(model string, includeUsage, includeReasoning bool) *StreamEncoder {
 	head := []byte(`data: {"id":"chatcmpl-` + NewID() + `","object":"chat.completion.chunk","created":` +
 		strconv.FormatInt(time.Now().Unix(), 10) + `,"model":`)
-	head = AppendString(head, model)
+	head = appendString(head, model)
 	head = append(head, ',')
 	prefix := append(append([]byte{}, head...), `"choices":[{"index":0,"delta":`...)
 	return &StreamEncoder{prefix: prefix, head: head, includeUsage: includeUsage, includeReasoning: includeReasoning}
@@ -134,7 +134,7 @@ func (e *StreamEncoder) Encode(dst []byte, ev schema.StreamEvent) []byte {
 	case schema.EvText:
 		dst = append(dst, e.prefix...)
 		dst = append(dst, `{"content":`...)
-		dst = AppendString(dst, string(ev.Data))
+		dst = appendString(dst, string(ev.Data))
 		dst = append(dst, '}')
 		dst = append(dst, chunkEnd...)
 	case schema.EvReasoning:
@@ -143,7 +143,7 @@ func (e *StreamEncoder) Encode(dst []byte, ev schema.StreamEvent) []byte {
 		}
 		dst = append(dst, e.prefix...)
 		dst = append(dst, `{"reasoning_content":`...)
-		dst = AppendString(dst, string(ev.Data))
+		dst = appendString(dst, string(ev.Data))
 		dst = append(dst, '}')
 		dst = append(dst, chunkEnd...)
 	case schema.EvToolStart:
@@ -151,9 +151,9 @@ func (e *StreamEncoder) Encode(dst []byte, ev schema.StreamEvent) []byte {
 		dst = append(dst, `{"tool_calls":[{"index":`...)
 		dst = strconv.AppendInt(dst, int64(ev.ToolIndex), 10)
 		dst = append(dst, `,"id":`...)
-		dst = AppendString(dst, ev.ToolID)
+		dst = appendString(dst, ev.ToolID)
 		dst = append(dst, `,"type":"function","function":{"name":`...)
-		dst = AppendString(dst, ev.ToolName)
+		dst = appendString(dst, ev.ToolName)
 		dst = append(dst, `,"arguments":""}}]}`...)
 		dst = append(dst, chunkEnd...)
 	case schema.EvToolArgs:
@@ -161,13 +161,13 @@ func (e *StreamEncoder) Encode(dst []byte, ev schema.StreamEvent) []byte {
 		dst = append(dst, `{"tool_calls":[{"index":`...)
 		dst = strconv.AppendInt(dst, int64(ev.ToolIndex), 10)
 		dst = append(dst, `,"function":{"arguments":`...)
-		dst = AppendString(dst, string(ev.Data))
+		dst = appendString(dst, string(ev.Data))
 		dst = append(dst, `}}]}`...)
 		dst = append(dst, chunkEnd...)
 	case schema.EvFinish:
 		dst = append(dst, e.prefix...)
 		dst = append(dst, `{},"finish_reason":`...)
-		dst = AppendString(dst, ev.Finish)
+		dst = appendString(dst, ev.Finish)
 		dst = append(dst, "}]}\n\n"...)
 	case schema.EvUsage:
 		if !e.includeUsage {
@@ -192,17 +192,11 @@ const Done = "data: [DONE]\n\n"
 // End appends what closes the stream.
 func (e *StreamEncoder) End(dst []byte) []byte { return append(dst, Done...) }
 
-// ErrorBody is the OpenAI error envelope.
-func ErrorBody(status int, typ, message string) []byte {
-	b, _ := json.Marshal(map[string]any{"error": map[string]any{"message": message, "type": typ, "code": status}})
-	return b
-}
-
 const hex = "0123456789abcdef"
 
-// AppendString appends s as a JSON string. Invalid UTF-8 becomes U+FFFD,
+// appendString appends s as a JSON string. Invalid UTF-8 becomes U+FFFD,
 // as encoding/json does.
-func AppendString(dst []byte, s string) []byte {
+func appendString(dst []byte, s string) []byte {
 	dst = append(dst, '"')
 	start := 0
 	for i := 0; i < len(s); {

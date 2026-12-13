@@ -43,6 +43,7 @@ appears in a chapter.
 | CSRF | Cross-site request forgery: a web page making the visitor's browser send a request to another site | 12 |
 | Data at rest | Data stored on a disk, as opposed to moving over a network | 12 |
 | Data plane | The code path every request runs through | 00 |
+| Deep module | A module whose small interface hides a lot of work; its opposite, a shallow module, has an interface about as big as what it does | 05 |
 | Deployment | One concrete target: provider, upstream model and key | 07 |
 | DNS rebinding | A hostname that resolves to a safe address when checked and an internal one when used | 12 |
 | Edge | The client-facing side of the gateway; an edge encoder writes one client format | 04 |

@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/ashiknesin/tiny-ai-gateway/internal/schema"
 )
@@ -185,19 +184,4 @@ func parseContent(raw json.RawMessage) ([]schema.Part, error) {
 		}
 	}
 	return out, nil
-}
-
-// ParseDataURL splits "data:image/png;base64,AAAA" into media type and
-// base64 data.
-func ParseDataURL(u string) (mediaType, data string, ok bool) {
-	rest, found := strings.CutPrefix(u, "data:")
-	if !found {
-		return "", "", false
-	}
-	meta, data, found := strings.Cut(rest, ",")
-	if !found {
-		return "", "", false
-	}
-	mediaType, isB64 := strings.CutSuffix(meta, ";base64")
-	return mediaType, data, isB64
 }

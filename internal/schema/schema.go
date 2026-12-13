@@ -222,6 +222,12 @@ var classNames = [...]string{"unknown", "bad_request", "context_length_exceeded"
 
 func (c ErrClass) String() string { return classNames[c] }
 
+// FallbackClasses are the failure classes a route may list in fallback_on:
+// the ones where another model may succeed. Config validation and the admin
+// page both read this list.
+var FallbackClasses = []string{ClassRateLimited.String(), ClassUnavailable.String(), ClassTimeout.String(),
+	ClassConnect.String(), ClassAuth.String(), ClassContextLength.String()}
+
 // Retryable reports whether trying again, here or elsewhere, may succeed.
 func (c ErrClass) Retryable() bool {
 	switch c {

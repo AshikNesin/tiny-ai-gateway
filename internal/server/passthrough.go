@@ -57,7 +57,7 @@ func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 	}
 	if p == nil {
 		refuse(reject(http.StatusNotFound, "not_found_error", "no provider named "+name+
-			" (set its API key variable, or add it to gateway.yaml)"))
+			" (set its API key variable, or add it on the admin page under Settings, Providers)"))
 		return
 	}
 	c.row.Provider = p.Name
@@ -114,21 +114,12 @@ func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		ad.Authorize(up.Header, d.Key.Secret)
-		resp, err := upstream.Do(ctx, p.Client, up, timeouts)
-		if err != nil {
-			return false, transportError(ctx, err, h, s.now())
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode >= 300 {
-			b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
-			ue := ad.ParseError(resp.StatusCode, resp.Header, b)
-			if resp.StatusCode < 400 {
-				ue.Class = schema.ClassBadRequest // a redirect: never followed, never retried
-			}
-			h.Failure(s.now(), ue.Class, ue.RetryAfter)
-			lastResp, lastBody = resp, b
+		resp, errBody, ue := s.send(ctx, p.Client, up, timeouts, ad, h)
+		if ue != nil {
+			lastResp, lastBody = resp, errBody // nil after a transport error
 			return false, ue
 		}
+		defer resp.Body.Close()
 		h.Success()
 		s.copyResponse(ctx, w, c, kind, resp)
 		return true, nil
@@ -364,19 +355,9 @@ func writeNativeError(w http.ResponseWriter, kind string, status int, typ, msg s
 	var b []byte
 	switch kind {
 	case config.KindAnthropic:
-		at := map[int]string{400: "invalid_request_error", 401: "authentication_error", 403: "permission_error",
-			404: "not_found_error", 413: "request_too_large", 429: "rate_limit_error", 529: "overloaded_error"}[status]
-		if at == "" {
-			at = "api_error"
-		}
-		b, _ = json.Marshal(map[string]any{"type": "error", "error": map[string]any{"type": at, "message": msg}})
+		b = edge.MessagesErrorBody(status, msg)
 	case config.KindGemini:
-		gs := map[int]string{400: "INVALID_ARGUMENT", 401: "UNAUTHENTICATED", 403: "PERMISSION_DENIED", 404: "NOT_FOUND",
-			413: "INVALID_ARGUMENT", 429: "RESOURCE_EXHAUSTED", 503: "UNAVAILABLE", 504: "DEADLINE_EXCEEDED"}[status]
-		if gs == "" {
-			gs = "INTERNAL"
-		}
-		b, _ = json.Marshal(map[string]any{"error": map[string]any{"code": status, "message": msg, "status": gs}})
+		b = edge.GeminiErrorBody(status, msg)
 	default:
 		b = edge.ErrorBody(status, typ, msg)
 	}
