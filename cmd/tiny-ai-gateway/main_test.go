@@ -118,6 +118,16 @@ func TestCheckValidatesTheFile(t *testing.T) {
 	}
 }
 
+func TestCheckFailsOnDisabledProvider(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TINY_AIGW_TEST_UNSET_KEY", "")
+	os.WriteFile("c.yaml", []byte("auto_providers: false\nproviders:\n  - {name: p, kind: openai_compatible, base_url: \"https://example.com/v1\", keys: [{ref: \"env:TINY_AIGW_TEST_UNSET_KEY\"}]}\n"), 0o600)
+	err := run("check", []string{"-config", "c.yaml"})
+	if err == nil || !strings.Contains(err.Error(), "p disabled") {
+		t.Fatalf("disabled provider: %v", err)
+	}
+}
+
 func TestProviderSummary(t *testing.T) {
 	s := &config.Snapshot{Providers: map[string]*config.Provider{"openai": {}, "anthropic": {}}}
 	f := &config.File{Providers: []config.ProviderFile{{Name: "openai"}}}

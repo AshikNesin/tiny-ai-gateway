@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -493,7 +494,31 @@ func check(args []string) error {
 	if len(s.Providers) == 0 {
 		return fmt.Errorf("checked %s: no providers are on. Set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY, or add a provider", source)
 	}
-	fmt.Printf("ok: %s\n  providers: %s\n  %d models, %d routes\n", source, providerSummary(s, effective), len(s.ModelNames), len(s.RouteNames))
+	// A key that cannot be read does not stop serve (the provider is
+	// disabled or runs on its other keys), so it is not a build error;
+	// check says so and fails when a provider has no usable key left.
+	var disabled []string
+	problems := s.Problems()
+	for _, name := range slices.Sorted(maps.Keys(problems)) {
+		if len(s.Providers[name].Keys) == 0 {
+			disabled = append(disabled, name)
+		}
+	}
+	status := "ok"
+	if len(disabled) > 0 {
+		status = "problem"
+	}
+	fmt.Printf("%s: %s\n  providers: %s\n  %d models, %d routes\n", status, source, providerSummary(s, effective), len(s.ModelNames), len(s.RouteNames))
+	for _, name := range slices.Sorted(maps.Keys(problems)) {
+		msg := problems[name]
+		if !strings.HasPrefix(msg, name+" ") {
+			msg = name + ": " + msg
+		}
+		fmt.Printf("  %s\n", msg)
+	}
+	if len(disabled) > 0 {
+		return fmt.Errorf("%s disabled: a key cannot be read (serve still starts, but requests to it fail)", strings.Join(disabled, ", "))
+	}
 	return nil
 }
 
