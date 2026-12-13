@@ -165,6 +165,8 @@ export interface Unpriced {
 
 export interface Settings {
   auto_providers?: boolean;
+  /** Built-in providers the operator turned off: they stay off even with their key variable set. */
+  disabled_providers?: string[];
   passthrough?: Record<string, string>;
   defaults: {
     key_limits: { rpm?: number; tpm?: number; concurrency?: number; max_body_bytes?: number };

@@ -43,6 +43,21 @@ export function Providers() {
     invalidate: configChanged,
   });
 
+  // A built-in provider from its key variable is not deleted but turned
+  // off: it is added to settings.disabled_providers.
+  const turnOff = useAction((name: string) => gw.remove(cfg!.version, "providers", name), {
+    confirm: (name) => ({
+      title: `Turn off ${name}?`,
+      description: `${name} stays off even though its key variable is set. You can turn it back on below.`,
+      confirmLabel: "Turn off",
+      destructive: true,
+    }),
+    success: "Provider turned off",
+    errorTitle: "Could not turn off the provider",
+    fallback: "Unable to turn off the provider",
+    invalidate: configChanged,
+  });
+
   const addButton = (
     <Button onClick={() => setParams({ add: "1" }, { replace: true })} disabled={!cfg}>
       <Plus />
@@ -136,22 +151,21 @@ export function Providers() {
                   <DropdownMenuItem onSelect={() => setEditing(p)}>
                     {p.source === "environment" ? "Customize" : "Edit"}
                   </DropdownMenuItem>
-                  {p.source === "saved" && (
-                    <DropdownMenuItem
-                      variant="destructive"
-                      disabled={p.used_by.length > 0}
-                      title={p.used_by.length ? `Used by ${p.used_by.join(", ")}` : undefined}
-                      onSelect={() => void remove.run(p.name)}
-                    >
-                      Delete
-                    </DropdownMenuItem>
-                  )}
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={p.used_by.length > 0}
+                    title={p.used_by.length ? `Used by ${p.used_by.join(", ")}` : undefined}
+                    onSelect={() => void (p.source === "saved" ? remove : turnOff).run(p.name)}
+                  >
+                    {p.source === "saved" ? "Delete" : "Turn off"}
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             ),
           },
         ]}
       />
+      {cfg && <TurnedOff />}
       {cfg && <AutoProviders />}
       {cfg && adding && (
         <ProviderDialog
@@ -194,6 +208,48 @@ function Problem({ text }: { text: string }) {
       <TriangleAlert className="size-3.5 shrink-0" />
       <span className="truncate">{text}</span>
     </span>
+  );
+}
+
+/**
+ * Built-in providers the operator turned off (settings.disabled_providers).
+ * Turning one back on removes it from that list; it comes back if its key
+ * variable is set.
+ */
+function TurnedOff() {
+  const { data: cfg } = useConfig();
+  const turnOn = useAction(
+    (name: string) =>
+      gw.saveSettings(cfg!.version, {
+        ...cfg!.settings,
+        disabled_providers: (cfg!.settings.disabled_providers ?? []).filter((n) => n !== name),
+      }),
+    {
+      success: "Provider turned back on",
+      errorTitle: "Could not turn the provider back on",
+      fallback: "Unable to turn the provider back on",
+      invalidate: configChanged,
+    },
+  );
+  const off = cfg?.settings.disabled_providers ?? [];
+  if (!cfg || off.length === 0) return null;
+  return (
+    <div className="space-y-2 text-sm">
+      <Text variant="meta" className="block">
+        Turned off: these built-in providers stay off even when their key variable is set.
+      </Text>
+      <ul className="space-y-1">
+        {off.map((name) => (
+          <li key={name} className="flex items-center gap-3">
+            <span className="font-medium">{name}</span>
+            <span className="text-xs text-muted-foreground">{cfg.catalog.find((c) => c.name === name)?.env}</span>
+            <Button size="sm" variant="outline" disabled={turnOn.isPending} onClick={() => void turnOn.run(name)}>
+              Turn back on
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
