@@ -55,9 +55,13 @@ func (s *Server) run(ctx context.Context, c *call, chain []*config.Route, ok fun
 				d = s.health.Pick(rt.Targets, nil, ok, now) // the only healthy one may be one already tried
 			}
 			if d == nil && len(rt.Targets) == 0 && rt.Problem != "" {
-				// A disabled provider (its key cannot be read): say why.
+				// A disabled provider (its key cannot be read): say why. It
+				// cannot work until the config changes, so it is final.
 				last = &schema.UpstreamError{Status: http.StatusServiceUnavailable, Class: schema.ClassUnavailable,
-					Message: rt.Name + " is not available: " + rt.Problem}
+					Message: rt.Name + " is not available: " + rt.Problem, Final: true}
+				if c.row.Provider == "" {
+					c.row.Provider = strings.Join(rt.ProblemProviders, ",")
+				}
 				break
 			}
 			if d == nil && ok != nil && !anySupports(rt.Targets, ok) {

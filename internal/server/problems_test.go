@@ -36,11 +36,37 @@ func TestProviderWithUnsetKeyIsDisabledNotFatal(t *testing.T) {
 		t.Fatalf("edit refused: %d %v", code, out)
 	}
 
-	for _, path := range []string{"/v1/chat/completions", "/nokey/chat/completions"} {
-		resp := g.post(t, path, g.key, chatBody("nokey/some-model", false))
+	// A saved route whose only model is on the disabled provider.
+	if code, out := g.adminCall(t, "PUT", "/api/config/models/nk",
+		`{"version":2,"model":{"provider":"nokey","upstream_model":"some-model"}}`); code != 200 {
+		t.Fatalf("model on disabled provider: %d %v", code, out)
+	}
+	if code, out := g.adminCall(t, "PUT", "/api/config/routes/nkroute",
+		`{"version":3,"route":{"deployments":[{"model":"nk"}]}}`); code != 200 {
+		t.Fatalf("route on disabled provider: %d %v", code, out)
+	}
+
+	// It cannot work until the config changes: the client is told which
+	// provider and not to retry.
+	for _, tc := range []struct{ path, model string }{
+		{"/v1/chat/completions", "nokey/some-model"},
+		{"/v1/chat/completions", "nk"},
+		{"/v1/chat/completions", "nkroute"},
+		{"/nokey/chat/completions", "some-model"},
+	} {
+		resp := g.post(t, tc.path, g.key, chatBody(tc.model, false))
 		b, _ := io.ReadAll(resp.Body)
 		if resp.StatusCode != 503 || !strings.Contains(string(b), "TINY_AIGW_TEST_UNSET_KEY is not set") {
-			t.Errorf("%s: %d %s", path, resp.StatusCode, b)
+			t.Errorf("%s %s: %d %s", tc.path, tc.model, resp.StatusCode, b)
+		}
+		if got := resp.Header.Get("X-Should-Retry"); got != "false" {
+			t.Errorf("%s %s: X-Should-Retry = %q", tc.path, tc.model, got)
+		}
+		if got := resp.Header.Get("X-Gateway-Provider"); got != "nokey" {
+			t.Errorf("%s %s: X-Gateway-Provider = %q", tc.path, tc.model, got)
+		}
+		if got := resp.Header.Get("Retry-After"); got != "" {
+			t.Errorf("%s %s: Retry-After = %q", tc.path, tc.model, got)
 		}
 	}
 }

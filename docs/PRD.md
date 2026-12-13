@@ -44,7 +44,7 @@ works. A second goal of this project is that I understand every part of it.
 
 | User | What they are | What they need |
 | --- | --- | --- |
-| The operator | Me, deploying and configuring the gateway | Simple deploy, one config file, clear usage and cost, safe key handling |
+| The operator | Me, deploying and configuring the gateway | Simple deploy, setup on one admin page (config lives in SQLite; a YAML file is for import and export), clear usage and cost, safe key handling |
 | My apps | Services and scripts that call LLMs with an OpenAI or provider SDK | A stable base URL, a key, streaming that feels identical to calling the provider |
 | My AI tools | Claude Code and similar tools that speak a provider-native API | To work by changing only the base URL and the key |
 | Me as learner | The person who has to maintain this in a year | Every decision explained from first principles |
@@ -137,7 +137,7 @@ Priority: **P0** must ship in v1. **P1** should ship in v1. **P2** is after v1.
 | F12 | Three timeouts per deployment: response headers, idle gap, total | P0 |
 | F13 | Retries with exponential backoff and jitter, only before the first byte reaches the client | P0 |
 | F14 | Fallback to another route when a route's deployments are exhausted | P0 |
-| F15 | Circuit breaker per deployment; cooldown on 429 until `Retry-After` | P0 |
+| F15 | Circuit breaker per deployment; cooldown per provider key on 429 until `Retry-After` (at most 2 minutes) and on 401/403 | P0 |
 | F16 | Several keys per provider with weights, for headroom and rotation | P1 |
 | F17 | Latency-aware load balancing | P2 |
 
@@ -156,10 +156,10 @@ Priority: **P0** must ship in v1. **P1** should ship in v1. **P2** is after v1.
 | ID | Requirement | Priority |
 | --- | --- | --- |
 | F23 | One usage record per request: key, route, provider, model, tokens (input, output, cached, reasoning), cost, time to first token, total time, attempts, outcome | P0 |
-| F24 | Cost computed from a price table in config | P0 |
+| F24 | Cost from the first price source that has one: the cost the provider reports, then the configured model price, then the built-in models.dev list price (ADR-0027) | P0 |
 | F25 | Request log and monthly spend stored in SQLite, with retention pruning | P0 |
 | F26 | One structured log line per request on stdout | P0 |
-| F27 | Prometheus metrics on a private port | P1 |
+| F27 | Prometheus metrics at `/admin/metrics`, behind the admin token | P1 |
 | F28 | Admin API and embedded web UI: keys, usage, spend | P1 |
 | F29 | Opt-in per-key storage of prompt and response bodies, size-capped, short retention (built 2026-12-12, ADR-0028) | P2 |
 | F30 | OpenTelemetry traces with GenAI attributes | P2 |

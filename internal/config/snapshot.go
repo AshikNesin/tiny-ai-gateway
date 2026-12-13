@@ -159,6 +159,8 @@ type Route struct {
 	// Problem is set when the route has no targets because its providers
 	// are disabled (Provider.Problem); requests get it as their error.
 	Problem string
+	// ProblemProviders names the disabled providers behind Problem.
+	ProblemProviders []string
 }
 
 // Limits are per-key limits; zero means unlimited.
@@ -324,7 +326,7 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 		// one-key provider gets a second try after a 5xx or a 529. Nothing
 		// is retried once bytes reached the client.
 		p.Pass = &Route{Name: "passthrough:" + p.Name, MaxAttempts: max(2, min(len(p.Keys), 3)),
-			BackoffBase: 200 * time.Millisecond, BackoffMax: 2 * time.Second, FallbackOn: map[string]bool{}, Problem: noKeys(p)}
+			BackoffBase: 200 * time.Millisecond, BackoffMax: 2 * time.Second, FallbackOn: map[string]bool{}, Problem: noKeys(p), ProblemProviders: noKeysName(p)}
 		for _, k := range p.Keys {
 			id := keyID(p, k)
 			p.Pass.Targets = append(p.Pass.Targets, &Deployment{ID: id, KeyID: id, Key: k, Weight: k.Weight})
@@ -398,14 +400,14 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 			}
 		}
 		if len(r.Targets) == 0 {
-			r.Problem = routeProblem(rf.Deployments, s.Models)
+			r.Problem, r.ProblemProviders = routeProblem(rf.Deployments, s.Models)
 		}
 		s.Routes[name] = r
 		s.RouteNames = append(s.RouteNames, name)
 	}
 	for _, m := range s.Models {
 		s.Routes[m.Name] = &Route{Name: m.Name, Targets: m.Deployments, Implicit: true,
-			FallbackOn: map[string]bool{"rate_limited": true, "unavailable": true}, Problem: noKeys(m.Provider)}
+			FallbackOn: map[string]bool{"rate_limited": true, "unavailable": true}, Problem: noKeys(m.Provider), ProblemProviders: noKeysName(m.Provider)}
 	}
 	for _, r := range s.Routes {
 		if r.MaxAttempts <= 0 {
@@ -499,16 +501,31 @@ func noKeys(p *Provider) string {
 	return ""
 }
 
+// noKeysName names the provider when it has no usable key.
+func noKeysName(p *Provider) []string {
+	if noKeys(p) == "" {
+		return nil
+	}
+	return []string{p.Name}
+}
+
 // routeProblem explains a route left with no targets: the problems of the
 // disabled providers behind it.
-func routeProblem(targets []RouteTargetFile, models map[string]*Model) string {
-	var out []string
+func routeProblem(targets []RouteTargetFile, models map[string]*Model) (string, []string) {
+	var out, provs []string
 	for _, t := range targets {
-		if m := models[t.Model]; m != nil && m.Provider.Problem != "" && !slices.Contains(out, m.Provider.Problem) {
+		m := models[t.Model]
+		if m == nil || m.Provider.Problem == "" {
+			continue
+		}
+		if !slices.Contains(out, m.Provider.Problem) {
 			out = append(out, m.Provider.Problem)
 		}
+		if !slices.Contains(provs, m.Provider.Name) {
+			provs = append(provs, m.Provider.Name)
+		}
 	}
-	return strings.Join(out, "; ")
+	return strings.Join(out, "; "), provs
 }
 
 // Problems lists the providers that have one, by name.

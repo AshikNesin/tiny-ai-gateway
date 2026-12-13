@@ -198,6 +198,9 @@ func (c *call) settle(w http.ResponseWriter, uerr *schema.UpstreamError) {
 			status = http.StatusBadGateway
 		}
 		setRetryAfter(w, uerr.RetryAfter)
+		if uerr.Final {
+			w.Header().Set("X-Should-Retry", "false")
+		}
 		if c.row.Provider != "" {
 			w.Header().Set("X-Gateway-Provider", c.row.Provider)
 		}

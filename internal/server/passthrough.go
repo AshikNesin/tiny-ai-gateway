@@ -154,6 +154,9 @@ func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 		c.fail(uerr.Class.String(), uerr.Message)
 		status := max(uerr.Status, 400)
 		setRetryAfter(w, uerr.RetryAfter)
+		if uerr.Final {
+			w.Header().Set("X-Should-Retry", "false")
+		}
 		writeNativeError(w, kind, status, uerr.Class.String(), uerr.Message, c.row.ID)
 		c.finish(status)
 	}

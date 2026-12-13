@@ -244,6 +244,9 @@ type UpstreamError struct {
 	Message    string
 	RetryAfter time.Duration
 	Raw        []byte // the provider's error body, for logs only
+	// Final means trying again cannot help until the config changes (a
+	// disabled provider): the client is told not to retry.
+	Final bool
 }
 
 func (e *UpstreamError) Error() string {
