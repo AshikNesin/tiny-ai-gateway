@@ -99,3 +99,28 @@ func TestRawStreamGetsNoSecondFinish(t *testing.T) {
 		t.Fatalf("got:\n%s", b)
 	}
 }
+
+func TestWithModel(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"id":"x","model":"gpt-4o-2024","choices":[]}`:         `{"id":"x","model":"fast","choices":[]}`,
+		`{"model" : "a\"b"}`:                                    `{"model" : "fast"}`,
+		`{"content":"say \"model","model":"m"}`:                 `{"content":"say \"model","model":"fast"}`,
+		`{"type":"message_start","message":{"model":"claude"}}`: `{"type":"message_start","message":{"model":"fast"}}`,
+		`{"choices":[]}`:                                        `{"choices":[]}`,
+	} {
+		if got := string(WithModel([]byte(in), "fast")); got != want {
+			t.Errorf("%s: got %s", in, got)
+		}
+	}
+}
+
+func TestJSONErrorsNameNoGoTypes(t *testing.T) {
+	_, err := ParseChatRequest([]byte(`{"model":"m","messages":[{"role":"user","content":"hi"}],"max_tokens":"5"}`))
+	if err == nil || err.Error() != "invalid request: max_tokens must be a number, not string" {
+		t.Errorf("%v", err)
+	}
+	_, err = ParseMessagesRequest([]byte(`[1]`))
+	if err == nil || strings.Contains(err.Error(), "anRequest") {
+		t.Errorf("%v", err)
+	}
+}
