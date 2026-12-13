@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -168,7 +169,14 @@ func (s *Server) unifiedChat(w http.ResponseWriter, r *http.Request, format stri
 	try := func(ctx context.Context, d *config.Deployment, h *reliability.Health) (bool, *schema.UpstreamError) {
 		return s.tryChat(ctx, w, c, req, d, h)
 	}
-	uerr := s.run(r.Context(), c, routes, ok, try)
+	c.settle(w, s.run(r.Context(), c, routes, ok, try))
+}
+
+// settle ends a unified request once the retry loop is done: it logs the
+// outcome and, if nothing reached the client yet, writes the error in the
+// client's format. After the first byte the status is already 200 and the
+// error went in-band (ADR-0009), so only the log records it.
+func (c *call) settle(w http.ResponseWriter, uerr *schema.UpstreamError) {
 	if uerr == nil {
 		c.finish(http.StatusOK)
 		return
@@ -210,17 +218,11 @@ func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, re
 		}
 		return false, &schema.UpstreamError{Status: 500, Class: schema.ClassUnknown, Message: "build upstream request: " + err.Error()}
 	}
-	resp, err := upstream.Do(ctx, m.Provider.Client, upReq, m.Timeouts)
-	if err != nil {
-		return false, transportError(ctx, err, h, s.now())
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
-		ue := ad.ParseError(resp.StatusCode, resp.Header, b)
-		h.Failure(s.now(), ue.Class, ue.RetryAfter)
+	resp, _, ue := s.send(ctx, m.Provider.Client, upReq, m.Timeouts, ad, h)
+	if ue != nil {
 		return false, ue
 	}
+	defer resp.Body.Close()
 	hdr := w.Header()
 	hdr.Set("X-Gateway-Provider", m.Provider.Name)
 	hdr.Set("X-Gateway-Model", m.Upstream)
@@ -345,21 +347,6 @@ func writeChunk(rc *http.ResponseController, w http.ResponseWriter, b []byte) er
 	return rc.Flush()
 }
 
-// transportError classifies a failure to get a response.
-func transportError(ctx context.Context, err error, h *reliability.Health, now time.Time) *schema.UpstreamError {
-	if ctx.Err() != nil && upstream.Classify(err) != schema.ClassTimeout {
-		h.Release()
-		return canceled
-	}
-	class := upstream.Classify(err)
-	h.Failure(now, class, 0)
-	status := http.StatusBadGateway
-	if class == schema.ClassTimeout {
-		status = http.StatusGatewayTimeout
-	}
-	return &schema.UpstreamError{Status: status, Class: class, Message: err.Error()}
-}
-
 // streamError turns a decoder error or in-band error event into an
 // UpstreamError.
 func streamError(ctx context.Context, err error, ev schema.StreamEvent) *schema.UpstreamError {
@@ -427,19 +414,14 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 			h.Release()
 			return false, &schema.UpstreamError{Status: 400, Class: schema.ClassBadRequest, Message: err.Error()}
 		}
-		resp, err := upstream.Do(ctx, m.Provider.Client, upReq, m.Timeouts)
-		if err != nil {
-			return false, transportError(ctx, err, h, s.now())
+		resp, _, ue := s.send(ctx, m.Provider.Client, upReq, m.Timeouts, ad, h)
+		if ue != nil {
+			return false, ue
 		}
 		defer resp.Body.Close()
 		b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 		if err != nil {
 			return false, transportError(ctx, err, h, s.now())
-		}
-		if resp.StatusCode >= 300 {
-			ue := ad.ParseError(resp.StatusCode, resp.Header, b)
-			h.Failure(s.now(), ue.Class, ue.RetryAfter)
-			return false, ue
 		}
 		out, u, err := ad.ParseEmbeddings(b, name, len(body))
 		if err != nil {
@@ -454,21 +436,7 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		w.Write(out)
 		return true, nil
 	}
-	uerr := s.run(r.Context(), c, routes, nil, try)
-	if uerr == nil {
-		c.finish(http.StatusOK)
-		return
-	}
-	_, msg := c.clientError(0, uerr)
-	c.fail(uerr.Class.String(), msg)
-	if uerr.Class == schema.ClassCanceled {
-		c.row.ClientCancelled = true
-		c.finish(499)
-		return
-	}
-	status, msg := c.clientError(max(uerr.Status, 400), uerr)
-	writeOpenAIError(w, status, uerr.Class.String(), msg)
-	c.finish(status)
+	c.settle(w, s.run(r.Context(), c, routes, nil, try))
 }
 
 // handleModels lists the routes and models this key may use.
@@ -487,11 +455,25 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		OwnedBy string `json:"owned_by"`
 	}
 	data := []model{}
+	seen := map[string]bool{}
+	add := func(id, owner string) {
+		if !seen[id] && k.Allows(id) {
+			seen[id] = true
+			data = append(data, model{ID: id, Object: "model", Created: snap.BuiltAt.Unix(), OwnedBy: owner})
+		}
+	}
 	for _, names := range [][]string{snap.RouteNames, snap.ModelNames} {
 		for _, n := range names {
-			if k.Allows(n) {
-				data = append(data, model{ID: n, Object: "model", Created: snap.BuiltAt.Unix(), OwnedBy: "tiny-ai-gateway"})
-			}
+			add(n, "tiny-ai-gateway")
+		}
+	}
+	// Then provider/model for every model the pricing catalog knows on each
+	// enabled provider, so a client that picks from this list (OpenCode,
+	// Cline) sees something even when nothing is configured. Any other
+	// provider/model name works too; the list cannot hold them all.
+	for _, p := range slices.Sorted(maps.Keys(snap.Providers)) {
+		for _, m := range s.prices.Models(p) {
+			add(p+"/"+m, p)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})

@@ -200,9 +200,22 @@ func TestAdminUnpricedAndTest(t *testing.T) {
 	if code != 200 || out["ok"] != true || out["output_tokens"].(float64) == 0 {
 		t.Fatalf("test fast: %d %v", code, out)
 	}
-	code, out = g.adminCall(t, "POST", "/api/config/models/broken/test", "{}")
-	if code != 200 || out["ok"] != false || out["status"].(float64) != 503 {
-		t.Fatalf("test broken: %d %v", code, out)
+	// Priced like a client's request (ADR-0027) and logged as one.
+	if out["price_source"] != "config" || out["cost_usd"].(float64) <= 0 {
+		t.Fatalf("test fast pricing: %v", out)
+	}
+	if row := g.rows(t, 2)[0]; row.Mode != "admin_test" || row.KeyID != AdminKeyID || row.PriceSource != "config" {
+		t.Fatalf("test row: %+v", row)
+	}
+	for range 6 { // more than the breaker's threshold
+		code, out = g.adminCall(t, "POST", "/api/config/models/broken/test", "{}")
+		if code != 200 || out["ok"] != false || out["status"].(float64) != 503 {
+			t.Fatalf("test broken: %d %v", code, out)
+		}
+	}
+	// Tests use a throwaway health: the deployment clients use stays closed.
+	if st := g.s.health.Get("broken#0").Snapshot(); st.State != "closed" || st.Errors != 0 {
+		t.Fatalf("a model test touched the breaker: %+v", st)
 	}
 }
 

@@ -17,10 +17,9 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/edge"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/provider"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/schema"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/secret"
-	"github.com/ashiknesin/tiny-ai-gateway/internal/upstream"
-	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
 )
 
 // The configuration is edited on the admin page and stored in SQLite
@@ -495,11 +494,17 @@ func (s *Server) adminDelete(w http.ResponseWriter, r *http.Request, del func(*c
 	})
 }
 
+// AdminKeyID is the key id the admin page's model tests are logged and
+// charged under, like PlaygroundKeyID: never a real key's id.
+const AdminKeyID = "admin"
+
 // adminTestModel sends one tiny request to a saved model's first
-// deployment and reports what came back. It costs a fraction of a cent,
-// which is recorded under the key id "admin" like any other spend. It goes
-// straight to the provider: no route, retries or breaker, so a failure
-// shows the provider's own answer.
+// deployment and reports what came back. It runs through the same call
+// lifecycle as a client's request (the request log, metrics, and pricing
+// in ADR-0027's order), as the built-in admin identity. It goes straight to
+// the provider: no route, retries or breaker (its health is a throwaway),
+// so a failure shows the provider's own answer and a test cannot pause a
+// deployment that clients use.
 func (s *Server) adminTestModel(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	m := s.st.Load().Models[name]
@@ -520,55 +525,58 @@ func (s *Server) adminTestModel(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	c := s.newCall(r, "admin_test")
+	c.row.Path = "/admin" + r.URL.Path
+	c.useKey(&config.Key{ID: AdminKeyID, Name: "Admin"})
+	c.row.Route, c.row.Provider, c.row.UpstreamModel, c.model = name, m.Provider.Name, m.Upstream, m
+	c.row.Attempts = 1
+	result := map[string]any{"provider": m.Provider.Name, "upstream_model": m.Upstream}
+	done := func(status int, msg string) {
+		if msg != "" {
+			c.fail(c.row.ErrorType, msg)
+			result["error"] = msg
+		}
+		c.finish(status)
+		result["status"], result["ms"], result["ok"] = status, c.row.TotalMs, status == http.StatusOK
+		if status == http.StatusOK {
+			result["input_tokens"], result["output_tokens"] = c.row.InputTokens, c.row.OutputTokens
+			result["cost_usd"], result["price_source"] = c.row.CostUSD, c.row.PriceSource
+		}
+		writeJSON(w, http.StatusOK, result)
+	}
+
 	d := m.Deployments[0]
 	ad := provider.For(m.Provider.Kind)
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	start := s.now()
-	row := db.RequestRow{ID: edge.NewID(), TS: start.UTC().Format(db.TimeFormat), KeyID: "admin", Mode: "admin_test",
-		Route: name, Provider: m.Provider.Name, UpstreamModel: m.Upstream, Path: r.URL.Path, Attempts: 1}
-	result := map[string]any{"provider": m.Provider.Name, "upstream_model": m.Upstream}
-	finish := func(status int, msg string) {
-		row.Status, row.TotalMs = status, s.now().Sub(start).Milliseconds()
-		row.ErrorMessage = msg
-		if s.rec != nil {
-			s.rec.Submit(row, nil)
-		}
-		result["status"], result["ms"], result["ok"] = status, row.TotalMs, status == http.StatusOK
-		if msg != "" {
-			result["error"] = msg
-		}
-		writeJSON(w, http.StatusOK, result)
-	}
 	upReq, _, err := ad.Chat(ctx, m, d.Key.Secret, req)
 	if err != nil {
-		finish(http.StatusInternalServerError, "build request: "+err.Error())
+		done(http.StatusInternalServerError, "build request: "+err.Error())
 		return
 	}
-	resp, err := upstream.Do(ctx, m.Provider.Client, upReq, m.Timeouts)
-	if err != nil {
-		finish(http.StatusBadGateway, err.Error())
+	resp, _, ue := s.send(ctx, m.Provider.Client, upReq, m.Timeouts, ad, &reliability.Health{})
+	if ue != nil {
+		c.row.ErrorType = ue.Class.String()
+		done(max(ue.Status, 400), ue.Message)
 		return
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
-	if resp.StatusCode >= 300 {
-		ue := ad.ParseError(resp.StatusCode, resp.Header, b)
-		row.ErrorType = ue.Class.String()
-		finish(resp.StatusCode, ue.Message)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
+	if err != nil {
+		done(http.StatusBadGateway, err.Error())
 		return
 	}
 	out, err := ad.ParseChat(b)
 	if err != nil {
-		finish(http.StatusBadGateway, "unreadable response from the provider")
+		done(http.StatusBadGateway, "unreadable response from the provider")
 		return
 	}
-	row.InputTokens, row.OutputTokens = out.Usage.Input, out.Usage.Output
-	row.CostUSD = usage.Cost(out.Usage, m.Price)
+	c.firstByte = s.now()
+	c.setUsage(out.Usage)
 	reply := out.Text
 	if len(reply) > 200 {
 		reply = reply[:200]
 	}
-	result["reply"], result["input_tokens"], result["output_tokens"], result["cost_usd"] = reply, row.InputTokens, row.OutputTokens, row.CostUSD
-	finish(http.StatusOK, "")
+	result["reply"] = reply
+	done(http.StatusOK, "")
 }

@@ -359,9 +359,9 @@ func (e *MessagesStreamEncoder) Encode(dst []byte, ev schema.StreamEvent) []byte
 	case schema.EvToolStart:
 		dst = e.closeBlock(dst)
 		e.tools[ev.ToolIndex] = e.next
-		b := AppendString([]byte(`{"type":"tool_use","id":`), ev.ToolID)
+		b := appendString([]byte(`{"type":"tool_use","id":`), ev.ToolID)
 		b = append(b, `,"name":`...)
-		b = AppendString(b, ev.ToolName)
+		b = appendString(b, ev.ToolName)
 		dst = e.openBlock(dst, string(append(b, `,"input":{}}`...)))
 	case schema.EvToolArgs:
 		if i, ok := e.tools[ev.ToolIndex]; ok {
@@ -378,7 +378,7 @@ func (e *MessagesStreamEncoder) start(dst []byte) []byte {
 	}
 	e.started = true
 	b := []byte(`{"type":"message_start","message":{"id":"msg_` + NewID() + `","type":"message","role":"assistant","model":`)
-	b = AppendString(b, e.model)
+	b = appendString(b, e.model)
 	b = append(b, `,"content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}`...)
 	return sse.AppendEvent(dst, "message_start", b)
 }
@@ -401,7 +401,7 @@ func (e *MessagesStreamEncoder) closeBlock(dst []byte) []byte {
 
 func (e *MessagesStreamEncoder) delta(dst []byte, index int, head, s string) []byte {
 	b := []byte(`{"type":"content_block_delta","index":` + strconv.Itoa(index) + `,"delta":` + head)
-	b = AppendString(b, s)
+	b = appendString(b, s)
 	return sse.AppendEvent(dst, "content_block_delta", append(b, "}}"...))
 }
 

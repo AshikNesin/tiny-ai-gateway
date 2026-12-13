@@ -207,4 +207,5 @@ export interface TestResult {
   error?: string;
   output_tokens?: number;
   cost_usd?: number;
+  price_source?: string; // provider, config, models.dev or none (ADR-0027)
 }

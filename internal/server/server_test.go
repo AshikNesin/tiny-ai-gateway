@@ -18,6 +18,7 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/mockllm"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/pricing"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/upstream"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
@@ -475,6 +476,21 @@ func TestEmbeddingsAndModels(t *testing.T) {
 	mresp.Body.Close()
 	if !strings.Contains(string(b), `"resilient"`) || !strings.Contains(string(b), `"fast"`) {
 		t.Fatalf("models: %s", b)
+	}
+
+	// provider/model names from the pricing catalog are listed too, for
+	// enabled providers only.
+	tb, err := pricing.Parse([]byte(`{"ant":{"models":{"claude-x":{"cost":{"input":1,"output":2}}}},
+		"nope":{"models":{"m":{"cost":{"input":1,"output":2}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.s.prices.Set(tb)
+	mresp, _ = http.DefaultClient.Do(req)
+	b, _ = io.ReadAll(mresp.Body)
+	mresp.Body.Close()
+	if !strings.Contains(string(b), `"ant/claude-x"`) || strings.Contains(string(b), `"nope/m"`) {
+		t.Fatalf("catalog models: %s", b)
 	}
 }
 

@@ -38,6 +38,8 @@ every caller goes through it:
 | Retention | `db.Prune` |
 | Error bodies per wire format | `internal/edge/errors.go` (OpenAI, Anthropic, Gemini) |
 | Failure classes a route may fall back on | `schema.FallbackClasses`, enforced by `config.Build` |
+| One upstream attempt: send, classify, tell the breaker | `Server.send` (`internal/server/send.go`), added the same day |
+| Ending a unified request (log, then error in the client's format if nothing was sent) | `call.settle` |
 
 `cmd/tiny-ai-gateway` keeps flag parsing and wiring only. Behaviour changes
 that follow: a `fallback_on` typo is now a config error; the Anthropic

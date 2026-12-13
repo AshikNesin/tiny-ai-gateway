@@ -139,6 +139,12 @@ for each attempt (up to max_attempts, while the retry budget allows):
 - `internal/reliability/reliability.go`: `Health` (breaker plus cooldown per
   deployment), `Pick` (weighted random among healthy deployments), `Backoff`
   (full jitter), `Budget` (retry budget, 0.2 tokens per request).
+- `internal/server/send.go`: `send`, the one step every attempt shares
+  (passthrough, chat, embeddings, the admin page's model test). It makes
+  the request, classifies a failure and tells the deployment's health, so
+  the breaker sees every caller's failures the same way. Before it existed
+  the step was written four times and the copies had begun to differ: only
+  passthrough treated a redirect as a client error.
 - `internal/server/run.go`: the loop that ties them together: retries within
   a route, fallback to the next route for the classes in `fallback_on`, and
   no retry once a byte has reached the client.
@@ -171,6 +177,10 @@ routes:
 3. Request `mock/mock_err3_tokens10` with streaming: three tokens, then an
    error event in the stream, and `attempts: 1`. The client already had
    bytes, so the gateway could not retry.
+4. Press Test on `flaky` in the Models tab six times. Each answer shows the
+   provider's 503, but `flaky#0`'s state and error count on the Status tab
+   do not change: a test uses a throwaway health, so checking a model never
+   pauses it for clients.
 
 ## Check yourself
 
@@ -182,6 +192,9 @@ routes:
    it?
 5. Why is the breaker per deployment and not per provider?
 6. Why does a `429` cause a cooldown instead of counting toward the breaker?
+7. `send` tells the breaker about a failure, but the caller tells it about a
+   success. Why can `send` not report success itself? (Hint: what can still
+   go wrong after the headers arrive?)
 
 ## Go deeper
 

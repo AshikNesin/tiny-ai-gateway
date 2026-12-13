@@ -114,21 +114,12 @@ func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		ad.Authorize(up.Header, d.Key.Secret)
-		resp, err := upstream.Do(ctx, p.Client, up, timeouts)
-		if err != nil {
-			return false, transportError(ctx, err, h, s.now())
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode >= 300 {
-			b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
-			ue := ad.ParseError(resp.StatusCode, resp.Header, b)
-			if resp.StatusCode < 400 {
-				ue.Class = schema.ClassBadRequest // a redirect: never followed, never retried
-			}
-			h.Failure(s.now(), ue.Class, ue.RetryAfter)
-			lastResp, lastBody = resp, b
+		resp, errBody, ue := s.send(ctx, p.Client, up, timeouts, ad, h)
+		if ue != nil {
+			lastResp, lastBody = resp, errBody // nil after a transport error
 			return false, ue
 		}
+		defer resp.Body.Close()
 		h.Success()
 		s.copyResponse(ctx, w, c, kind, resp)
 		return true, nil

@@ -164,13 +164,13 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `POST /v1/chat/completions` | data | Unified mode. OpenAI-shaped request, any provider, streaming or not. |
 | `POST /v1/messages` | data | Unified mode in Anthropic's format (ADR-0019), for Claude Code and the Anthropic SDKs. Any provider; Anthropic models get the body forwarded unchanged. Errors use Anthropic's error shape. |
 | `POST /v1/embeddings` | data | Unified embeddings for OpenAI-compatible upstreams. |
-| `GET /v1/models` | data | Models and aliases the calling key may use. |
+| `GET /v1/models` | data | Routes and models the calling key may use, then `provider/model` for each model the pricing catalog knows on an enabled provider (other `provider/model` names work too). |
 | `/v1/*` (anything else) | data | 405 for a known path with the wrong method, otherwise 404 naming the four unified routes and the passthrough prefix. Without it, `/v1/responses` would be read as a provider named `v1`. |
 | `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). `openai`, `anthropic` and `gemini` also work as aliases for the first configured provider of that kind. |
 | `GET /health` | data, admin | Liveness check (`/health` and `/admin/health`). |
 | `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/requests`, `/settings/keys`) survive a reload. |
 | `/api/*` | admin | Keys (`PATCH /api/keys/{id}` turns body storage on or off), usage summary, recent requests (`GET /api/requests?limit=&key=&since=`, ADR-0031), a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config, reload. |
-| `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `POST models/{name}/test`. Every change carries the version it was based on (section 8). |
+| `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `POST models/{name}/test` (one tiny request as the built-in `admin` identity, logged and priced like any other, with a throwaway breaker so a test never pauses a deployment). Every change carries the version it was based on (section 8). |
 | `GET /metrics` | admin | Prometheus metrics. |
 | `/debug/pprof/*` | admin | Go profiler. |
 
@@ -867,6 +867,7 @@ tiny-ai-gateway/
     loadgen/           open-loop load generator (p50/p99)
   internal/
     server/            both route tables, request lifecycle (call.go), retry loop (run.go),
+                       one upstream attempt (send.go: send, transportError; health is told here),
                        unified.go, passthrough.go, admin.go, adminconfig.go (config editing API), spa.go (serves the UI),
                        metrics.go, state.go (the live snapshot, Change, reload)
     config/            File structs, validate and compile to Snapshot; rows.go (rows, YAML export);

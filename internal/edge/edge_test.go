@@ -39,7 +39,7 @@ func TestParseChatRequest(t *testing.T) {
 func TestAppendString(t *testing.T) {
 	f := func(s string) bool {
 		var back string
-		if err := json.Unmarshal(AppendString(nil, s), &back); err != nil {
+		if err := json.Unmarshal(appendString(nil, s), &back); err != nil {
 			return false
 		}
 		want, _ := json.Marshal(s)
@@ -50,8 +50,8 @@ func TestAppendString(t *testing.T) {
 	if err := quick.Check(f, &quick.Config{MaxCount: 5000}); err != nil {
 		t.Fatal(err)
 	}
-	if string(AppendString(nil, "a\"\n\x01\xff")) != `"a\"\n\u0001�"` {
-		t.Fatal(string(AppendString(nil, "a\"\n\x01\xff")))
+	if string(appendString(nil, "a\"\n\x01\xff")) != `"a\"\n\u0001�"` {
+		t.Fatal(string(appendString(nil, "a\"\n\x01\xff")))
 	}
 }
 

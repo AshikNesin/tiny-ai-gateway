@@ -170,7 +170,7 @@ function TestButton({ name }: { name: string }) {
       const r = await gw.testModel(name);
       if (r.ok)
         toast.success(`${name} works`, {
-          description: `${r.ms} ms, ${r.output_tokens ?? 0} tokens, ${usd(r.cost_usd)}`,
+          description: `${r.ms} ms, ${r.output_tokens ?? 0} tokens, ${usd(r.cost_usd)}${r.price_source === "none" ? " (no price known)" : ""}`,
         });
       else toast.error(`${name} failed (${r.status})`, { description: `${r.error} (${r.ms} ms)` });
     } catch (error) {

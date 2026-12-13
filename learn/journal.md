@@ -1003,3 +1003,42 @@ provider-reported cost and models.dev. `/v1/models` lists nothing when only
 `provider/model` names are in use.
 
 **Next:** the owner reviews; then the shared attempt step.
+
+## 2026-12-13: the rest of the architecture review
+
+**Asked:** Do all the recommendations from the review above.
+
+**Done:**
+- `internal/server/send.go`: `send` makes one upstream request,
+  classifies a failure and tells the deployment's health. Passthrough,
+  chat, embeddings and the model test all use it; `transportError` moved
+  there too. Side effect: a redirect on the unified API is now a client
+  error that is never retried, as it already was on passthrough.
+- `call.settle` ends a unified request; chat and embeddings share it, so
+  embeddings errors now carry `Retry-After` and follow the client's format.
+- The model test runs through the call lifecycle as the built-in `admin`
+  identity: logged with metrics and priced in ADR-0027's order (it used
+  the configured price only), with `price_source` in its answer and on
+  the Models page ("no price known"). It uses a throwaway health, so
+  testing a failing model six times no longer opens the breaker clients
+  depend on.
+- `/v1/models` also lists `provider/model` for each model the pricing
+  catalog knows on an enabled provider, so model pickers in OpenCode or
+  Cline are not empty when nothing is configured.
+- `edge.AppendString` unexported (only `edge` uses it).
+- ADR-0037 gained two rows; chapter 07: where `send` lives, an experiment
+  and a question; DESIGN.md sections 5 and 15.
+
+**Decisions:** keep `edge.NewID` where it is: the code scan suggested
+moving it, but `edge` uses it for response ids, so it belongs there.
+`GET /api/config` and `GET /api/config/all` stay two views; merging them
+means changing the Status page and buys little.
+
+**Checked:** `make test`, `go test -race ./internal/server`,
+`pnpm --dir web typecheck`, `make web`. New tests: model test pricing,
+its log row, the breaker left closed; catalog names in `/v1/models`. In
+the lab: chat, a 503, an embeddings 429 with `Retry-After: 2`, a
+passthrough 503 forwarded as the provider sent it, and a model test with
+`price_source: config`.
+
+**Next:** the owner reviews.
