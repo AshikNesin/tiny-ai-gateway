@@ -153,13 +153,14 @@ func TestSummaryCountsTruncatedStreamsAsErrors(t *testing.T) {
 		{ID: "ok", TS: Now(), KeyID: "k", Mode: "unified", Status: 200},
 		{ID: "cut", TS: Now(), KeyID: "k", Mode: "unified", Status: 200, StreamTruncated: true},
 		{ID: "bad", TS: Now(), KeyID: "k", Mode: "unified", Status: 503},
+		{ID: "client", TS: Now(), KeyID: "k", Mode: "unified", Status: 429}, // the client's: not an error here
 	}
 	if err := d.WriteBatch(rows, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	sum, _ := d.UsageSummary(time.Now().Add(-time.Hour), "key")
-	if len(sum) != 1 || sum[0].Requests != 3 || sum[0].Errors != 2 {
-		t.Fatalf("summary = %+v, want 3 requests and 2 errors", sum)
+	if len(sum) != 1 || sum[0].Requests != 4 || sum[0].Errors != 2 {
+		t.Fatalf("summary = %+v, want 4 requests and 2 errors", sum)
 	}
 }
 

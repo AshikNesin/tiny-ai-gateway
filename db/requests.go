@@ -180,7 +180,7 @@ func (d *DB) RecentRequests(limit int, keyID string, since time.Time) ([]Request
 type UsageGroup struct {
 	Group        string  `json:"group"`
 	Requests     int64   `json:"requests"`
-	Errors       int64   `json:"errors"`
+	Errors       int64   `json:"errors"` // 5xx and broken streams; client 4xx excluded
 	InputTokens  int64   `json:"input_tokens"`
 	OutputTokens int64   `json:"output_tokens"`
 	CostUSD      float64 `json:"cost_usd"`
@@ -193,9 +193,11 @@ func (d *DB) UsageSummary(since time.Time, groupBy string) ([]UsageGroup, error)
 	if col == "" {
 		col = "key_id"
 	}
-	// A stream that broke after its first byte was answered 200 but did not
-	// finish: it counts as an error, as on the Requests page.
-	rows, err := d.Query(`SELECT `+col+`, COUNT(*), SUM(status >= 400 OR stream_truncated), SUM(input_tokens), SUM(output_tokens),
+	// Errors are the gateway's and providers' failures (5xx), not the
+	// client's own mistakes (4xx: a bad key, a spent budget, a typo in a
+	// model name). A stream that broke after its first byte was answered 200
+	// but did not finish: it counts as an error too.
+	rows, err := d.Query(`SELECT `+col+`, COUNT(*), SUM(status >= 500 OR stream_truncated), SUM(input_tokens), SUM(output_tokens),
 		SUM(cost_usd), COALESCE(AVG(ttft_ms), 0) FROM requests WHERE ts >= ? GROUP BY 1 ORDER BY 6 DESC`,
 		since.UTC().Format(TimeFormat))
 	if err != nil {

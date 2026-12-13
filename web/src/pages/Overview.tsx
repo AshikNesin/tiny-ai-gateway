@@ -46,15 +46,16 @@ export function Overview() {
     { req: 0, err: 0, tok: 0, cost: 0 },
   );
   const stats = [
-    { label: "Requests", value: num(total.req), icon: <Send className="size-3.5" /> },
+    { key: "req", label: "Requests", value: num(total.req), icon: <Send className="size-3.5" /> },
     {
-      // Every status of 400 and up, the client's own mistakes included.
-      label: "Non-2xx",
+      key: "err",
+      // 5xx and broken streams only: a client's 4xx is not the gateway failing.
+      label: <span title="Provider or gateway failures; client errors excluded">Errors</span>,
       value: total.req ? `${((100 * total.err) / total.req).toFixed(1)}%` : "–",
       icon: <TriangleAlert className="size-3.5" />,
     },
-    { label: "Tokens", value: num(total.tok), icon: <Coins className="size-3.5" /> },
-    { label: "Cost", value: costText(total.cost), icon: <CircleDollarSign className="size-3.5" /> },
+    { key: "tok", label: "Tokens", value: num(total.tok), icon: <Coins className="size-3.5" /> },
+    { key: "cost", label: "Cost", value: costText(total.cost), icon: <CircleDollarSign className="size-3.5" /> },
   ];
 
   const groupLabel = (r: UsageRow) => {
@@ -86,9 +87,9 @@ export function Overview() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map((s) =>
           usage.isLoading ? (
-            <Skeleton key={s.label} className="h-[74px] rounded-2xl" />
+            <Skeleton key={s.key} className="h-[74px] rounded-2xl" />
           ) : (
-            <StatTile key={s.label} label={s.label} value={s.value} icon={s.icon} className={TILE} />
+            <StatTile key={s.key} label={s.label} value={s.value} icon={s.icon} className={TILE} />
           ),
         )}
       </div>
@@ -106,7 +107,7 @@ export function Overview() {
         columns={[
           { header: group[0].toUpperCase() + group.slice(1), cell: groupLabel, className: "font-medium" },
           { header: "Requests", cell: (r) => num(r.requests), className: "text-right tabular-nums" },
-          { header: "Non-2xx", cell: (r) => num(r.errors), className: "text-right tabular-nums" },
+          { header: <span title="Provider or gateway failures; client errors excluded">Errors</span>, cell: (r) => num(r.errors), className: "text-right tabular-nums" },
           { header: "Input tokens", cell: (r) => num(r.input_tokens), className: "text-right tabular-nums" },
           { header: "Output tokens", cell: (r) => num(r.output_tokens), className: "text-right tabular-nums" },
           { header: "Cost", cell: (r) => costText(r.cost_usd), className: "text-right tabular-nums" },
