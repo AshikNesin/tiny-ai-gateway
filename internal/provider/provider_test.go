@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -280,5 +282,15 @@ func TestListModelsHidesTheKey(t *testing.T) {
 	_, err := ListModels(context.Background(), p, secret.New("sk-bad-123"))
 	if err == nil || strings.Contains(err.Error(), "sk-bad-123") || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("bad key: %v", err)
+	}
+}
+
+// The admin page shows why a model list could not be fetched in words,
+// not as a Go error chain.
+func TestUnreachableInPlainWords(t *testing.T) {
+	err := unreachable("api.openai.com", &url.Error{Op: "Get", URL: "https://api.openai.com/v1/models",
+		Err: &net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", Name: "api.openai.com", IsNotFound: true}}})
+	if got := err.Error(); !strings.HasPrefix(got, "could not reach api.openai.com: DNS lookup failed") {
+		t.Fatalf("got %q", got)
 	}
 }

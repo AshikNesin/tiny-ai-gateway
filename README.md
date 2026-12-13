@@ -32,8 +32,9 @@ with a different one, so save it in a password manager.
 No config file is needed: each provider whose key is set in the environment
 is turned on, and the startup log names them. Then open the admin page at
 http://127.0.0.1:8080/admin/. A checklist walks through the rest: add a
-provider if none is on yet, create a key for your app, and pick your coding
-agent (Claude Code, Pi, OpenCode and more) on the Connect page to copy its
+provider if none is on yet, create a key for your app, and send a request
+from an app: run the curl command it shows, or pick your coding agent
+(Claude Code, Pi, OpenCode and more) on the Connect page to copy its
 ready-made setup.
 
 ### Signing in to the admin page
@@ -84,8 +85,13 @@ key:
 
 | Client | Setting |
 | --- | --- |
-| Claude Code, Anthropic SDK | base URL `http://localhost:8080` (Claude Code: `ANTHROPIC_BASE_URL`, key in `ANTHROPIC_API_KEY`) |
+| Claude Code, Anthropic SDK | base URL `http://localhost:8080`, not `.../v1` (Claude Code: `ANTHROPIC_BASE_URL`, key in `ANTHROPIC_AUTH_TOKEN`) |
 | OpenAI SDK | base URL `http://localhost:8080/v1` |
+
+The gateway accepts its key as `Authorization: Bearer` or `x-api-key`.
+Claude Code sends `ANTHROPIC_AUTH_TOKEN` as a Bearer token, which is what
+the Connect page sets up; `ANTHROPIC_API_KEY` (sent as `x-api-key`) works
+too, but Claude Code then asks once whether to trust the key.
 
 Both reach every provider: name the model `provider/model`, for example
 `claude --model openai/<model>` or `"model": "anthropic/<model>"` in an

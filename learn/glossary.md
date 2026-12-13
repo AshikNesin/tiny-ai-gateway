@@ -80,7 +80,8 @@ appears in a chapter.
 | Optimistic concurrency | Saving only if the data still has the version that was read; otherwise refusing with a conflict | 05 |
 | p50, p99 | The latency that 50% or 99% of requests are at or below | 10 |
 | Passthrough | Forwarding a provider-native request with only auth replaced | 04 |
-| Passthrough alias | A path name such as `openai` in `/openai/...` that is not a provider's own name; it means the provider `passthrough:` names, else the first of that kind | 04 |
+| Passthrough alias | A path name in `/{name}/...` that `passthrough:` points at another provider, such as `openai: ollama`; without one, a path name means only the provider with that name | 04 |
+| Off provider | A built-in provider that is not on (key variable not set, or turned off on the admin page); names that use it get the reason instead of "unknown provider" (`Snapshot.Off`) | 05 |
 | Playground | The admin page that sends a hand-written conversation to a model and shows the answer as it streams | 14 |
 | Percentile | The value below which a share of the measurements fall: half are below the median (p50), 95 in 100 below p95 | 14 |
 | Price source | Where a request's cost came from: `config`, `provider`, `models.dev` or `none` | 09 |

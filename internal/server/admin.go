@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -80,11 +81,14 @@ func (s *Server) adminAuth(next http.Handler) http.Handler {
 		if s.token == "" {
 			host, _, _ := net.SplitHostPort(r.RemoteAddr)
 			if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "set TINY_AIGW_ADMIN_TOKEN to use the admin API remotely"})
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "the admin page answers only on the gateway's own machine: open it via localhost there, " +
+					"or set TINY_AIGW_ADMIN_TOKEN on the gateway to sign in from anywhere"})
 				return
 			}
 			if !loopbackHost(r.Host) || forwarded(r) {
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "without TINY_AIGW_ADMIN_TOKEN the admin API answers only to localhost"})
+				_, port, _ := net.SplitHostPort(r.Host)
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "without TINY_AIGW_ADMIN_TOKEN the admin page answers only on localhost: " +
+					"open it via http://localhost:" + cmp.Or(port, "PORT") + "/admin/, or set TINY_AIGW_ADMIN_TOKEN on the gateway to sign in from anywhere"})
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -154,6 +158,10 @@ func (s *Server) adminCreateKey(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminRevokeKey(w http.ResponseWriter, r *http.Request) {
 	err := s.db.RevokeKey(r.PathValue("id"))
+	if errors.Is(err, db.ErrAlreadyRevoked) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "already revoked"})
+		return
+	}
 	if errors.Is(err, db.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such key"})
 		return

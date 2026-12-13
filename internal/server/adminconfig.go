@@ -272,7 +272,13 @@ func (s *Server) adminProviderModels(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	ids, err := provider.ListModels(ctx, p, key)
+	var ids []string
+	var err error
+	if len(p.Keys) == 0 && p.Problem != "" {
+		err = errors.New(p.Problem) // no key to ask with: say why, not the provider's 401
+	} else {
+		ids, err = provider.ListModels(ctx, p, key)
+	}
 	source, msg := "provider", ""
 	if err != nil || len(ids) == 0 {
 		if err != nil {

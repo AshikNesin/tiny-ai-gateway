@@ -15,6 +15,11 @@
 #
 # Add a configuration when you want short model names, prices (for cost
 # tracking and budgets), fallbacks, or a provider that is not built in.
+#
+# This file works with any one key set: a model on a built-in provider whose
+# key is not set stays in the list, and requests to it are told which
+# variable to set. `tiny-ai-gateway check -config gateway.example.yaml` says
+# which ones.
 
 providers:
   # A built-in provider needs only its name; its key comes from the
@@ -54,6 +59,9 @@ routes:
   smart:
     deployments: [{model: sonnet}]
     fallback: [gpt]          # if Anthropic is rate limited or down
+  # A deployment can also be provider/model, with no models: entry.
+  # cheap:
+  #   deployments: [{model: openrouter/meta-llama/llama-3.3-70b-instruct}]
 
 defaults:
   key_limits: {rpm: 600, max_body_bytes: 25MB}   # per virtual key, unless the key says otherwise
@@ -64,8 +72,8 @@ defaults:
 # above. Set false to have exactly the providers listed. Default true.
 # auto_providers: false
 
-# Which provider the passthrough paths /openai/..., /anthropic/... and
-# /gemini/... reach. Without an entry: the provider with that name, else the
-# first provider of that kind. Here, OpenAI-style native calls go to Ollama:
+# Which provider a passthrough path such as /openai/... reaches. Without an
+# entry, /openai/... reaches the provider named openai and nothing else. Here,
+# OpenAI-style native calls go to Ollama instead:
 # passthrough:
 #   openai: ollama

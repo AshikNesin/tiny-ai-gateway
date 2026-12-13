@@ -60,6 +60,8 @@ routes:
   ratelimited:
     deployments: [{model: limited}]
     fallback: [claude]
+# /openai/..., /anthropic/... and /gemini/... reach the mock's providers.
+passthrough: {openai: oai, anthropic: ant, gemini: gem}
 defaults:
   key_limits: {rpm: 1000}
 `

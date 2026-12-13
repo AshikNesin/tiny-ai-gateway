@@ -167,7 +167,7 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `POST /v1/messages/count_tokens` | data | Token count for Claude Code and the Anthropic SDKs: forwarded to Anthropic for an Anthropic model, otherwise an estimate (about four bytes per token). Not logged or billed. |
 | `GET /v1/models` | data | Routes and models the calling key may use, the names on its allowlist, then `provider/model` for every model each enabled provider serves: the provider's own model list (cached 10 minutes, 3 s timeout, a failure remembered for a minute) merged with the pricing catalog. Other `provider/model` names work too. Models of a disabled provider (one with a `problem`, section 8) are left out. |
 | `/v1/*` (anything else) | data | 405 for a known path with the wrong method, otherwise 404 naming the four unified routes and the passthrough prefix. Without it, `/v1/responses` would be read as a provider named `v1`. |
-| `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). `openai`, `anthropic` and `gemini` also work as aliases for the first configured provider of that kind, unless `passthrough:` names another (section 8.3). |
+| `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). A path name can also be an alias that `passthrough:` points at another provider (section 8.3). |
 | `GET /health` | data, admin | Liveness check (`/health` and `/admin/health`). |
 | `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/requests`, `/settings/keys`) survive a reload. |
 | `/api/*` | admin | Keys (`PUT /api/keys/{id}` edits name, models, limits and budget, keeping the secret, ADR-0038; `PATCH /api/keys/{id}` turns body storage on or off), usage summary, recent requests (`GET /api/requests?limit=&key=&since=`, ADR-0031), a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config, reload. |
@@ -528,12 +528,21 @@ find them (`internal/config/catalog.go`, `snapshot.go`):
   `auto_providers` is on and their key variable is set. Deleting an
   environment provider on the admin page adds it here; adding it again
   removes it.
-- `passthrough`: picks which provider the aliases `openai`, `anthropic` and
-  `gemini` mean in `/{provider}/*` paths. An **alias** here is a path name
-  that is not a provider's own name. Without an entry, the alias means the
-  provider with that name if there is one, else the first provider of that
-  kind (OpenAI-compatible, Anthropic, Gemini). Naming an unknown provider is
-  a config error.
+- `passthrough`: aliases for `/{provider}/*` paths, such as
+  `{openai: ollama}` so that `/openai/...` reaches Ollama. An **alias** here is
+  a path name that is not a provider's own name. Without an entry, a path
+  name means the provider with that name and nothing else: the gateway never
+  picks a stand-in, so a prompt never goes to a provider nobody named for
+  it. Naming an unknown provider is a config error.
+- A built-in provider (`openai`, `anthropic`, `gemini`, `openrouter`) that is
+  not on, because its key variable is not set or it is in
+  `disabled_providers`, is still known by name (`Snapshot.Off`). A model,
+  route target or request that names it gets the reason ("openai is built in
+  but OPENAI_API_KEY is not set", "openai is turned off on the admin page")
+  instead of a config error, so one file works with any set of keys. A name
+  the gateway does not know at all is still an error.
+- A route deployment is a name from `models:` or `provider/model`, the same
+  form the unified API takes.
 
 `gateway.example.yaml` in the repository root is a commented version, ready
 for `tiny-ai-gateway config import`.

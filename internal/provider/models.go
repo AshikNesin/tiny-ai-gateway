@@ -2,10 +2,14 @@ package provider
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -46,7 +50,7 @@ func ListModels(ctx context.Context, p *config.Provider, key secret.Secret) ([]s
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, unreachable(req.URL.Host, err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxModelListBytes))
@@ -63,6 +67,36 @@ func ListModels(ctx context.Context, p *config.Provider, key secret.Secret) ([]s
 		return nil, fmt.Errorf("%s answered %d: %s", p.Name, resp.StatusCode, msg)
 	}
 	return parseModelList(p.Kind, body)
+}
+
+// unreachable says in plain words why a provider could not be asked, for
+// the admin page: "could not reach api.openai.com: DNS lookup failed".
+func unreachable(host string, err error) error {
+	var dns *net.DNSError
+	var op *net.OpError
+	var cert *tls.CertificateVerificationError
+	why := ""
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		why = "no answer in time"
+	case errors.Is(err, context.Canceled):
+		why = "the request was cancelled"
+	case errors.As(err, &dns):
+		why = "DNS lookup failed (is the address right, and is this machine online?)"
+	case errors.As(err, &cert):
+		why = "its TLS certificate is not trusted"
+	case strings.Contains(err.Error(), "not public"): // upstream.ErrBlockedAddress
+		why = "it is a private address; turn on \"Private network\" for this provider"
+	case errors.As(err, &op) && op.Op == "dial":
+		why = "connection refused or timed out (is the server running?)"
+	default:
+		why = err.Error()
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			why = ue.Err.Error()
+		}
+	}
+	return fmt.Errorf("could not reach %s: %s", host, why)
 }
 
 // parseModelList reads the ids out of a list response, sorted and unique.
