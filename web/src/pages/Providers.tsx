@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Plus, Server, X } from "lucide-react";
+import { CircleCheck, CircleX, Loader2, Plus, RefreshCw, Server, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@groot/ui/badge";
 import { Button } from "@groot/ui/button";
 import { Checkbox } from "@groot/ui/checkbox";
@@ -11,8 +12,9 @@ import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { useAction } from "@groot/shell/lib/feedback";
 import { Choice } from "@/components/Choice";
 import { ConfigDialog } from "@/components/ConfigDialog";
+import { ModelDialog } from "@/components/ModelDialog";
 import { TableCard } from "@/components/TableCard";
-import { configChanged, gw, useConfig } from "@/lib/api";
+import { configChanged, gw, keys as queryKeys, useConfig, useProviderModels } from "@/lib/api";
 import type { ConfigAll, Provider, ProviderKeyInput } from "@/lib/types";
 
 export function Providers() {
@@ -20,6 +22,8 @@ export function Providers() {
   const cfg = config.data;
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState<Provider | null>(null);
+  // The provider whose models are being picked, and whether it was just added.
+  const [picking, setPicking] = useState<{ name: string; added: boolean } | null>(null);
   const adding = params.has("add");
 
   const remove = useAction((name: string) => gw.remove(cfg!.version, "providers", name), {
@@ -72,12 +76,16 @@ export function Providers() {
               <Badge variant="outline">{p.source === "environment" ? "environment variable" : "saved"}</Badge>
             ),
           },
+          { header: "Key", cell: (p) => <KeyCheck name={p.name} />, className: "whitespace-nowrap" },
           { header: "Used by", cell: (p) => p.used_by.join(", ") || "—" },
           {
             header: "",
             className: "text-right whitespace-nowrap",
             cell: (p) => (
               <>
+                <Button variant="ghost" size="sm" onClick={() => setPicking({ name: p.name, added: false })}>
+                  Add models
+                </Button>
                 <Button variant="ghost" size="sm" onClick={() => setEditing(p)}>
                   {p.source === "environment" ? "Customize" : "Edit"}
                 </Button>
@@ -92,10 +100,73 @@ export function Providers() {
         ]}
       />
       {cfg && adding && (
-        <ProviderDialog cfg={cfg} onClose={() => setParams({}, { replace: true })} />
+        <ProviderDialog
+          cfg={cfg}
+          onSaved={(name) => setPicking({ name, added: true })}
+          onClose={() => setParams({}, { replace: true })}
+        />
       )}
       {cfg && editing && <ProviderDialog cfg={cfg} provider={editing} onClose={() => setEditing(null)} />}
+      {cfg && picking && (
+        <ModelDialog
+          cfg={cfg}
+          isNew
+          provider={picking.name}
+          intro={
+            picking.added
+              ? {
+                  title: `Pick models for ${picking.name}`,
+                  description: `${picking.name} is saved. Pick the models apps may call, or skip and add them later.`,
+                }
+              : undefined
+          }
+          onClose={() => setPicking(null)}
+        />
+      )}
     </PageLayout>
+  );
+}
+
+/**
+ * Whether the provider's key works, found by asking for its model list (the
+ * same request "Add models" makes, so the answer is shared and cached).
+ */
+function KeyCheck({ name }: { name: string }) {
+  const list = useProviderModels(name);
+  if (list.isLoading) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin" />
+        checking
+      </span>
+    );
+  }
+  const ok = list.data?.source === "provider";
+  const why = list.data?.error || list.error?.message || "";
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {ok ? (
+        <span className="inline-flex items-center gap-1.5 text-success">
+          <CircleCheck className="size-3.5" />
+          {list.data!.models.length} models
+        </span>
+      ) : (
+        <span className="inline-flex max-w-56 items-center gap-1.5 text-destructive" title={why}>
+          <CircleX className="size-3.5 shrink-0" />
+          <span className="truncate">{why || "failed"}</span>
+        </span>
+      )}
+      <button
+        type="button"
+        aria-label={`Check ${name} again`}
+        title="Check again"
+        className="rounded p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
+        disabled={list.isFetching}
+        onClick={() => void list.refetch()}
+      >
+        <RefreshCw className={list.isFetching ? "size-3 animate-spin" : "size-3"} />
+      </button>
+    </span>
   );
 }
 
@@ -187,7 +258,19 @@ const newLine = (source: KeyLine["source"], value = ""): KeyLine => ({
   weight: "1",
 });
 
-function ProviderDialog({ cfg, provider, onClose }: { cfg: ConfigAll; provider?: Provider; onClose: () => void }) {
+function ProviderDialog({
+  cfg,
+  provider,
+  onSaved,
+  onClose,
+}: {
+  cfg: ConfigAll;
+  provider?: Provider;
+  /** Called after a save, before the dialog closes. */
+  onSaved?: (name: string) => void;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
   const list = presets(cfg);
   const isAdd = !provider;
   const [presetId, setPresetId] = useState("anthropic");
@@ -225,7 +308,7 @@ function ProviderDialog({ cfg, provider, onClose }: { cfg: ConfigAll; provider?:
   const update = (id: number, change: Partial<KeyLine>) =>
     setLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...change } : l)));
 
-  const save = () => {
+  const save = async () => {
     const n = name.trim();
     if (!n) throw new Error("A provider needs a name.");
     const keys: ProviderKeyInput[] = [];
@@ -234,7 +317,7 @@ function ProviderDialog({ cfg, provider, onClose }: { cfg: ConfigAll; provider?:
       if (l.source === "keep") keys.push({ keep: l.keep, weight });
       else if (l.value.trim()) keys.push({ [l.source]: l.value.trim(), weight });
     }
-    return gw.save(cfg.version, "providers", n, {
+    await gw.save(cfg.version, "providers", n, {
       provider: {
         kind,
         base_url: url.trim(),
@@ -244,6 +327,9 @@ function ProviderDialog({ cfg, provider, onClose }: { cfg: ConfigAll; provider?:
         timeouts: provider?.timeouts ?? {},
       },
     });
+    // The key or URL may have changed: check it again.
+    await queryClient.resetQueries({ queryKey: queryKeys.providerModels(n) });
+    onSaved?.(n);
   };
 
   let keyNote: string;
@@ -256,7 +342,7 @@ function ProviderDialog({ cfg, provider, onClose }: { cfg: ConfigAll; provider?:
     : `${provider.source === "environment" ? "Customize" : "Edit"} ${provider.name}`;
 
   return (
-    <ConfigDialog open onOpenChange={(o) => !o && onClose()} title={title} saved="Provider saved" save={async () => save()}>
+    <ConfigDialog open onOpenChange={(o) => !o && onClose()} title={title} saved="Provider saved" save={save}>
       {isAdd && (
         <Field label="Provider" htmlFor="preset">
           <Choice id="preset" value={presetId} onChange={choosePreset} options={list.map((p) => [p.id, p.label])} className="w-full" />

@@ -26,6 +26,7 @@ import { StatusBadge } from "@groot/ui/status-badge";
 import { Text } from "@groot/ui/typography";
 import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { useAction } from "@groot/shell/lib/feedback";
+import { AllowlistPicker } from "@/components/AllowlistPicker";
 import { CopyField } from "@/components/copy";
 import { ConnectAgents } from "@/components/ConnectAgents";
 import { TableCard } from "@/components/TableCard";
@@ -232,12 +233,8 @@ function KeyFields() {
       <FormField name="name" label="Name">
         <Input placeholder="e.g. laptop, my-app" autoFocus autoComplete="off" />
       </FormField>
-      <FormField
-        name="models"
-        label="Models it may use"
-        hint="Comma separated: routes, models, provider/model or provider/*. Empty means all."
-      >
-        <Input placeholder="all" autoComplete="off" />
+      <FormField name="models" label="Models it may use">
+        <AllowlistPicker />
       </FormField>
       <div className="grid grid-cols-3 gap-3">
         <FormField name="rpm" label="Requests / min">

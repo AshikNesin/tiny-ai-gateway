@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -258,5 +260,25 @@ func TestParseModelList(t *testing.T) {
 	}
 	if _, err := parseModelList(config.KindOpenAI, []byte("<html>")); err == nil {
 		t.Error("an unreadable list was accepted")
+	}
+}
+
+func TestListModelsHidesTheKey(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sk-good" {
+			w.WriteHeader(401)
+			io.WriteString(w, `{"error":{"message":"Incorrect API key provided: `+strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")+`."}}`)
+			return
+		}
+		io.WriteString(w, `{"data":[{"id":"m1"}]}`)
+	}))
+	defer up.Close()
+	p := &config.Provider{Name: "p", Kind: config.KindOpenAI, BaseURL: up.URL}
+	if ids, err := ListModels(context.Background(), p, secret.New("sk-good")); err != nil || strings.Join(ids, ",") != "m1" {
+		t.Fatalf("good key: %v %v", ids, err)
+	}
+	_, err := ListModels(context.Background(), p, secret.New("sk-bad-123"))
+	if err == nil || strings.Contains(err.Error(), "sk-bad-123") || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("bad key: %v", err)
 	}
 }
