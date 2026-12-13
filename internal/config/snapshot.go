@@ -51,6 +51,11 @@ type Provider struct {
 	Timeouts        Timeouts
 	NoStreamOptions bool
 	Client          *http.Client // shared, owned by the upstream pool
+	// Problem says why some or all of the provider's keys could not be
+	// read ("ANTHROPIC_API_KEY is not set"). With no usable key left the
+	// provider is disabled: it stays in the snapshot so requests to it get
+	// this message, but it has no keys and no deployments.
+	Problem string
 	// Pass is the route passthrough requests use: one target per provider
 	// key, so a failed key can be retried with the next one.
 	Pass *Route
@@ -67,7 +72,43 @@ type ProviderKey struct {
 type Timeouts struct{ Connect, Headers, Idle, Total time.Duration }
 
 // Price is USD per million tokens.
-type Price struct{ Input, Output, CachedInput, CacheWrite float64 }
+type Price struct {
+	Input, Output, CachedInput, CacheWrite float64
+	// guessedCached and guessedWrite mark cache prices the configuration
+	// left out, so they were set to the input price. Fill replaces them
+	// with the catalog's figure when it has one.
+	guessedCached, guessedWrite bool
+}
+
+// priceOf compiles a configured price. A missing cache price is the input
+// price for now; Fill can do better.
+func priceOf(f PriceFile) Price {
+	p := Price{Input: f.InputPerMTok, Output: f.OutputPerMTok, CachedInput: f.InputPerMTok, CacheWrite: f.InputPerMTok,
+		guessedCached: true, guessedWrite: true}
+	if f.CachedInputPerMTok != nil {
+		p.CachedInput, p.guessedCached = *f.CachedInputPerMTok, false
+	}
+	if f.CacheWritePerMTok != nil {
+		p.CacheWrite, p.guessedWrite = *f.CacheWritePerMTok, false
+	}
+	return p
+}
+
+// Fill takes the cache prices the configuration left out from cat, the
+// catalog's price for the same model, when ok. Without it a cache read on
+// Anthropic would be charged at the full input price, ten times too much.
+func (p Price) Fill(cat Price, ok bool) Price {
+	if !ok {
+		return p
+	}
+	if p.guessedCached {
+		p.CachedInput, p.guessedCached = cat.CachedInput, false
+	}
+	if p.guessedWrite {
+		p.CacheWrite, p.guessedWrite = cat.CacheWrite, false
+	}
+	return p
+}
 
 // IsSet reports whether a price was given. An all-zero price means "not
 // configured", so the gateway looks for one elsewhere (ADR-0027).
@@ -89,15 +130,21 @@ type Model struct {
 	Deployments      []*Deployment // one per provider key
 }
 
-// Deployment is one concrete target: model + provider key. Breakers,
-// cooldowns and latency are tracked per Deployment ID (stable across
-// reloads as long as names and key order do not change).
+// Deployment is one concrete target: model + provider key. The breaker
+// for 5xx and timeouts is tracked per Deployment ID; a 401 or 429 is about
+// the provider key, so its cooldown is tracked per KeyID ("anthropic#0"),
+// shared by every model and by passthrough. Both are stable across reloads
+// as long as names and key order do not change.
 type Deployment struct {
 	ID     string
+	KeyID  string
 	Model  *Model
 	Key    ProviderKey
 	Weight int
 }
+
+// keyID names a provider key for cooldowns: "provider#index".
+func keyID(p *Provider, k ProviderKey) string { return fmt.Sprintf("%s#%d", p.Name, k.Index) }
 
 // Route is what a client asks for.
 type Route struct {
@@ -109,6 +156,9 @@ type Route struct {
 	Fallback    []string
 	FallbackOn  map[string]bool
 	Implicit    bool // generated for a model with no explicit route
+	// Problem is set when the route has no targets because its providers
+	// are disabled (Provider.Problem); requests get it as their error.
+	Problem string
 }
 
 // Limits are per-key limits; zero means unlimited.
@@ -237,10 +287,18 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 		} else if u.Scheme == "http" && !pf.AllowPrivate {
 			bad("provider %q: plain http is only allowed for a private address: set allow_private (\"Private network\" on the admin page) or use https", pf.Name)
 		}
+		var problems []string
 		for j, kr := range pf.Keys {
 			sec, err := secret.Resolve(kr.Ref)
-			if err != nil {
+			if errors.Is(err, secret.ErrBadRef) {
 				bad("provider %q key %d: %v", pf.Name, j+1, err)
+				continue
+			}
+			if err != nil {
+				// A key that is not available here (a variable not set, a
+				// key sealed with another TINY_AIGW_SECRET_KEY) disables the
+				// key, not the gateway.
+				problems = append(problems, keyProblem(kr.Ref, err))
 				continue
 			}
 			w := kr.Weight
@@ -253,13 +311,23 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 			// Local servers such as Ollama need no key.
 			p.Keys = []ProviderKey{{Index: 0, Weight: 1}}
 		}
+		if len(problems) > 0 {
+			p.Problem = strings.Join(problems, "; ")
+			if len(p.Keys) == 0 {
+				p.Problem = pf.Name + " is disabled: " + p.Problem
+			}
+		}
 		if clientFor != nil {
 			p.Client = clientFor(p)
 		}
-		p.Pass = &Route{Name: "passthrough:" + p.Name, MaxAttempts: min(len(p.Keys), 3),
-			BackoffBase: 200 * time.Millisecond, BackoffMax: 2 * time.Second, FallbackOn: map[string]bool{}}
+		// Passthrough retries like the unified API: at least twice, so a
+		// one-key provider gets a second try after a 5xx or a 529. Nothing
+		// is retried once bytes reached the client.
+		p.Pass = &Route{Name: "passthrough:" + p.Name, MaxAttempts: max(2, min(len(p.Keys), 3)),
+			BackoffBase: 200 * time.Millisecond, BackoffMax: 2 * time.Second, FallbackOn: map[string]bool{}, Problem: noKeys(p)}
 		for _, k := range p.Keys {
-			p.Pass.Targets = append(p.Pass.Targets, &Deployment{ID: fmt.Sprintf("%s#%d", p.Name, k.Index), Key: k, Weight: k.Weight})
+			id := keyID(p, k)
+			p.Pass.Targets = append(p.Pass.Targets, &Deployment{ID: id, KeyID: id, Key: k, Weight: k.Weight})
 		}
 		s.Providers[p.Name] = p
 	}
@@ -286,15 +354,9 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 		if m.Upstream == "" {
 			m.Upstream = mf.Name
 		}
-		m.Price = Price{Input: mf.Price.InputPerMTok, Output: mf.Price.OutputPerMTok, CachedInput: mf.Price.InputPerMTok, CacheWrite: mf.Price.InputPerMTok}
-		if mf.Price.CachedInputPerMTok != nil {
-			m.Price.CachedInput = *mf.Price.CachedInputPerMTok
-		}
-		if mf.Price.CacheWritePerMTok != nil {
-			m.Price.CacheWrite = *mf.Price.CacheWritePerMTok
-		}
+		m.Price = priceOf(mf.Price)
 		for _, k := range p.Keys {
-			m.Deployments = append(m.Deployments, &Deployment{ID: fmt.Sprintf("%s#%d", m.Name, k.Index), Model: m, Key: k, Weight: k.Weight})
+			m.Deployments = append(m.Deployments, &Deployment{ID: fmt.Sprintf("%s#%d", m.Name, k.Index), KeyID: keyID(p, k), Model: m, Key: k, Weight: k.Weight})
 		}
 		s.Models[m.Name] = m
 		s.ModelNames = append(s.ModelNames, m.Name)
@@ -332,15 +394,18 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 				w = 1
 			}
 			for _, d := range m.Deployments {
-				r.Targets = append(r.Targets, &Deployment{ID: d.ID, Model: m, Key: d.Key, Weight: w * d.Weight})
+				r.Targets = append(r.Targets, &Deployment{ID: d.ID, KeyID: d.KeyID, Model: m, Key: d.Key, Weight: w * d.Weight})
 			}
+		}
+		if len(r.Targets) == 0 {
+			r.Problem = routeProblem(rf.Deployments, s.Models)
 		}
 		s.Routes[name] = r
 		s.RouteNames = append(s.RouteNames, name)
 	}
 	for _, m := range s.Models {
 		s.Routes[m.Name] = &Route{Name: m.Name, Targets: m.Deployments, Implicit: true,
-			FallbackOn: map[string]bool{"rate_limited": true, "unavailable": true}}
+			FallbackOn: map[string]bool{"rate_limited": true, "unavailable": true}, Problem: noKeys(m.Provider)}
 	}
 	for _, r := range s.Routes {
 		if r.MaxAttempts <= 0 {
@@ -409,6 +474,52 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 		return nil, errors.Join(errs...)
 	}
 	return s, nil
+}
+
+// keyProblem says in plain words why a key reference could not be read.
+func keyProblem(ref string, err error) string {
+	kind, rest, _ := strings.Cut(ref, ":")
+	switch kind {
+	case "env":
+		return rest + " is not set"
+	case "enc":
+		if !secret.CanSeal() {
+			return "cannot decrypt stored key: " + secret.MasterKeyEnv + " is not set"
+		}
+		return "cannot decrypt stored key: was " + secret.MasterKeyEnv + " changed?"
+	}
+	return strings.TrimPrefix(err.Error(), "secret: ")
+}
+
+// noKeys returns the provider's problem when it has no usable key.
+func noKeys(p *Provider) string {
+	if len(p.Keys) == 0 {
+		return p.Problem
+	}
+	return ""
+}
+
+// routeProblem explains a route left with no targets: the problems of the
+// disabled providers behind it.
+func routeProblem(targets []RouteTargetFile, models map[string]*Model) string {
+	var out []string
+	for _, t := range targets {
+		if m := models[t.Model]; m != nil && m.Provider.Problem != "" && !slices.Contains(out, m.Provider.Problem) {
+			out = append(out, m.Provider.Problem)
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+// Problems lists the providers that have one, by name.
+func (s *Snapshot) Problems() map[string]string {
+	out := map[string]string{}
+	for name, p := range s.Providers {
+		if p.Problem != "" {
+			out[name] = p.Problem
+		}
+	}
+	return out
 }
 
 // ModelForUpstream finds the configured model for a provider and upstream

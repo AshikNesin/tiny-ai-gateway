@@ -28,6 +28,9 @@ type File struct {
 	// AutoProviders adds every built-in provider whose API key variable is
 	// set (see catalog.go). Default true.
 	AutoProviders *bool `yaml:"auto_providers,omitempty"`
+	// DisabledProviders lists built-in providers that stay off even though
+	// their key variable is set: what deleting one on the admin page saves.
+	DisabledProviders []string `yaml:"disabled_providers,omitempty"`
 }
 
 // ProviderFile is one upstream API.
@@ -158,6 +161,15 @@ func Parse(b []byte) (*File, error) {
 		return nil, fmt.Errorf("parse gateway.yaml: %w", err)
 	}
 	return &f, nil
+}
+
+// CheckRouteName refuses a route name with a "/": that form means
+// provider/model, so a route "openai/x" would hide the model x on openai.
+func CheckRouteName(name string) error {
+	if name == "" || strings.Contains(name, "/") {
+		return fmt.Errorf("route name %q: must not be empty or contain \"/\" (that form means provider/model)", name)
+	}
+	return nil
 }
 
 // Duration is a time.Duration written as "30s" in YAML.

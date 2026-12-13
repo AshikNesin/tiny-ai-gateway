@@ -26,9 +26,10 @@ func TestProviderKeyRefusedIs502(t *testing.T) {
 	if b, _ := io.ReadAll(resp.Body); resp.StatusCode != 503 || !strings.Contains(string(b), "paused after recent failures") {
 		t.Fatalf("paused: %d %s", resp.StatusCode, b)
 	}
-	// Same answer in Anthropic's format (another deployment, not paused).
+	// A refused key is about the key, not the model: another model on the
+	// same key is paused too, in Anthropic's format as well.
 	resp = g.post(t, "/v1/messages", g.key, `{"model":"oai/mock_fail401_tokens2","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`)
-	if resp.StatusCode != 502 {
+	if resp.StatusCode != 503 {
 		t.Fatalf("anthropic format: %d", resp.StatusCode)
 	}
 }

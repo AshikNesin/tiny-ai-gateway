@@ -90,3 +90,19 @@ func TestWatchdog(t *testing.T) {
 		t.Fatalf("total: %v", err)
 	}
 }
+
+// Clients for settings no snapshot uses any more are dropped.
+func TestPoolKeep(t *testing.T) {
+	p := NewPool()
+	a := &config.Provider{Name: "a", BaseURL: "https://a.example"}
+	old := p.ClientFor(a)
+	a.Timeouts.Connect = 3 * time.Second // a reload changed its settings
+	a.Client = p.ClientFor(a)
+	if p.Len() != 2 || a.Client == old {
+		t.Fatalf("len = %d", p.Len())
+	}
+	p.Keep(&config.Snapshot{Providers: map[string]*config.Provider{"a": a}})
+	if p.Len() != 1 || p.ClientFor(a) != a.Client {
+		t.Fatalf("after Keep: len = %d", p.Len())
+	}
+}

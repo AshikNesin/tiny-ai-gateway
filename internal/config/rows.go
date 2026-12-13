@@ -32,6 +32,8 @@ type Settings struct {
 	AutoProviders *bool             `json:"auto_providers,omitempty"`
 	Passthrough   map[string]string `json:"passthrough,omitempty"`
 	Defaults      DefaultsFile      `json:"defaults"`
+	// DisabledProviders are built-in providers kept off (File.DisabledProviders).
+	DisabledProviders []string `json:"disabled_providers,omitempty"`
 }
 
 // RouteEntry is a route with its name, the form the admin API uses.
@@ -64,7 +66,7 @@ func FromRows(rows []db.ConfigRow) (*File, error) {
 		case RowSettings:
 			var s Settings
 			err = json.Unmarshal(r.Body, &s)
-			f.AutoProviders, f.Passthrough, f.Defaults = s.AutoProviders, s.Passthrough, s.Defaults
+			f.AutoProviders, f.Passthrough, f.Defaults, f.DisabledProviders = s.AutoProviders, s.Passthrough, s.Defaults, s.DisabledProviders
 		default:
 			err = fmt.Errorf("unknown kind")
 		}
@@ -99,7 +101,8 @@ func ToRows(f *File) ([]db.ConfigRow, error) {
 			return nil, err
 		}
 	}
-	err := add(RowSettings, "gateway", Settings{AutoProviders: f.AutoProviders, Passthrough: f.Passthrough, Defaults: f.Defaults})
+	err := add(RowSettings, "gateway", Settings{AutoProviders: f.AutoProviders, Passthrough: f.Passthrough, Defaults: f.Defaults,
+		DisabledProviders: f.DisabledProviders})
 	return rows, err
 }
 

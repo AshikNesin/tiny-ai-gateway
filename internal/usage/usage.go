@@ -29,7 +29,10 @@ func Cost(u schema.Usage, p config.Price) float64 {
 }
 
 // Month returns the spend month of t, in UTC ("2026-12").
-func Month(t time.Time) string { return t.UTC().Format("2006-01") }
+func Month(t time.Time) string { return limits.Month(t) }
+
+// spendKey names one key's total for one month.
+type spendKey struct{ keyID, month string }
 
 // Options configure a Recorder.
 type Options struct {
@@ -68,7 +71,7 @@ type Recorder struct {
 	bodyDropped atomic.Int64
 	bodyBytes   atomic.Int64 // bytes of bodies in the queue
 	written     atomic.Int64
-	totals      map[string]*db.SpendRow // writer goroutine only
+	totals      map[spendKey]*db.SpendRow // writer goroutine only
 	done        chan struct{}
 }
 
@@ -87,7 +90,7 @@ func New(o Options) *Recorder {
 		o.BodyQueueBytes = 256 << 20
 	}
 	return &Recorder{o: o, ch: make(chan entry, o.QueueSize), logCh: make(chan db.RequestRow, o.QueueSize),
-		totals: map[string]*db.SpendRow{}, done: make(chan struct{})}
+		totals: map[spendKey]*db.SpendRow{}, done: make(chan struct{})}
 }
 
 // LoadSpend seeds the in-memory totals for the current month.
@@ -99,7 +102,7 @@ func (r *Recorder) LoadSpend(month string) error {
 	usd := map[string]float64{}
 	for _, row := range rows {
 		row := row
-		r.totals[row.KeyID] = &row
+		r.totals[spendKey{row.KeyID, month}] = &row
 		usd[row.KeyID] = row.CostUSD
 	}
 	r.o.Limits.LoadSpend(month, usd)
@@ -234,39 +237,76 @@ func (r *Recorder) flush(batch []entry) []entry {
 	// The bodies have left the queue: their bytes no longer count against
 	// BodyQueueBytes, even if the write below fails.
 	defer r.bodyBytes.Add(-bodyBytes)
-	month := r.o.Limits.Month()
-	if m := Month(time.Now()); m != month {
-		r.o.Limits.RollMonth(m)
-		r.totals = map[string]*db.SpendRow{}
-		month = m
-	}
-	dirty := map[string]bool{}
+	// Each row counts toward the month it started in, so the last batch
+	// of a month is booked under that month even when it is written after
+	// midnight. The current month's totals stay in memory; another month's
+	// are read from the database for this batch only.
+	current := r.o.Limits.Month() // rolls over by the clock
+	dirty := map[spendKey]bool{}
 	for _, row := range rows {
 		if row.KeyID == "" {
 			continue
 		}
-		s := r.totals[row.KeyID]
-		if s == nil {
-			s = &db.SpendRow{KeyID: row.KeyID, Month: month}
-			r.totals[row.KeyID] = s
-		}
+		k := spendKey{row.KeyID, rowMonth(row, current)}
+		s := r.total(k)
 		s.InputTokens += int64(row.InputTokens)
 		s.OutputTokens += int64(row.OutputTokens)
 		s.Requests++
-		dirty[row.KeyID] = true
+		if k.month != current {
+			s.CostUSD += row.CostUSD
+		}
+		dirty[k] = true
 	}
 	spend := make([]db.SpendRow, 0, len(dirty))
-	for id := range dirty {
-		s := r.totals[id]
-		// Cost comes from the live counter that budgets check, so the
-		// database and the enforcement never disagree.
-		s.CostUSD = limits.NanoToUSD(r.o.Limits.Get(id).Spend.Load())
+	for k := range dirty {
+		s := r.totals[k]
+		if k.month == current {
+			// Cost comes from the live counter that budgets check, so the
+			// database and the enforcement never disagree.
+			s.CostUSD = limits.NanoToUSD(r.o.Limits.Get(k.keyID).Spend.Load())
+		}
 		spend = append(spend, *s)
 	}
+	defer func() {
+		for k := range r.totals {
+			if k.month != current {
+				delete(r.totals, k)
+			}
+		}
+	}()
 	if err := r.o.DB.WriteBatch(rows, bodies, spend); err != nil {
 		slog.Error("usage: write batch", "rows", len(batch), "err", err)
 	} else {
 		r.written.Add(int64(len(batch)))
 	}
 	return batch[:0]
+}
+
+// total returns the running total for a key and month, reading it from
+// the database the first time it is needed.
+func (r *Recorder) total(k spendKey) *db.SpendRow {
+	if s := r.totals[k]; s != nil {
+		return s
+	}
+	s := &db.SpendRow{KeyID: k.keyID, Month: k.month}
+	if rows, err := r.o.DB.LoadSpend(k.month); err == nil {
+		for _, row := range rows {
+			if row.KeyID == k.keyID {
+				*s = row
+			}
+		}
+	} else {
+		slog.Error("usage: load spend", "month", k.month, "err", err)
+	}
+	r.totals[k] = s
+	return s
+}
+
+// rowMonth is the month a request started in, from its timestamp.
+func rowMonth(row db.RequestRow, fallback string) string {
+	t, err := time.Parse(db.TimeFormat, row.TS)
+	if err != nil {
+		return fallback
+	}
+	return Month(t)
 }

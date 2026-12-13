@@ -50,9 +50,9 @@ func (s *Snapshot) dynamicRoute(name string) *Route {
 		m.ReasoningBudgets, m.DefaultMaxTokens = known.ReasoningBudgets, known.DefaultMaxTokens
 	}
 	for _, k := range p.Keys {
-		m.Deployments = append(m.Deployments, &Deployment{ID: fmt.Sprintf("%s#%d", name, k.Index), Model: m, Key: k, Weight: k.Weight})
+		m.Deployments = append(m.Deployments, &Deployment{ID: fmt.Sprintf("%s#%d", name, k.Index), KeyID: keyID(p, k), Model: m, Key: k, Weight: k.Weight})
 	}
 	return &Route{Name: name, Targets: m.Deployments, Implicit: true, MaxAttempts: max(2, min(len(m.Deployments), 3)),
-		BackoffBase: 200 * time.Millisecond, BackoffMax: 2 * time.Second,
+		BackoffBase: 200 * time.Millisecond, BackoffMax: 2 * time.Second, Problem: noKeys(p),
 		FallbackOn: map[string]bool{"rate_limited": true, "unavailable": true}}
 }

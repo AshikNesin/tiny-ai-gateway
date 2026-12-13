@@ -64,17 +64,28 @@ type KeyState struct {
 }
 
 // Registry holds KeyState by key id.
+//
+// Spend is for the calendar month (UTC). The month rolls over by the
+// clock, checked on every Get, so the first request of a new month is
+// admitted against a fresh budget, not last month's spend.
 type Registry struct {
-	m     sync.Map // id -> *KeyState
-	mu    sync.Mutex
-	month string // "2026-12"; spend resets when it changes
+	m        sync.Map // id -> *KeyState
+	mu       sync.Mutex
+	month    string       // "2026-12"; spend resets when it changes
+	monthEnd atomic.Int64 // unix nanoseconds when month ends; 0 = not set
+	// Now is the clock; nil means time.Now. Tests set it.
+	Now func() time.Time
 }
 
 // NewRegistry returns an empty registry.
 func NewRegistry() *Registry { return &Registry{} }
 
+// Month returns the spend month of t, in UTC ("2026-12").
+func Month(t time.Time) string { return t.UTC().Format("2006-01") }
+
 // Get returns the state for a key id, creating it on first use.
 func (r *Registry) Get(id string) *KeyState {
+	r.roll()
 	if v, ok := r.m.Load(id); ok {
 		return v.(*KeyState)
 	}
@@ -82,31 +93,60 @@ func (r *Registry) Get(id string) *KeyState {
 	return v.(*KeyState)
 }
 
+// roll starts a new month when the clock has passed the end of the
+// current one. It costs one atomic read when there is nothing to do.
+func (r *Registry) roll() {
+	now := time.Now
+	if r.Now != nil {
+		now = r.Now
+	}
+	t := now()
+	if end := r.monthEnd.Load(); end != 0 && t.UnixNano() < end {
+		return
+	}
+	r.RollMonth(Month(t))
+}
+
 // LoadSpend sets the month and seeds spend from the database at start.
 func (r *Registry) LoadSpend(month string, usd map[string]float64) {
 	r.mu.Lock()
-	r.month = month
+	r.setMonth(month)
 	r.mu.Unlock()
 	for id, v := range usd {
 		r.Get(id).Spend.Store(USDToNano(v))
 	}
 }
 
-// RollMonth resets spend counters when the calendar month changes. It
-// reports whether it did.
+// RollMonth resets spend counters when the calendar month moves forward.
+// It reports whether it did.
 func (r *Registry) RollMonth(month string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.month == month {
+	if month <= r.month { // "2026-12" < "2027-01" as text too
+		if r.monthEnd.Load() == 0 {
+			r.setMonth(r.month)
+		}
 		return false
 	}
-	r.month = month
+	r.setMonth(month)
 	r.m.Range(func(_, v any) bool { v.(*KeyState).Spend.Store(0); return true })
 	return true
 }
 
+// setMonth records month and when it ends. r.mu must be held.
+func (r *Registry) setMonth(month string) {
+	r.month = month
+	start, err := time.Parse("2006-01", month)
+	if err != nil {
+		r.monthEnd.Store(0)
+		return
+	}
+	r.monthEnd.Store(start.AddDate(0, 1, 0).UnixNano())
+}
+
 // Month returns the current spend month.
 func (r *Registry) Month() string {
+	r.roll()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.month

@@ -183,3 +183,104 @@ routes:
 		t.Fatal(err)
 	}
 }
+
+// A key that cannot be read disables its provider, not the gateway: the
+// snapshot builds, the provider says why, and requests get that reason.
+func TestUnreadableKeyDisablesProvider(t *testing.T) {
+	clearCatalogEnv(t)
+	t.Setenv("TINY_AIGW_SECRET_KEY", "")
+	f, err := Parse([]byte(`
+providers:
+  - {name: anthropic}
+  - {name: sealed, kind: openai_compatible, base_url: "https://example.com/v1", keys: ["enc:AAAA"]}
+  - {name: half, kind: openai_compatible, base_url: "https://example.com/v1", keys: ["env:NOPE_UNSET", "value:ok"]}
+models:
+  - {name: claude, provider: anthropic, upstream_model: claude-x}
+routes:
+  smart: {deployments: [{model: claude}]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Build(f, nil, nil)
+	if err != nil {
+		t.Fatalf("one unreadable key failed the whole config: %v", err)
+	}
+	if p := s.Providers["anthropic"]; p.Problem != "anthropic is disabled: ANTHROPIC_API_KEY is not set" || len(p.Keys) != 0 {
+		t.Fatalf("anthropic = %q %v", p.Problem, p.Keys)
+	}
+	if p := s.Providers["sealed"].Problem; !strings.Contains(p, "cannot decrypt stored key") {
+		t.Fatalf("sealed = %q", p)
+	}
+	if p := s.Providers["half"]; len(p.Keys) != 1 || p.Problem != "NOPE_UNSET is not set" {
+		t.Fatalf("half = %q %d keys", p.Problem, len(p.Keys))
+	}
+	for _, name := range []string{"smart", "claude", "anthropic/claude-y"} {
+		if r := s.Chain(name)[0]; len(r.Targets) != 0 || !strings.Contains(r.Problem, "ANTHROPIC_API_KEY is not set") {
+			t.Errorf("%s: problem %q, %d targets", name, r.Problem, len(r.Targets))
+		}
+	}
+	if r := s.Providers["anthropic"].Pass; !strings.Contains(r.Problem, "ANTHROPIC_API_KEY") {
+		t.Errorf("passthrough problem %q", r.Problem)
+	}
+	if got := s.Problems(); len(got) != 3 {
+		t.Errorf("problems = %v", got)
+	}
+}
+
+// A one-key provider still gets a second try on passthrough, like on the
+// unified API. Key-level cooldowns share an id across both doors.
+func TestPassthroughRetriesAndKeyIDs(t *testing.T) {
+	clearCatalogEnv(t)
+	f, _ := Parse([]byte(sample))
+	s, err := Build(f, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := s.Providers["local"].Pass.MaxAttempts; n != 2 {
+		t.Fatalf("passthrough attempts = %d, want 2", n)
+	}
+	pass := s.Providers["anthropic"].Pass.Targets[1]
+	model := s.Models["claude"].Deployments[1]
+	dyn := s.Chain("anthropic/claude-other")[0].Targets[1]
+	route := s.Routes["smart"].Targets[1]
+	for _, d := range []*Deployment{pass, model, dyn, route} {
+		if d.KeyID != "anthropic#1" {
+			t.Errorf("%s: key id %q", d.ID, d.KeyID)
+		}
+	}
+	if model.ID == dyn.ID {
+		t.Error("the breaker id should stay per model")
+	}
+}
+
+// A configured price without cache prices takes them from the catalog
+// rather than charging cache reads at the full input price.
+func TestPriceFill(t *testing.T) {
+	cat := Price{Input: 3, Output: 15, CachedInput: 0.3, CacheWrite: 3.75}
+	p := priceOf(PriceFile{InputPerMTok: 3, OutputPerMTok: 15})
+	if got := p.Fill(cat, true); got.CachedInput != 0.3 || got.CacheWrite != 3.75 {
+		t.Fatalf("filled = %+v", got)
+	}
+	if got := p.Fill(Price{}, false); got.CachedInput != 3 || got.CacheWrite != 3 {
+		t.Fatalf("no catalog = %+v", got)
+	}
+	half := 1.0
+	p = priceOf(PriceFile{InputPerMTok: 3, OutputPerMTok: 15, CachedInputPerMTok: &half})
+	if got := p.Fill(cat, true); got.CachedInput != 1 || got.CacheWrite != 3.75 {
+		t.Fatalf("configured cache price overridden: %+v", got)
+	}
+}
+
+// Deleting a built-in provider found in the environment keeps it off.
+func TestDisabledProviders(t *testing.T) {
+	clearCatalogEnv(t)
+	t.Setenv("OPENAI_API_KEY", "x")
+	s, err := Build(&File{DisabledProviders: []string{"openai"}}, nil, nil)
+	if err != nil || s.Providers["openai"] != nil {
+		t.Fatalf("disabled provider on: %v", err)
+	}
+	if err := CheckRouteName("openai/x"); err == nil {
+		t.Fatal("route name with / accepted")
+	}
+}
