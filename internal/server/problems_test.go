@@ -116,3 +116,19 @@ func TestRouteNameWithSlashRefused(t *testing.T) {
 		t.Fatalf("%d %v", code, out)
 	}
 }
+
+// GET /v1/models leaves out the models of a disabled provider: a client
+// would only get a 503 for them.
+func TestModelsListSkipsDisabledProvider(t *testing.T) {
+	t.Setenv("TINY_AIGW_TEST_UNSET_KEY", "")
+	g := newGateway(t, `
+  - {name: nokey, kind: openai_compatible, base_url: "https://example.com/v1", keys: ["env:TINY_AIGW_TEST_UNSET_KEY"]}`)
+	if code, out := g.adminCall(t, "PUT", "/api/config/models/ghosty",
+		`{"version":1,"model":{"provider":"nokey","upstream_model":"x"}}`); code != 200 {
+		t.Fatalf("add model: %d %v", code, out)
+	}
+	_, b := g.do(t, "GET", "/v1/models", g.key, "")
+	if strings.Contains(b, "ghosty") || strings.Contains(b, "nokey/") {
+		t.Fatalf("disabled provider listed: %s", b)
+	}
+}

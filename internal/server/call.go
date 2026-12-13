@@ -68,6 +68,15 @@ func (c *call) setRequestID(w http.ResponseWriter) {
 	h.Set("Request-Id", c.row.ID)
 }
 
+// usd formats dollars with cents, or in full below a cent ($0.001), so
+// a tiny test budget does not read as $0.00.
+func usd(v float64) string {
+	if v > 0 && v < 0.01 {
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	}
+	return strconv.FormatFloat(v, 'f', 2, 64)
+}
+
 // rejection is a refusal before any upstream call.
 type rejection struct {
 	status     int
@@ -218,7 +227,7 @@ func (c *call) admit(bodyLen int, maxTokens *int) *rejection {
 		y, m, _ := now.UTC().Date()
 		reset := time.Date(y, m+1, 1, 0, 0, 0, 0, time.UTC)
 		rj := reject(http.StatusTooManyRequests, "insufficient_quota", fmt.Sprintf(
-			"monthly budget $%.2f used up; resets %s", k.BudgetUSD, reset.Format("2006-01-02")))
+			"monthly budget $%s used up; resets %s", usd(k.BudgetUSD), reset.Format("2006-01-02")))
 		rj.final = true
 		return rj
 	}

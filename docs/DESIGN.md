@@ -164,7 +164,7 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `POST /v1/chat/completions` | data | Unified mode. OpenAI-shaped request, any provider, streaming or not. |
 | `POST /v1/messages` | data | Unified mode in Anthropic's format (ADR-0019), for Claude Code and the Anthropic SDKs. Any provider; Anthropic models get the body forwarded unchanged. Errors use Anthropic's error shape. |
 | `POST /v1/embeddings` | data | Unified embeddings for OpenAI-compatible upstreams. |
-| `GET /v1/models` | data | Routes and models the calling key may use, then `provider/model` for each model the pricing catalog knows on an enabled provider (other `provider/model` names work too). |
+| `GET /v1/models` | data | Routes and models the calling key may use, then `provider/model` for each model the pricing catalog knows on an enabled provider (other `provider/model` names work too). Models of a provider disabled by a key it cannot read are left out. |
 | `/v1/*` (anything else) | data | 405 for a known path with the wrong method, otherwise 404 naming the four unified routes and the passthrough prefix. Without it, `/v1/responses` would be read as a provider named `v1`. |
 | `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). `openai`, `anthropic` and `gemini` also work as aliases for the first configured provider of that kind. |
 | `GET /health` | data, admin | Liveness check (`/health` and `/admin/health`). |

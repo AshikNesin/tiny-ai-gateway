@@ -114,8 +114,14 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	}
 	data := []model{}
 	seen := map[string]bool{}
+	// A model whose provider is disabled (its key cannot be read) is left
+	// out: a client would only get a 503 for it.
+	disabled := func(id string) bool {
+		rs := snap.Chain(id)
+		return len(rs) > 0 && len(rs[0].Targets) == 0 && rs[0].Problem != ""
+	}
 	add := func(id, owner string) bool {
-		if seen[id] || !c.allows(id) {
+		if seen[id] || !c.allows(id) || disabled(id) {
 			return false
 		}
 		seen[id] = true
@@ -147,6 +153,9 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	var wg sync.WaitGroup
 	for i, p := range provs {
 		if k.Models != nil && !k.Models["*"] && !k.Models[p+"/*"] && len(bare) == 0 {
+			continue
+		}
+		if len(snap.Providers[p].Keys) == 0 { // disabled: no key to ask with
 			continue
 		}
 		wg.Go(func() { lists[i] = s.listedModels(r.Context(), snap.Providers[p]) })
