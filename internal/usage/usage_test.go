@@ -145,3 +145,43 @@ func TestBodies(t *testing.T) {
 		t.Fatal("a body reached the log line")
 	}
 }
+
+// A request that started in November but is written after midnight is
+// booked under November, and December starts from zero spend.
+func TestMonthRollover(t *testing.T) {
+	d, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 30, 23, 59, 59, 0, time.UTC)
+	lim := &limits.Registry{Now: func() time.Time { return now }}
+	r := New(Options{DB: d, Limits: lim, Interval: time.Hour})
+	if err := r.LoadSpend("2026-11"); err != nil {
+		t.Fatal(err)
+	}
+	nov := now.Format(db.TimeFormat)
+	for _, id := range []string{"a", "a2"} {
+		lim.Get("k").Spend.Add(limits.USDToNano(1)) // what finish does before Submit
+		r.flush([]entry{{row: db.RequestRow{ID: id, TS: nov, KeyID: "k", InputTokens: 1, CostUSD: 1}}})
+	}
+
+	// Midnight. The last November request finishes and is written now.
+	now = now.Add(2 * time.Second)
+	if lim.Get("k").Spend.Load() != 0 {
+		t.Fatal("December admission sees November's spend")
+	}
+	r.flush([]entry{{row: db.RequestRow{ID: "b", TS: nov, KeyID: "k", InputTokens: 1, CostUSD: 0.5}}})
+	rows, _ := d.LoadSpend("2026-11")
+	if len(rows) != 1 || rows[0].CostUSD != 2.5 || rows[0].Requests != 3 {
+		t.Fatalf("November = %+v", rows)
+	}
+	if rows, _ := d.LoadSpend("2026-12"); len(rows) != 0 {
+		t.Fatalf("December got November's batch: %+v", rows)
+	}
+	// A December request goes to December, from zero.
+	lim.Get("k").Spend.Add(limits.USDToNano(0.25))
+	r.flush([]entry{{row: db.RequestRow{ID: "c", TS: now.Format(db.TimeFormat), KeyID: "k", InputTokens: 1, CostUSD: 0.25}}})
+	if rows, _ := d.LoadSpend("2026-12"); len(rows) != 1 || rows[0].CostUSD != 0.25 || rows[0].Requests != 1 {
+		t.Fatalf("December = %+v", rows)
+	}
+}
