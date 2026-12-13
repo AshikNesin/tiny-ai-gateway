@@ -52,10 +52,15 @@ func expandProviders(f *File) []ProviderFile {
 			if pf.BaseURL == "" && pf.Kind == k.Kind {
 				pf.BaseURL = k.BaseURL
 			}
-			if len(pf.Keys) == 0 {
-				if ref, ok := k.envKey(); ok {
-					pf.Keys = []KeyRefFile{{Ref: ref, Weight: 1}}
+			if len(pf.Keys) == 0 && pf.BaseURL == k.BaseURL {
+				// Its key variable, or the first one named so that an
+				// unset variable shows up as the provider's problem
+				// instead of requests going out with no key.
+				ref, ok := k.envKey()
+				if !ok {
+					ref = "env:" + k.Env[0]
 				}
+				pf.Keys = []KeyRefFile{{Ref: ref, Weight: 1}}
 			}
 		}
 		defined[pf.Name] = true
@@ -71,7 +76,7 @@ func expandProviders(f *File) []ProviderFile {
 	slices.Sort(names)
 	for _, n := range names {
 		k := Catalog[n]
-		if defined[n] {
+		if defined[n] || slices.Contains(f.DisabledProviders, n) {
 			continue
 		}
 		if ref, ok := k.envKey(); ok {

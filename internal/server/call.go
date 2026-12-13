@@ -256,7 +256,8 @@ func (s *Server) cost(provider, upstream string, m *config.Model, u schema.Usage
 		return u.CostUSD, PriceProvider
 	}
 	if m != nil && m.Price.IsSet() {
-		return usage.Cost(u, m.Price), PriceConfig
+		// Cache prices the config left out come from the catalog.
+		return usage.Cost(u, m.Price.Fill(s.prices.Lookup(provider, upstream))), PriceConfig
 	}
 	if p, ok := s.prices.Lookup(provider, upstream); ok {
 		return usage.Cost(u, p), PriceModelsDev

@@ -48,6 +48,31 @@ func (p *Pool) ClientFor(pr *config.Provider) *http.Client {
 	return c
 }
 
+// Keep drops the clients that snapshot s does not use, after a reload
+// changed a provider's network settings or removed it. Their idle
+// connections are closed; requests still running on them finish.
+func (p *Pool) Keep(s *config.Snapshot) {
+	used := map[*http.Client]bool{}
+	for _, pr := range s.Providers {
+		used[pr.Client] = true
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for k, c := range p.clients {
+		if !used[c] {
+			c.CloseIdleConnections()
+			delete(p.clients, k)
+		}
+	}
+}
+
+// Len returns how many clients the pool holds.
+func (p *Pool) Len() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.clients)
+}
+
 // NewClient builds a client with its own connection pool.
 //
 // There is deliberately no http.Client.Timeout: it would cut a healthy

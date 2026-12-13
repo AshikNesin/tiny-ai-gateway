@@ -55,8 +55,17 @@ func Import(d *db.DB, yamlDoc []byte, replace bool, from string) (int64, error) 
 	if expect > 0 && !replace {
 		return 0, ErrAlreadyConfigured
 	}
+	// Compile checks structure only: a key that cannot be read in this
+	// shell (a variable not set here, another TINY_AIGW_SECRET_KEY) is a
+	// provider problem, not an error, so an export from one machine
+	// imports on another.
 	if _, err := Compile(d, f, nil); err != nil {
 		return 0, fmt.Errorf("invalid config:\n%w", err)
+	}
+	for name := range f.Routes {
+		if err := CheckRouteName(name); err != nil {
+			return 0, fmt.Errorf("invalid config:\n%w", err)
+		}
 	}
 	rows, err := ToRows(f)
 	if err != nil {

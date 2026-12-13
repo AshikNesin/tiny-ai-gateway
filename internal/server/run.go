@@ -51,6 +51,12 @@ func (s *Server) run(ctx context.Context, c *call, chain []*config.Route, ok fun
 			if d == nil && n > 0 {
 				d = s.health.Pick(rt.Targets, nil, ok, now) // the only healthy one may be one already tried
 			}
+			if d == nil && len(rt.Targets) == 0 && rt.Problem != "" {
+				// A disabled provider (its key cannot be read): say why.
+				last = &schema.UpstreamError{Status: http.StatusServiceUnavailable, Class: schema.ClassUnavailable,
+					Message: rt.Name + " is not available: " + rt.Problem}
+				break
+			}
 			if d == nil && ok != nil && !anySupports(rt.Targets, ok) {
 				// Not an outage: no deployment of this route can do what
 				// was asked (images to a text-only model, for example).
@@ -70,7 +76,7 @@ func (s *Server) run(ctx context.Context, c *call, chain []*config.Route, ok fun
 			if c.row.Route == "" || ri > 0 {
 				c.row.Route = rt.Name
 			}
-			committed, err := try(ctx, d, s.health.Get(d.ID))
+			committed, err := try(ctx, d, s.health.For(d))
 			outcome := "ok"
 			if err != nil {
 				outcome = err.Class.String()

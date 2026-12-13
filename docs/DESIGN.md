@@ -685,7 +685,11 @@ stateDiagram-v2
 Only failures that say something about the deployment count: 5xx, 529,
 timeouts, connect errors. A 400 is the client's fault. A 429 triggers a
 cooldown (its `Retry-After`, else 5 s), and a 401 or 403 from the provider a
-five-minute cooldown for that key; both are separate from the breaker. The
+five-minute cooldown for that key; both are separate from the breaker.
+Cooldowns belong to the provider key (`anthropic#0`), shared by every model
+on it and by passthrough, so a key refused on one door is skipped on the
+other; the breaker stays per model and key. Entries idle for an hour with no
+failure state are pruned. The
 breaker's state sits behind a small mutex: it changes only when an attempt
 finishes, and a mutex is easier to read correctly than atomics.
 (Planned: a failure rate over a time window. Built: consecutive failures,
@@ -880,7 +884,7 @@ tiny-ai-gateway/
     provider/          Adapter interface; openai.go, anthropic.go, gemini.go; tap.go (passthrough usage)
     sse/               incremental SSE reader and writer (fuzzed)
     upstream/          per-provider clients, SSRF-safe dialer, header/idle/total timeouts
-    reliability/       breaker and cooldown per deployment, weighted pick, backoff, retry budget
+    reliability/       breaker per deployment, cooldown per provider key, weighted pick, backoff, retry budget
     limits/            GCRA buckets, concurrency, spend per key
     usage/             cost, the async request log and SQLite writer
     pricing/           models.dev list prices: built-in models.json, lookup, optional refresh
