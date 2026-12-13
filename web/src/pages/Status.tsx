@@ -22,6 +22,13 @@ function HealthBadge({ h }: { h: DeploymentHealth }) {
         <StatusBadge status="pending" label="cooling down" />
       </span>
     );
+  // Still in use, but its last attempts failed: say so before it gets paused.
+  if (h.consecutive_failures > 0)
+    return (
+      <span title={`The last ${h.consecutive_failures} attempts failed; it is paused after 5 in a row`}>
+        <StatusBadge status="warning" label="degraded" />
+      </span>
+    );
   return <StatusBadge status="success" label="ok" />;
 }
 
@@ -48,8 +55,9 @@ export function StatusPage() {
         <div>
           <h2 className="text-base font-semibold">Deployments</h2>
           <Text variant="meta">
-            A deployment is one model on one provider. After 5 failures in a row the gateway pauses
-            it for a while and uses fallbacks.
+            A deployment is one model on one provider. Counts are attempts, not requests: a request
+            the gateway retried after a provider error counts once per try. After 5 failures in a
+            row the gateway pauses the deployment for a while and uses fallbacks.
           </Text>
         </div>
         <TableCard
@@ -62,8 +70,8 @@ export function StatusPage() {
           columns={[
             { header: "Deployment", cell: ([id]) => deploymentName(id), className: "font-medium" },
             { header: "State", cell: ([, h]) => <HealthBadge h={h} /> },
-            { header: "Requests", cell: ([, h]) => num(h.requests), className: "text-right tabular-nums" },
-            { header: "Errors", cell: ([, h]) => num(h.errors), className: "text-right tabular-nums" },
+            { header: "Attempts", cell: ([, h]) => num(h.requests), className: "text-right tabular-nums" },
+            { header: "Failed", cell: ([, h]) => num(h.errors), className: "text-right tabular-nums" },
             {
               header: "Failures in a row",
               cell: ([, h]) => h.consecutive_failures || 0,

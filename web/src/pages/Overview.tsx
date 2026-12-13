@@ -17,10 +17,13 @@ import { Text } from "@groot/ui/typography";
 import { cn } from "@groot/ui/lib/utils";
 import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { Choice } from "@/components/Choice";
+import { Snippet } from "@/components/Snippet";
+import { KEY_PLACEHOLDER } from "@/pages/Connect";
+import { baseURL, exampleModel } from "@/lib/snippets";
 import { TableCard } from "@/components/TableCard";
 import { TILE } from "@/components/tile";
 import { useConfig, useKeys, useRequests, useUsage } from "@/lib/api";
-import { keyLabel, num, usd } from "@/lib/format";
+import { costText, keyLabel, msNum, num } from "@/lib/format";
 import type { UsageRow } from "@/lib/types";
 
 const GROUPS = ["model", "key", "provider", "route", "day"];
@@ -45,12 +48,13 @@ export function Overview() {
   const stats = [
     { label: "Requests", value: num(total.req), icon: <Send className="size-3.5" /> },
     {
-      label: "Errors",
-      value: total.req ? `${((100 * total.err) / total.req).toFixed(1)}%` : "—",
+      // Every status of 400 and up, the client's own mistakes included.
+      label: "Non-2xx",
+      value: total.req ? `${((100 * total.err) / total.req).toFixed(1)}%` : "–",
       icon: <TriangleAlert className="size-3.5" />,
     },
     { label: "Tokens", value: num(total.tok), icon: <Coins className="size-3.5" /> },
-    { label: "Cost", value: usd(total.cost), icon: <CircleDollarSign className="size-3.5" /> },
+    { label: "Cost", value: costText(total.cost), icon: <CircleDollarSign className="size-3.5" /> },
   ];
 
   const groupLabel = (r: UsageRow) => {
@@ -65,7 +69,8 @@ export function Overview() {
       description="Traffic through the gateway. Refreshes every 5 seconds."
       maxWidth="6xl"
       actions={
-        <>
+        // Full width on a phone, so the controls wrap below the title instead of squeezing it.
+        <div className="flex w-[calc(100vw-2rem)] gap-2 sm:w-auto">
           <Choice label="Since" value={since} onChange={setSince} options={[["1h", "last hour"], ["24h", "last 24 hours"], ["7d", "last 7 days"], ["30d", "last 30 days"]]} className="w-36" />
           <Choice
             label="Group by"
@@ -74,7 +79,7 @@ export function Overview() {
             options={GROUPS.map((g) => [g, `by ${g}`])}
             className="w-32"
           />
-        </>
+        </div>
       }
     >
       <GetStarted />
@@ -101,13 +106,13 @@ export function Overview() {
         columns={[
           { header: group[0].toUpperCase() + group.slice(1), cell: groupLabel, className: "font-medium" },
           { header: "Requests", cell: (r) => num(r.requests), className: "text-right tabular-nums" },
-          { header: "Errors", cell: (r) => num(r.errors), className: "text-right tabular-nums" },
+          { header: "Non-2xx", cell: (r) => num(r.errors), className: "text-right tabular-nums" },
           { header: "Input tokens", cell: (r) => num(r.input_tokens), className: "text-right tabular-nums" },
           { header: "Output tokens", cell: (r) => num(r.output_tokens), className: "text-right tabular-nums" },
-          { header: "Cost", cell: (r) => usd(r.cost_usd), className: "text-right tabular-nums" },
+          { header: "Cost", cell: (r) => costText(r.cost_usd), className: "text-right tabular-nums" },
           {
             header: "Avg TTFT",
-            cell: (r) => `${num(Math.round(r.avg_ttft_ms))} ms`,
+            cell: (r) => (r.avg_ttft_ms ? `${msNum(r.avg_ttft_ms)} ms` : "–"),
             className: "text-right tabular-nums",
           },
         ]}
@@ -116,7 +121,19 @@ export function Overview() {
   );
 }
 
-/** The first-run checklist, shown until every step is done. */
+/** A first request to paste into a terminal. */
+const curlFor = (model: string) =>
+  [
+    `curl ${baseURL()}/v1/chat/completions \\`,
+    `  -H "Authorization: Bearer ${KEY_PLACEHOLDER}" \\`,
+    `  -H "Content-Type: application/json" \\`,
+    `  -d '{"model": "${model}", "messages": [{"role": "user", "content": "Hello"}]}'`,
+  ].join("\n");
+
+/**
+ * The first-run checklist, shown until every step is done: traffic alone
+ * does not hide it while a step is still open.
+ */
 function GetStarted() {
   const { data: cfg } = useConfig();
   const { data: gatewayKeys } = useKeys(true);
@@ -128,19 +145,21 @@ function GetStarted() {
       done: cfg.providers.length > 0,
       title: "Connect a provider",
       help: "Set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY before starting, or add one here (a local Ollama works too).",
-      action: { label: "Add provider", to: "/settings/providers?add=1" },
+      action: { label: "Add provider", to: "/providers?add=1" },
     },
     {
       done: gatewayKeys.some((k) => !k.revoked_at),
       title: "Create a key for your app",
       help: "Apps use a gateway key in place of the provider's key.",
-      action: { label: "Create a key", to: "/settings/keys?add=1" },
+      action: { label: "Create a key", to: "/keys?add=1" },
     },
     {
-      done: recent.some((r) => r.key_id !== "admin"),
-      title: "Send a request",
-      help: "Point a coding agent or app at the gateway: pick it on the Connect page and copy the steps.",
-      action: { label: "Connect an app", to: "/settings/connect" },
+      // The playground and the Models page's Test button do not count: an app has to.
+      done: recent.some((r) => r.mode !== "playground" && r.mode !== "admin_test" && r.key_id !== "admin"),
+      title: "Send a request from an app",
+      help: "Run this with the key you created in place of the placeholder (a key is shown only once, when it is created). Or pick a coding agent on the Connect page and copy its steps.",
+      snippet: curlFor(exampleModel(cfg)),
+      action: { label: "Connect an app", to: "/connect" },
     },
   ];
   if (steps.every((s) => s.done)) return null;
@@ -160,7 +179,7 @@ function GetStarted() {
               ) : (
                 <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               )}
-              <div className="min-w-0 space-y-1.5">
+              <div className="min-w-0 flex-1 space-y-1.5">
                 <p className={cn("text-sm font-medium", s.done && "text-muted-foreground line-through")}>
                   {s.title}
                 </p>
@@ -169,6 +188,7 @@ function GetStarted() {
                     <Text variant="meta" className="block">
                       {s.help}
                     </Text>
+                    {"snippet" in s && s.snippet && <Snippet text={s.snippet} />}
                     {s.action && (
                       <Button asChild size="sm">
                         <Link to={s.action.to}>{s.action.label}</Link>

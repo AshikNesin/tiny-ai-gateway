@@ -6,6 +6,7 @@ import { Text } from "@groot/ui/typography";
 import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { describeError, useAction } from "@groot/shell/lib/feedback";
 import { toast } from "sonner";
+import { SetupFlow } from "@/components/SetupFlow";
 import { TableCard } from "@/components/TableCard";
 import { ModelDialog, safeName } from "@/components/ModelDialog";
 import { configChanged, gw, useConfig } from "@/lib/api";
@@ -32,7 +33,7 @@ export function Models() {
   const add = () => {
     if (!cfg?.providers.length) {
       toast.info("Add a provider first", { description: "A model belongs to a provider." });
-      navigate("/settings/providers?add=1");
+      navigate("/providers?add=1");
       return;
     }
     setEditing({ isNew: true });
@@ -51,6 +52,7 @@ export function Models() {
       actions={addButton}
       maxWidth="6xl"
     >
+      <SetupFlow current="models" />
       <TableCard
         rows={cfg?.models}
         rowKey={(m) => m.name}

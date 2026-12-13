@@ -50,7 +50,7 @@ export function Connect() {
     >
       <Text variant="meta" className="block">
         Replace <span className="font-mono">{KEY_PLACEHOLDER}</span> with a key from the{" "}
-        <Link to="/settings/keys" className="text-primary hover:underline">
+        <Link to="/keys" className="text-primary hover:underline">
           Keys
         </Link>{" "}
         page.

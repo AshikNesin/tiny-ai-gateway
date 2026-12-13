@@ -1,10 +1,16 @@
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { CircleCheck, CircleX, Loader2, Plus, RefreshCw, Server, X } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { CircleCheck, CircleX, Loader2, MoreHorizontal, Plus, RefreshCw, Server, TriangleAlert, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Badge } from "@groot/ui/badge";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@groot/ui/alert";
 import { Button } from "@groot/ui/button";
 import { Checkbox } from "@groot/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@groot/ui/dropdown-menu";
 import { Field } from "@groot/ui/form";
 import { Input } from "@groot/ui/input";
 import { Text } from "@groot/ui/typography";
@@ -13,6 +19,7 @@ import { useAction } from "@groot/shell/lib/feedback";
 import { Choice } from "@/components/Choice";
 import { ConfigDialog } from "@/components/ConfigDialog";
 import { ModelDialog } from "@/components/ModelDialog";
+import { SetupFlow } from "@/components/SetupFlow";
 import { TableCard } from "@/components/TableCard";
 import { configChanged, gw, keys as queryKeys, useConfig, useProviderModels } from "@/lib/api";
 import type { ConfigAll, Provider, ProviderKeyInput } from "@/lib/types";
@@ -25,6 +32,8 @@ export function Providers() {
   // The provider whose models are being picked, and whether it was just added.
   const [picking, setPicking] = useState<{ name: string; added: boolean } | null>(null);
   const adding = params.has("add");
+  // A provider just added (and its models picked or skipped): say what comes next.
+  const [ready, setReady] = useState<string | null>(null);
 
   const remove = useAction((name: string) => gw.remove(cfg!.version, "providers", name), {
     confirm: (name) => ({ title: `Delete ${name}?`, confirmLabel: "Delete", destructive: true }),
@@ -48,6 +57,24 @@ export function Providers() {
       actions={addButton}
       maxWidth="6xl"
     >
+      <SetupFlow current="providers" />
+      {ready && (
+        <Alert>
+          <CircleCheck className="text-success" />
+          <AlertTitle>{ready} is ready</AlertTitle>
+          <AlertDescription>
+            Apps can call any of its models as {ready}/model-name. Next, create a key for your app.
+          </AlertDescription>
+          <AlertAction className="flex gap-1">
+            <Button asChild size="sm">
+              <Link to="/keys?add=1">Create a key</Link>
+            </Button>
+            <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => setReady(null)}>
+              <X />
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
       <TableCard
         rows={cfg?.providers}
         rowKey={(p) => p.name}
@@ -61,48 +88,78 @@ export function Providers() {
           action: addButton,
         }}
         columns={[
-          { header: "Name", cell: (p) => p.name, className: "font-medium" },
-          { header: "API format", cell: (p) => p.kind },
-          { header: "URL", cell: (p) => <span className="font-mono text-xs">{p.base_url}</span> },
           {
-            header: "Keys",
-            cell: (p) =>
-              p.keys.map((k) => k.label + (k.weight && k.weight > 1 ? ` ×${k.weight}` : "")).join(", ") ||
-              "none",
-          },
-          {
-            header: "From",
-            cell: (p) => (
-              <Badge variant="outline">{p.source === "environment" ? "environment variable" : "saved"}</Badge>
-            ),
-          },
-          { header: "Key", cell: (p) => <KeyCheck name={p.name} />, className: "whitespace-nowrap" },
-          { header: "Used by", cell: (p) => p.used_by.join(", ") || "—" },
-          {
-            header: "",
-            className: "text-right whitespace-nowrap",
+            header: "Name",
             cell: (p) => (
               <>
-                <Button variant="ghost" size="sm" onClick={() => setPicking({ name: p.name, added: false })}>
-                  Add models
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => setEditing(p)}>
-                  {p.source === "environment" ? "Customize" : "Edit"}
-                </Button>
-                {p.source === "saved" && !p.used_by.length && (
-                  <Button variant="ghost" size="sm" onClick={() => void remove.run(p.name)}>
-                    Delete
-                  </Button>
-                )}
+                <span className="font-medium">{p.name}</span>
+                <span className="block text-xs text-muted-foreground">{p.kind}</span>
               </>
+            ),
+          },
+          {
+            header: "URL and keys",
+            className: "max-w-72",
+            cell: (p) => (
+              <>
+                <span className="block truncate font-mono text-xs" title={p.base_url}>
+                  {p.base_url}
+                </span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {p.source === "environment" ? "from the environment: " : ""}
+                  {p.keys.map((k) => k.label + (k.weight && k.weight > 1 ? ` ×${k.weight}` : "")).join(", ") ||
+                    "no key"}
+                </span>
+              </>
+            ),
+          },
+          {
+            header: "Status",
+            cell: (p) => (p.problem ? <Problem text={p.problem} /> : <KeyCheck name={p.name} />),
+            className: "whitespace-nowrap",
+          },
+          { header: "Used by", cell: (p) => p.used_by.join(", ") || "—", className: "max-w-48 truncate" },
+          {
+            header: <span className="sr-only">Actions</span>,
+            className: "w-10 text-right",
+            cell: (p) => (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${p.name}`}>
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setPicking({ name: p.name, added: false })}>
+                    Add models
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setEditing(p)}>
+                    {p.source === "environment" ? "Customize" : "Edit"}
+                  </DropdownMenuItem>
+                  {p.source === "saved" && (
+                    <DropdownMenuItem
+                      variant="destructive"
+                      disabled={p.used_by.length > 0}
+                      title={p.used_by.length ? `Used by ${p.used_by.join(", ")}` : undefined}
+                      onSelect={() => void remove.run(p.name)}
+                    >
+                      Delete
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             ),
           },
         ]}
       />
+      {cfg && <AutoProviders />}
       {cfg && adding && (
         <ProviderDialog
           cfg={cfg}
-          onSaved={(name) => setPicking({ name, added: true })}
+          onSaved={(name) => {
+            setReady(null);
+            setPicking({ name, added: true });
+          }}
           onClose={() => setParams({}, { replace: true })}
         />
       )}
@@ -115,15 +172,61 @@ export function Providers() {
           intro={
             picking.added
               ? {
-                  title: `Pick models for ${picking.name}`,
-                  description: `${picking.name} is saved. Pick the models apps may call, or skip and add them later.`,
+                  title: "Add short names and prices (optional)",
+                  description: `${picking.name} is saved. Apps can call any ${picking.name}/model already; add one here only to give it a short name, a price or a place in a route.`,
                 }
               : undefined
           }
-          onClose={() => setPicking(null)}
+          onClose={() => {
+            if (picking.added) setReady(picking.name);
+            setPicking(null);
+          }}
         />
       )}
     </PageLayout>
+  );
+}
+
+/** The gateway cannot use the provider at all, such as a key it cannot decrypt. */
+function Problem({ text }: { text: string }) {
+  return (
+    <span className="inline-flex max-w-56 items-center gap-1.5 text-warning" title={text}>
+      <TriangleAlert className="size-3.5 shrink-0" />
+      <span className="truncate">{text}</span>
+    </span>
+  );
+}
+
+/**
+ * The switch for built-in providers: each one (anthropic, openai, …) whose key
+ * variable is set turns on by itself unless this is off.
+ */
+function AutoProviders() {
+  const { data: cfg } = useConfig();
+  const toggle = useAction(
+    (on: boolean) => gw.saveSettings(cfg!.version, { ...cfg!.settings, auto_providers: on ? undefined : false }),
+    {
+      success: "Saved",
+      errorTitle: "Could not save the setting",
+      fallback: "Unable to save the setting",
+      invalidate: configChanged,
+    },
+  );
+  if (!cfg) return null;
+  const vars = cfg.catalog.map((c) => c.env).join(", ");
+  return (
+    <label className="flex items-start gap-2 text-sm">
+      <Checkbox
+        className="mt-0.5"
+        checked={cfg.settings.auto_providers !== false}
+        disabled={toggle.isPending}
+        onCheckedChange={(v) => void toggle.run(v === true)}
+      />
+      <span>
+        Turn on each built-in provider whose key variable is set
+        <span className="block text-xs text-muted-foreground">{vars}</span>
+      </span>
+    </label>
   );
 }
 
@@ -146,9 +249,9 @@ function KeyCheck({ name }: { name: string }) {
   return (
     <span className="inline-flex items-center gap-1.5">
       {ok ? (
-        <span className="inline-flex items-center gap-1.5 text-success">
+        <span className="inline-flex items-center gap-1.5 text-success" title="The key works: the provider listed its models">
           <CircleCheck className="size-3.5" />
-          {list.data!.models.length} models
+          {list.data!.models.length === 1 ? "1 model" : `${list.data!.models.length} models`}
         </span>
       ) : (
         <span className="inline-flex max-w-56 items-center gap-1.5 text-destructive" title={why}>

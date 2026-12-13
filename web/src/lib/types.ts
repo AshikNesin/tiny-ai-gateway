@@ -103,6 +103,8 @@ export interface Provider {
   timeouts: Record<string, unknown>;
   source: "environment" | "saved";
   used_by: string[];
+  /** Why the gateway cannot use this provider (a missing or undecryptable key); absent when fine. */
+  problem?: string;
 }
 
 export interface Price {

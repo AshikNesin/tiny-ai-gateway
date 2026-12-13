@@ -11,6 +11,7 @@ import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { useAction } from "@groot/shell/lib/feedback";
 import { Choice } from "@/components/Choice";
 import { ConfigDialog, numberOrUndefined } from "@/components/ConfigDialog";
+import { SetupFlow } from "@/components/SetupFlow";
 import { TableCard } from "@/components/TableCard";
 import { configChanged, gw, useConfig } from "@/lib/api";
 import type { ConfigAll, RouteEntry } from "@/lib/types";
@@ -35,7 +36,7 @@ export function Routes() {
   const add = () => {
     if (!cfg?.models.length) {
       toast.info("Add a model first", { description: "A route is made of saved models." });
-      navigate("/settings/models");
+      navigate("/models");
       return;
     }
     setEditing({});
@@ -54,6 +55,7 @@ export function Routes() {
       actions={addButton}
       maxWidth="6xl"
     >
+      <SetupFlow current="routes" />
       <TableCard
         rows={cfg?.routes}
         rowKey={(r) => r.name}
