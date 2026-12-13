@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Plus, Square, X } from "lucide-react";
+import { ArrowUpRight, Plus, RotateCcw, Square, X } from "lucide-react";
 import { Button } from "@groot/ui/button";
 import { Checkbox } from "@groot/ui/checkbox";
 import { Input } from "@groot/ui/input";
@@ -12,13 +12,14 @@ import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { Choice } from "@/components/Choice";
 import { Snippet } from "@/components/Snippet";
 import { KEY_PLACEHOLDER } from "@/pages/Connect";
-import { useConfig } from "@/lib/api";
+import { useConfig, useKeys } from "@/lib/api";
 import { modelChoices } from "@/lib/snippets";
 import {
   buildRequest,
   DEFAULT_PARAMS,
   requestCode,
   runChat,
+  STOPPED,
   type CodeLang,
   type Params,
   type PlaygroundMessage,
@@ -31,6 +32,8 @@ const STORE = "tiny-aigw.playground";
 
 interface Saved {
   model: string;
+  /** The key id to run as; empty is the admin (no allowlist or limits). */
+  asKey: string;
   system: string;
   messages: PlaygroundMessage[];
   params: Params;
@@ -61,6 +64,9 @@ export function Playground() {
   const names = modelChoices(cfg);
   const [saved] = useState(load);
   const [model, setModel] = useState(saved.model ?? "");
+  const [asKey, setAsKey] = useState(saved.asKey ?? "");
+  const { data: gatewayKeys } = useKeys();
+  const liveKeys = useMemo(() => (gatewayKeys ?? []).filter((k) => !k.revoked_at), [gatewayKeys]);
   const [system, setSystem] = useState(saved.system ?? "");
   const [messages, setMessages] = useState<PlaygroundMessage[]>(
     saved.messages?.length ? saved.messages : [blank()],
@@ -79,11 +85,11 @@ export function Playground() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORE, JSON.stringify({ model, system, messages, params } satisfies Saved));
+      localStorage.setItem(STORE, JSON.stringify({ model, asKey, system, messages, params } satisfies Saved));
     } catch {
       // Private window or storage full: the page still works, it just forgets.
     }
-  }, [model, system, messages, params]);
+  }, [model, asKey, system, messages, params]);
 
   // Stop a running request when the page goes away.
   useEffect(() => () => abort.current?.abort(), []);
@@ -112,10 +118,18 @@ export function Playground() {
           ),
         ),
       ctl.signal,
+      // A key revoked since it was picked: fall back to the admin.
+      liveKeys.some((k) => k.id === asKey) ? asKey : "",
     );
     abort.current = null;
     setRunning(false);
     setResult(res);
+    if (res.error && res.error !== STOPPED) {
+      // A failed answer is not part of the conversation: drop it and leave
+      // the conversation as it was, so Retry sends exactly the same thing.
+      setMessages((ms) => ms.filter((m) => m.id !== reply.id));
+      return;
+    }
     const next = blank();
     focusId.current = next.id;
     setMessages((ms) => [
@@ -123,7 +137,7 @@ export function Playground() {
       ...ms.filter((m) => m.id !== reply.id || m.content !== "" || m.reasoning !== ""),
       next,
     ]);
-  }, [body, canSend, sent]);
+  }, [asKey, body, canSend, liveKeys, sent]);
 
   // ⌘↵ (Ctrl+Enter elsewhere) sends from anywhere on the page.
   useEffect(() => {
@@ -159,7 +173,17 @@ export function Playground() {
       description="Send a conversation to any model through the gateway and watch the answer arrive."
       maxWidth="7xl"
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Label htmlFor="playground-as" className="text-muted-foreground">
+            As key
+          </Label>
+          <Choice
+            id="playground-as"
+            value={liveKeys.some((k) => k.id === asKey) ? asKey : "admin"}
+            onChange={(v) => setAsKey(v === "admin" ? "" : v)}
+            options={[["admin", "admin (no limits)"], ...liveKeys.map((k): [string, string] => [k.id, k.name])]}
+            className="w-44"
+          />
           <Label htmlFor="playground-model" className="text-muted-foreground">
             Model
           </Label>
@@ -171,7 +195,7 @@ export function Playground() {
             placeholder="provider/model"
             autoComplete="off"
             spellCheck={false}
-            className="w-72 font-mono text-xs"
+            className="w-full font-mono text-xs sm:w-72"
           />
           <datalist id="playground-models">
             {names.map((n) => (
@@ -205,7 +229,7 @@ export function Playground() {
               />
             ))}
           </div>
-          {result && <ResultLine result={result} />}
+          {result && <ResultLine result={result} onRetry={canSend ? () => void submit() : undefined} />}
           <div className="flex items-center gap-2 border-t p-3">
             <Button variant="outline" size="icon" onClick={add} disabled={running} aria-label="Add message">
               <Plus />
@@ -432,18 +456,24 @@ function NumberField({
 
 const ms = (n: number) => (n < 1000 ? `${n} ms` : `${(n / 1000).toFixed(1)} s`);
 
-/** Timing, tokens and a link to the request's row, or what went wrong. */
-function ResultLine({ result: r }: { result: RunResult }) {
+/** Timing, tokens and a link to the request's row, or what went wrong (with Retry). */
+function ResultLine({ result: r, onRetry }: { result: RunResult; onRetry?: () => void }) {
+  const failed = !!r.error && r.error !== STOPPED;
   const u = r.usage;
   const reasoning = u?.completion_tokens_details?.reasoning_tokens;
   return (
     <div
       className={cn(
         "flex flex-wrap items-center gap-x-4 gap-y-1 border-t px-4 py-2 text-xs text-muted-foreground",
-        r.error && r.error !== "Stopped" && "text-destructive",
+        failed && "text-destructive",
       )}
     >
       {r.error && <span className="min-w-0 break-words">{r.error}</span>}
+      {failed && onRetry && (
+        <Button variant="outline" size="sm" className="h-7" onClick={onRetry}>
+          <RotateCcw /> Retry
+        </Button>
+      )}
       {r.ttftMs !== null && <span>First token {ms(r.ttftMs)}</span>}
       <span>Total {ms(r.totalMs)}</span>
       {u && (
