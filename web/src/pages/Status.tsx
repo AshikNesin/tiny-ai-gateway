@@ -84,7 +84,7 @@ export function StatusPage() {
             { header: "Provider", cell: (p) => p.Name, className: "font-medium" },
             { header: "API format", cell: (p) => p.Kind },
             { header: "URL", cell: (p) => <span className="font-mono text-xs">{p.BaseURL}</span> },
-            { header: "Keys", cell: (p) => p.Keys, className: "text-right tabular-nums" },
+            { header: "Keys", cell: (p) => p.Keys || "none", className: "text-right tabular-nums" },
           ]}
         />
       </section>

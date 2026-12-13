@@ -129,6 +129,11 @@ export const gw = {
     budget_usd_month: number | null;
     log_bodies: boolean;
   }) => api<CreatedKey>("POST", "/api/keys", body),
+  /** Name, allowlist, limits and budget; the secret stays the same. */
+  updateKey: (
+    id: string,
+    body: { name: string; models: string[]; rpm: number | null; tpm: number | null; budget_usd_month: number | null },
+  ) => api("PUT", `/api/keys/${enc(id)}`, body),
   revokeKey: (id: string) => api("DELETE", `/api/keys/${enc(id)}`),
   setLogBodies: (id: string, on: boolean) => api("PATCH", `/api/keys/${enc(id)}`, { log_bodies: on }),
 

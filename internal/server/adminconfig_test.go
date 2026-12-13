@@ -267,3 +267,36 @@ func TestAdminUsedModels(t *testing.T) {
 		t.Fatalf("provider_models: %v", f["provider_models"])
 	}
 }
+
+// A typo in a key's allowlist is refused, and a key can be edited without
+// a new secret.
+func TestAdminKeyAllowlistAndEdit(t *testing.T) {
+	g := newGateway(t)
+	if code, out := g.adminCall(t, "POST", "/api/keys", `{"name":"x","models":["oia/*"]}`); code != 400 ||
+		!strings.Contains(fmt.Sprint(out["error"]), "oia/*") {
+		t.Fatalf("typo accepted: %d %v", code, out)
+	}
+	code, out := g.adminCall(t, "POST", "/api/keys", `{"name":"x","models":["ant/*"]}`)
+	if code != 201 {
+		t.Fatalf("create: %d %v", code, out)
+	}
+	full := out["key"].(string)
+	id := out["record"].(map[string]any)["id"].(string)
+	// ant/* does not cover oai.
+	if r := g.post(t, "/v1/chat/completions", full, chatBody("oai/mock_tokens2", false)); r.StatusCode != 403 {
+		t.Fatalf("before edit: %d", r.StatusCode)
+	}
+	if code, out := g.adminCall(t, "PUT", "/api/keys/"+id, `{"name":"y","models":["nope/x"]}`); code != 400 {
+		t.Fatalf("edit with a typo: %d %v", code, out)
+	}
+	if code, out := g.adminCall(t, "PUT", "/api/keys/"+id, `{"name":"y","models":["oai/*"],"rpm":5}`); code != 200 {
+		t.Fatalf("edit: %d %v", code, out)
+	}
+	// Same secret, new allowlist, at once.
+	if r := g.post(t, "/v1/chat/completions", full, chatBody("oai/mock_tokens2", false)); r.StatusCode != 200 {
+		t.Fatalf("after edit: %d", r.StatusCode)
+	}
+	if code, _ := g.adminCall(t, "PUT", "/api/keys/nosuch", `{"name":"y"}`); code != 404 {
+		t.Fatalf("unknown key: %d", code)
+	}
+}

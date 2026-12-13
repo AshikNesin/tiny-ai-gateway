@@ -140,12 +140,26 @@ tiny-ai-gateway keys create --name blog-summarizer --models smart,fast --budget 
 The command generates the id and secret, stores the hash and settings in
 SQLite, prints the key, and asks the running gateway to rebuild its snapshot.
 
+### Changing a key
+
+A key's name, models, limits and budget can change without a new secret:
+the Edit item on the Keys page, or `PUT /admin/api/keys/{id}`. The secret
+is who holds the key; the settings are what it may do. Changing what it
+may do does not change who holds it, so apps keep working (ADR-0038).
+
+When a key is created or edited, each `provider/...` entry in its models
+list must name a configured provider. `mok/*` is refused with the list of
+providers, instead of being saved and answering 403 forever. Route and
+model names are not checked, because a key may be made before its routes.
+
 ## In this codebase
 
 - `internal/auth/auth.go`: `Generate` (with rejection sampling for unbiased
   base62), `Parse`, `Check` (constant-time compare, with a dummy hash for
   unknown ids), `FromRequest` (the three header styles plus Gemini's `?key=`).
 - `cmd/tiny-ai-gateway/main.go`: `keys create | list | revoke`.
+- `internal/auth/create.go`: `Create` and `Update`, which the CLI and the
+  admin page share; `config.Snapshot.CheckAllowlist` checks provider names.
 - `internal/server/admin.go`: the same over HTTP, for the admin page.
 - `internal/server/unified.go`: `clientError`, which turns a provider's 401
   into a 502 on unified routes.
@@ -180,6 +194,10 @@ curl -s localhost:8080/v1/chat/completions -H "Authorization: Bearer tgw_wrong_k
   -d '{"model":"mock/mock_tokens3","messages":[{"role":"user","content":"hi"}]}'    # 401, your key
 ```
 
+Then edit the key without breaking it. Open Keys, choose Edit, set the
+models to `mok/*` (refused, with the providers named), then `mock/*`. The
+same secret keeps working; a request for a model outside `mock/*` gets 403.
+
 ## Check yourself
 
 1. What are the three parts of a virtual key and what is each for?
@@ -191,6 +209,8 @@ curl -s localhost:8080/v1/chat/completions -H "Authorization: Bearer tgw_wrong_k
    table?
 6. An app gets a 502 with type `upstream_auth`. Whose key is wrong, and who
    can fix it?
+7. Why can a key's budget change without a new secret, but a leaked key
+   cannot be fixed by editing it?
 
 ## Go deeper
 

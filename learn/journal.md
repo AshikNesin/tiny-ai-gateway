@@ -1042,3 +1042,31 @@ passthrough 503 forwarded as the provider sent it, and a model test with
 `price_source: config`.
 
 **Next:** the owner reviews.
+
+## 2026-12-13: an end-to-end pass over the admin UI
+
+**Asked:** Test the UI end to end, find frictions and fix them.
+
+**Done:** Walked every page in the lab (onboarding, keys, providers,
+models and their test, routes, requests and the detail panel, status,
+limits, backup, connect, appearance, the ⌘K search). Fixed:
+- A typo in a key's models list (`mok/*`) was saved, and then every
+  request got 403. `provider/...` entries must now name a configured
+  provider, on the admin page and in `keys create` (ADR-0038).
+- Keys could not be edited. The Keys page has an Edit item;
+  `PUT /admin/api/keys/{id}` changes name, models, limits and budget and
+  keeps the secret (ADR-0038, chapter 06 "Changing a key").
+- On the Routes form, "Add fallback" started on the route's own model.
+  A new row now starts on the first model not already in the other list.
+- Status showed "1" key for providers with no key set (an empty secret
+  was counted). It shows "none" now.
+
+**Learned:** the secret answers "who", the settings answer "what". Keeping
+them apart is what lets a budget change without breaking any app.
+
+**Checked:** `make test` (new `TestAdminKeyAllowlistAndEdit`),
+`pnpm --dir web typecheck`, `make web`; in the browser: the typo refused
+with the providers named, the edit saved and the same secret still
+answering, Status "none", fallback defaulting to another model.
+
+**Next:** the owner reviews.

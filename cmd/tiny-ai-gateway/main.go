@@ -373,7 +373,13 @@ func keys(args []string) error {
 		if *budget > 0 {
 			in.BudgetUSDMonth = budget
 		}
-		full, rec, err := auth.Create(d, in)
+		// Check the allowlist against the stored configuration, as the admin
+		// page does; a config that does not build skips the check.
+		var snap *config.Snapshot
+		if f, _, err := config.Load(d); err == nil {
+			snap, _ = config.Compile(d, f, nil)
+		}
+		full, rec, err := auth.Create(d, snap, in)
 		if err != nil {
 			return err
 		}

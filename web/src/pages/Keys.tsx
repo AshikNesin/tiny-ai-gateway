@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Ban, KeyRound, List, Loader2, MoreHorizontal, Plus } from "lucide-react";
+import { Ban, KeyRound, List, Loader2, MoreHorizontal, Pencil, Plus } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@groot/ui/button";
 import { Checkbox } from "@groot/ui/checkbox";
@@ -55,6 +55,7 @@ export function Keys() {
   });
 
   const bodies = useLogBodies((id) => list.data?.find((k) => k.id === id)?.name ?? id);
+  const [editing, setEditing] = useState<GatewayKey | null>(null);
 
   const addButton = (
     <Button onClick={() => setAdding(true)}>
@@ -152,6 +153,10 @@ export function Keys() {
                     </DropdownMenuItem>
                     {!k.revoked_at && (
                       <>
+                        <DropdownMenuItem onSelect={() => setEditing(k)}>
+                          <Pencil />
+                          Edit
+                        </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem variant="destructive" onSelect={() => void revoke.run(k.id)}>
                           <Ban />
@@ -167,6 +172,7 @@ export function Keys() {
         ]}
       />
       <CreateKeyDialog open={adding} onOpenChange={setAdding} />
+      {editing && <EditKeyDialog k={editing} onClose={() => setEditing(null)} />}
     </PageLayout>
   );
 }
@@ -211,6 +217,89 @@ const schema = z.object({
 });
 type Values = z.infer<typeof schema>;
 const numberOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
+const settings = (v: Values) => ({
+  name: v.name.trim(),
+  models: v.models.split(",").map((s) => s.trim()).filter(Boolean),
+  rpm: numberOrNull(v.rpm),
+  tpm: numberOrNull(v.tpm),
+  budget_usd_month: numberOrNull(v.budget),
+});
+
+/** The settings a key has, shared by the create and edit dialogs. */
+function KeyFields() {
+  return (
+    <>
+      <FormField name="name" label="Name">
+        <Input placeholder="e.g. laptop, my-app" autoFocus autoComplete="off" />
+      </FormField>
+      <FormField
+        name="models"
+        label="Models it may use"
+        hint="Comma separated: routes, models, provider/model or provider/*. Empty means all."
+      >
+        <Input placeholder="all" autoComplete="off" />
+      </FormField>
+      <div className="grid grid-cols-3 gap-3">
+        <FormField name="rpm" label="Requests / min">
+          <Input inputMode="numeric" placeholder="default" />
+        </FormField>
+        <FormField name="tpm" label="Tokens / min">
+          <Input inputMode="numeric" placeholder="default" />
+        </FormField>
+        <FormField name="budget" label="USD / month">
+          <Input inputMode="decimal" placeholder="no budget" />
+        </FormField>
+      </div>
+    </>
+  );
+}
+
+/** Change a key's settings. Apps keep using the same secret. */
+function EditKeyDialog({ k, onClose }: { k: GatewayKey; onClose: () => void }) {
+  const save = useAction((v: Values) => gw.updateKey(k.id, settings(v)), {
+    success: "Key saved",
+    errorTitle: "Could not save the key",
+    fallback: "Unable to save the key",
+    invalidate: [keys.keys],
+    onSuccess: onClose,
+  });
+  const str = (n?: number) => (n == null ? "" : String(n));
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent size="md">
+        <DialogHeader>
+          <DialogTitle>Edit {k.name}</DialogTitle>
+          <DialogDescription>Apps keep using the same key; changes apply within a second.</DialogDescription>
+        </DialogHeader>
+        <Form
+          schema={schema}
+          defaultValues={{
+            name: k.name,
+            models: (k.models ?? []).join(", "),
+            rpm: str(k.rpm),
+            tpm: str(k.tpm),
+            budget: str(k.budget_usd_month),
+          }}
+          onSubmit={async (v) => {
+            await save.run(v);
+          }}
+          className="space-y-4"
+        >
+          <KeyFields />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={save.isPending}>
+              {save.isPending && <Loader2 className="animate-spin" />}
+              Save
+            </Button>
+          </DialogFooter>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 /**
  * Create a key, then show it once with ready-to-paste snippets. The secret
@@ -221,15 +310,7 @@ function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   const [secret, setSecret] = useState<string | null>(null);
   const [logBodies, setLogBodies] = useState(false);
   const create = useAction(
-    (v: Values) =>
-      gw.createKey({
-        name: v.name.trim(),
-        models: v.models.split(",").map((s) => s.trim()).filter(Boolean),
-        rpm: numberOrNull(v.rpm),
-        tpm: numberOrNull(v.tpm),
-        budget_usd_month: numberOrNull(v.budget),
-        log_bodies: logBodies,
-      }),
+    (v: Values) => gw.createKey({ ...settings(v), log_bodies: logBodies }),
     {
       errorTitle: "Could not create the key",
       fallback: "Unable to create the key",
@@ -282,23 +363,7 @@ function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
               }}
               className="space-y-4"
             >
-              <FormField name="name" label="Name">
-                <Input placeholder="e.g. laptop, my-app" autoFocus autoComplete="off" />
-              </FormField>
-              <FormField name="models" label="Models it may use" hint="Comma separated. Empty means all.">
-                <Input placeholder="all" autoComplete="off" />
-              </FormField>
-              <div className="grid grid-cols-3 gap-3">
-                <FormField name="rpm" label="Requests / min">
-                  <Input inputMode="numeric" placeholder="default" />
-                </FormField>
-                <FormField name="tpm" label="Tokens / min">
-                  <Input inputMode="numeric" placeholder="default" />
-                </FormField>
-                <FormField name="budget" label="USD / month">
-                  <Input inputMode="decimal" placeholder="no budget" />
-                </FormField>
-              </div>
+              <KeyFields />
               <label className="flex items-start gap-2 text-sm">
                 <Checkbox
                   className="mt-0.5"

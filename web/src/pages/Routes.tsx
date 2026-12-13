@@ -123,13 +123,20 @@ function PickList({
   onChange,
   withWeight,
   addLabel,
+  taken = [],
 }: {
   choices: string[];
   rows: Pick[];
   onChange: (rows: Pick[]) => void;
   withWeight: boolean;
   addLabel: string;
+  /** Names used elsewhere in the route; a new row starts on one that is not. */
+  taken?: string[];
 }) {
+  // A new row starts on the first choice not already in the route, so a
+  // fallback does not default to the model it falls back from.
+  const used = new Set([...taken, ...rows.map((r) => r.value)]);
+  const next = choices.find((c) => !used.has(c)) ?? choices[0];
   const update = (id: number, change: Partial<Pick>) =>
     onChange(rows.map((r) => (r.id === id ? { ...r, ...change } : r)));
   return (
@@ -163,7 +170,7 @@ function PickList({
         variant="outline"
         size="sm"
         disabled={!choices.length}
-        onClick={() => onChange([...rows, pick(choices[0])])}
+        onClick={() => onChange([...rows, pick(next)])}
       >
         <Plus />
         {addLabel}
@@ -222,10 +229,24 @@ function RouteDialog({ cfg, entry, onClose }: { cfg: ConfigAll; entry?: RouteEnt
         <Input id="rname" value={name} disabled={!isNew} placeholder="e.g. smart, fast, cheap" autoFocus onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field label="Models" hint="With several models, traffic is shared by weight.">
-        <PickList choices={models} rows={deps} onChange={setDeps} withWeight addLabel="Add model" />
+        <PickList
+          choices={models}
+          rows={deps}
+          onChange={setDeps}
+          withWeight
+          addLabel="Add model"
+          taken={fallback.map((f) => f.value)}
+        />
       </Field>
       <Field label="Fall back to" hint="Tried in order when the models above fail.">
-        <PickList choices={targets} rows={fallback} onChange={setFallback} withWeight={false} addLabel="Add fallback" />
+        <PickList
+          choices={targets}
+          rows={fallback}
+          onChange={setFallback}
+          withWeight={false}
+          addLabel="Add fallback"
+          taken={deps.map((d) => d.value)}
+        />
       </Field>
       {fallback.length > 0 && (
         <Field label="Fall back when">

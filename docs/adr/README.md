@@ -52,6 +52,7 @@ Rules:
 | [0035](0035-playground.md) | A playground on the admin page, running as its own identity | Accepted |
 | [0036](0036-top-bar-and-settings.md) | A top bar with two pages; everything else under Settings | Accepted |
 | [0037](0037-one-way-in-to-shared-rules.md) | Shared rules live in the package that owns them, not in main or the HTTP layer | Accepted |
+| [0038](0038-edit-keys-in-place.md) | A key's settings can be edited in place; its allowlist is checked against the providers | Accepted |
 
 0006 and 0012 were "Proposed" until the owner accepted the recommended
 answers to the PRD's open questions on 2026-12-06.

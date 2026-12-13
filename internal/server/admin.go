@@ -28,6 +28,7 @@ func (s *Server) adminHandler() http.Handler {
 	mux.HandleFunc("POST /api/keys", s.adminCreateKey)
 	mux.HandleFunc("DELETE /api/keys/{id}", s.adminRevokeKey)
 	mux.HandleFunc("PATCH /api/keys/{id}", s.adminUpdateKey)
+	mux.HandleFunc("PUT /api/keys/{id}", s.adminEditKey)
 	mux.HandleFunc("GET /api/usage", s.adminUsage)
 	mux.HandleFunc("GET /api/requests", s.adminRequests)
 	mux.HandleFunc("GET /api/requests/{id}/body", s.adminRequestBody)
@@ -141,7 +142,7 @@ func (s *Server) adminCreateKey(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
-	full, rec, err := auth.Create(s.db, in)
+	full, rec, err := auth.Create(s.db, s.st.Load(), in)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -165,8 +166,29 @@ func (s *Server) adminRevokeKey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
 }
 
-// adminUpdateKey changes the settings of an existing key that can change
-// without issuing a new secret. Today that is only log_bodies (ADR-0028).
+// adminEditKey is PUT /api/keys/{id}: a new name, allowlist, rate limits
+// or budget for an existing key, keeping its secret, so a mistake in any
+// of them does not mean handing every app a new key.
+func (s *Server) adminEditKey(w http.ResponseWriter, r *http.Request) {
+	var in auth.UpdateRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+		return
+	}
+	err := auth.Update(s.db, s.st.Load(), r.PathValue("id"), in)
+	if errors.Is(err, db.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such key"})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	s.st.ReloadKeys()
+	writeJSON(w, http.StatusOK, map[string]string{"status": "saved"})
+}
+
+// adminUpdateKey turns body storage on or off (ADR-0028).
 func (s *Server) adminUpdateKey(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		LogBodies *bool `json:"log_bodies"`
@@ -279,7 +301,15 @@ func (s *Server) adminConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	var ps []prov
 	for _, p := range snap.Providers {
-		ps = append(ps, prov{p.Name, p.Kind, p.BaseURL, len(p.Keys), p.AllowPrivate})
+		// A provider with no key (a local server) runs on one empty key;
+		// count only real ones, as the Providers page does.
+		n := 0
+		for _, k := range p.Keys {
+			if !k.Secret.IsZero() {
+				n++
+			}
+		}
+		ps = append(ps, prov{p.Name, p.Kind, p.BaseURL, n, p.AllowPrivate})
 	}
 	var ms []model
 	for _, n := range snap.ModelNames {

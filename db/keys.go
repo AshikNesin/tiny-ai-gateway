@@ -111,6 +111,20 @@ func (d *DB) SetLogBodies(id string, on bool) error {
 	return nil
 }
 
+// UpdateKey changes a key's name, allowlist, rate limits and budget.
+func (d *DB) UpdateKey(id, name string, models []string, rpm, tpm *int64, budget *float64) error {
+	m, _ := json.Marshal(nonNil(models))
+	res, err := d.Exec(`UPDATE api_keys SET name = ?, models = ?, rpm = ?, tpm = ?, budget_usd_month = ?,
+		updated_at = ? WHERE id = ?`, name, string(m), rpm, tpm, budget, Now(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // KeysVersion returns a value that changes whenever api_keys changes. The
 // gateway polls it to notice keys created or revoked by the CLI.
 func (d *DB) KeysVersion() (string, error) {
