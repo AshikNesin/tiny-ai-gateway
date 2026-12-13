@@ -36,16 +36,18 @@ run: go ## run the gateway with gateway.yaml
 mock: go ## run the mock provider on :9999
 	./bin/mockllm
 
+# examples/lab.yaml is imported on the first run only; later runs use
+# data/lab.db (remove it to start over), so there is no stale file to warn about.
 lab: go ## run the mock provider and a gateway wired to it, no real keys needed (data/lab.db)
 	@echo "lab: make a key with ./bin/tiny-ai-gateway keys create -db data/lab.db -name lab"
 	@./bin/mockllm & trap 'kill $$!' EXIT; \
 	TINY_AIGW_SECRET_KEY=$${TINY_AIGW_SECRET_KEY:-lab-only-not-secret} \
-	./bin/tiny-ai-gateway serve -config examples/lab.yaml -db data/lab.db
+	./bin/tiny-ai-gateway serve -db data/lab.db $$([ -f data/lab.db ] || echo -config examples/lab.yaml)
 
 load: go ## 500 req/s for 10s against a local gateway (needs TINY_AIGW_KEY)
 	./bin/loadgen -model mock/mock_tokens50 -rate 500 -duration 10s
 
-check: go ## validate gateway.yaml
+check: go ## validate gateway.yaml (if present) and the stored configuration
 	./bin/tiny-ai-gateway check
 
 prices: ## refresh the list prices built into the binary from models.dev
