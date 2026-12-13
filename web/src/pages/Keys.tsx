@@ -30,11 +30,11 @@ import { AllowlistPicker } from "@/components/AllowlistPicker";
 import { CopyField } from "@/components/copy";
 import { ConnectAgents } from "@/components/ConnectAgents";
 import { TableCard } from "@/components/TableCard";
-import { gw, keys, useConfig, useKeys } from "@/lib/api";
+import { gw, keys, useKeys } from "@/lib/api";
 import { compact, formatDateTime, fromNow, usd } from "@/lib/format";
 import type { GatewayKey } from "@/lib/types";
 import { useLogBodies } from "@/lib/useLogBodies";
-import { exampleModel } from "@/lib/snippets";
+import { useExampleModel } from "@/lib/snippets";
 
 export function Keys() {
   const list = useKeys();
@@ -303,7 +303,7 @@ function EditKeyDialog({ k, onClose }: { k: GatewayKey; onClose: () => void }) {
  * is never shown again: the gateway keeps only its hash.
  */
 function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const { data: cfg } = useConfig();
+  const model = useExampleModel();
   const [secret, setSecret] = useState<string | null>(null);
   const [logBodies, setLogBodies] = useState(false);
   const create = useAction(
@@ -334,8 +334,8 @@ function CreateKeyDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
             </DialogHeader>
             <DialogBody className="min-w-0 space-y-4">
               <CopyField value={secret} what="Key" />
-              <ConnectAgents apiKey={secret} model={exampleModel(cfg)} />
-              {exampleModel(cfg).includes("<model>") && (
+              <ConnectAgents apiKey={secret} model={model} />
+              {model.includes("<model>") && (
                 <Text variant="meta" className="block">
                   Replace &lt;model&gt; with one of the provider's model names, or add a model or
                   route to get a short name.

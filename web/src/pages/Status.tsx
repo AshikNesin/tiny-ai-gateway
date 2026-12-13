@@ -25,7 +25,7 @@ function HealthBadge({ h }: { h: DeploymentHealth }) {
   // Still in use, but its last attempts failed: say so before it gets paused.
   if (h.consecutive_failures > 0)
     return (
-      <span title={`The last ${h.consecutive_failures} attempts failed; it is paused after 5 in a row`}>
+      <span title={h.consecutive_failures === 1 ? "The last attempt failed; it is paused after 5 in a row" : `The last ${h.consecutive_failures} attempts failed; it is paused after 5 in a row`}>
         <StatusBadge status="warning" label="degraded" />
       </span>
     );

@@ -60,7 +60,7 @@ export function AuthFrame({
           <h2 className={displayClass}>Every model, one gateway.</h2>
           <p className="mt-3 text-sm text-primary-foreground/70 dark:text-foreground/70">
             Usage, cost and limits for every app in one place, on your own machine. Prompts and
-            responses are never stored.
+            responses are stored only for keys you opt in.
           </p>
           <ul className="mt-8 space-y-4">
             {FEATURES.map((f) => (

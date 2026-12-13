@@ -19,7 +19,7 @@ import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { Choice } from "@/components/Choice";
 import { Snippet } from "@/components/Snippet";
 import { KEY_PLACEHOLDER } from "@/pages/Connect";
-import { baseURL, exampleModel } from "@/lib/snippets";
+import { baseURL, useExampleModel } from "@/lib/snippets";
 import { TableCard } from "@/components/TableCard";
 import { TILE } from "@/components/tile";
 import { useConfig, useKeys, useRequests, useUsage } from "@/lib/api";
@@ -139,6 +139,7 @@ function GetStarted() {
   const { data: cfg } = useConfig();
   const { data: gatewayKeys } = useKeys(true);
   const { data: recent } = useRequests(20);
+  const model = useExampleModel();
   if (!cfg || !gatewayKeys || !recent) return null;
 
   const steps = [
@@ -159,7 +160,7 @@ function GetStarted() {
       done: recent.some((r) => r.mode !== "playground" && r.mode !== "admin_test" && r.key_id !== "admin"),
       title: "Send a request from an app",
       help: "Run this with the key you created in place of the placeholder (a key is shown only once, when it is created). Or pick a coding agent on the Connect page and copy its steps.",
-      snippet: curlFor(exampleModel(cfg)),
+      snippet: curlFor(model),
       action: { label: "Connect an app", to: "/connect" },
     },
   ];

@@ -13,6 +13,7 @@ import { Choice } from "@/components/Choice";
 import { Snippet } from "@/components/Snippet";
 import { KEY_PLACEHOLDER } from "@/pages/Connect";
 import { useConfig, useKeys } from "@/lib/api";
+import { keyAllows } from "@/lib/allowlist";
 import { modelChoices } from "@/lib/snippets";
 import {
   buildRequest,
@@ -61,12 +62,19 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
  */
 export function Playground() {
   const { data: cfg } = useConfig();
-  const names = modelChoices(cfg);
+  const names = useMemo(() => modelChoices(cfg), [cfg]);
   const [saved] = useState(load);
   const [model, setModel] = useState(saved.model ?? "");
   const [asKey, setAsKey] = useState(saved.asKey ?? "");
   const { data: gatewayKeys } = useKeys();
   const liveKeys = useMemo(() => (gatewayKeys ?? []).filter((k) => !k.revoked_at), [gatewayKeys]);
+  // Sending as a key: names outside its allowlist stay listed, but last and marked.
+  const asKeyRow = liveKeys.find((k) => k.id === asKey);
+  const allows = useCallback((n: string) => keyAllows(cfg, asKeyRow?.models ?? null, n), [cfg, asKeyRow]);
+  const modelOptions = useMemo(
+    () => [...names.filter(allows), ...names.filter((n) => !allows(n))],
+    [names, allows],
+  );
   const [system, setSystem] = useState(saved.system ?? "");
   const [messages, setMessages] = useState<PlaygroundMessage[]>(
     saved.messages?.length ? saved.messages : [blank()],
@@ -199,13 +207,23 @@ export function Playground() {
             className="w-full font-mono text-xs sm:w-72"
           />
           <datalist id="playground-models">
-            {names.map((n) => (
-              <option key={n} value={n} />
+            {modelOptions.map((n) => (
+              <option key={n} value={n} label={allows(n) ? undefined : `not allowed for ${asKeyRow?.name}`} />
             ))}
           </datalist>
         </div>
       }
     >
+      {asKeyRow && model.trim() !== "" && !allows(model.trim()) && (
+        <p className="text-sm text-warning">
+          The key {asKeyRow.name} may not use {model.trim()}: the gateway will refuse it. Pick another
+          model, or add this one to the key's allowlist on the{" "}
+          <Link to="/keys" className="text-primary hover:underline">
+            Keys
+          </Link>{" "}
+          page.
+        </p>
+      )}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <section className="flex min-h-[60dvh] flex-col rounded-2xl border bg-card">
           <div className="flex gap-4 border-b px-4 py-3">

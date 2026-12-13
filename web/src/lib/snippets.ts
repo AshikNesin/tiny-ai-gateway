@@ -1,3 +1,4 @@
+import { useConfig, useProviderModels } from "./api";
 import type { ConfigAll } from "./types";
 
 /**
@@ -15,6 +16,18 @@ export function exampleModel(cfg: ConfigAll | undefined): string {
   if (first) return first;
   if (cfg?.providers.length) return `${cfg.providers[0].name}/<model>`;
   return "<provider>/<model>";
+}
+
+/**
+ * exampleModel, but when the configuration names no model it asks the first
+ * provider for its list, so snippets show a real name instead of <model>.
+ */
+export function useExampleModel(): string {
+  const { data: cfg } = useConfig();
+  const guess = exampleModel(cfg);
+  const provider = cfg?.providers.length && guess.endsWith("/<model>") ? cfg.providers[0].name : "";
+  const first = useProviderModels(provider).data?.models[0]?.id;
+  return provider && first ? `${provider}/${first}` : guess;
 }
 
 /**

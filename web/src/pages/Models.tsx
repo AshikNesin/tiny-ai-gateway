@@ -10,7 +10,7 @@ import { SetupFlow } from "@/components/SetupFlow";
 import { TableCard } from "@/components/TableCard";
 import { ModelDialog, safeName } from "@/components/ModelDialog";
 import { configChanged, gw, useConfig } from "@/lib/api";
-import { num, usd } from "@/lib/format";
+import { num, plural, usd } from "@/lib/format";
 import type { Model } from "@/lib/types";
 
 const price = (v: number | undefined) => (v ? `$${v}` : "");
@@ -167,7 +167,7 @@ function TestButton({ name }: { name: string }) {
       const r = await gw.testModel(name);
       if (r.ok)
         toast.success(`${name} works`, {
-          description: `${r.ms} ms, ${r.output_tokens ?? 0} tokens, ${usd(r.cost_usd)}${r.price_source === "none" ? " (no price known)" : ""}`,
+          description: `${r.ms} ms, ${plural(r.output_tokens ?? 0, "token")}, ${usd(r.cost_usd)}${r.price_source === "none" ? " (no price known)" : ""}`,
         });
       else toast.error(`${name} failed (${r.status})`, { description: `${r.error} (${r.ms} ms)` });
     } catch (error) {

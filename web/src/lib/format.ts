@@ -16,6 +16,9 @@ export function usd(v: number | undefined): string {
 }
 export const num = (v: number | undefined) => (v ?? 0).toLocaleString();
 
+/** "1 model", "3 models": a count with its noun. */
+export const plural = (n: number, one: string, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
+
 /** A cost, or "–" when nothing was priced: $0 would claim it was free. */
 export const costText = (v: number | undefined) => (v ? usd(v) : "–");
 

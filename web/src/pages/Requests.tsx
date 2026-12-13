@@ -36,9 +36,9 @@ import { describeError } from "@groot/shell/lib/feedback";
 import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { Choice } from "@/components/Choice";
 import { writeClipboard } from "@/components/copy";
-import { RequestSheet, StatusDot, Unit, outcome } from "@/components/RequestDetail";
+import { RequestSheet, StatusDot, Unit } from "@/components/RequestDetail";
 import { useKeys, useRequests } from "@/lib/api";
-import { compact, costText, keyLabel, msNum, num, usd, zone } from "@/lib/format";
+import { compact, costText, keyLabel, msNum, num, plural, usd, zone } from "@/lib/format";
 import { FIELDS, QUICK_QUERIES, addTerm, matches, parse, term } from "@/lib/logQuery";
 import type { RequestRow } from "@/lib/types";
 
@@ -250,7 +250,8 @@ function Summary({ rows, total, capped }: { rows: RequestRow[]; total: number; c
   const s = useMemo(() => {
     const ms = rows.map((r) => r.total_ms).sort((a, b) => a - b);
     return {
-      errors: rows.filter((r) => outcome(r) === "error" || outcome(r) === "cut").length,
+      // Same rule as Overview (db/requests.go): provider or gateway failures only.
+      errors: rows.filter((r) => r.status >= 500 || r.stream_truncated).length,
       inTok: rows.reduce((a, r) => a + r.input_tokens, 0),
       outTok: rows.reduce((a, r) => a + r.output_tokens, 0),
       cost: rows.reduce((a, r) => a + r.cost_usd, 0),
@@ -269,7 +270,7 @@ function Summary({ rows, total, capped }: { rows: RequestRow[]; total: number; c
         </p>
       </div>
       <div className={cell}>
-        <p className="text-xs text-muted-foreground">Errors</p>
+        <p className="text-xs text-muted-foreground" title="Provider or gateway failures; client errors excluded">Errors</p>
         <p className={cn("mt-0.5 text-xl font-semibold tabular-nums", s.errors > 0 && "text-destructive")}>{num(s.errors)}</p>
         <p className="text-xs text-muted-foreground">{((s.errors / rows.length) * 100).toFixed(1)}% of requests</p>
       </div>
@@ -669,7 +670,7 @@ function MoreMenu({
           Refresh
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!rows?.length} onSelect={() => void writeClipboard(json()).then(() => toast.success(`${num(rows?.length)} requests copied`))}>
+        <DropdownMenuItem disabled={!rows?.length} onSelect={() => void writeClipboard(json()).then(() => toast.success(`${plural(rows?.length ?? 0, "request")} copied`))}>
           <Copy />
           Copy as JSON
         </DropdownMenuItem>

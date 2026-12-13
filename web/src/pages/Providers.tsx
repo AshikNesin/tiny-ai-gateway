@@ -22,6 +22,7 @@ import { ModelDialog } from "@/components/ModelDialog";
 import { SetupFlow } from "@/components/SetupFlow";
 import { TableCard } from "@/components/TableCard";
 import { configChanged, gw, keys as queryKeys, useConfig, useProviderModels } from "@/lib/api";
+import { plural } from "@/lib/format";
 import type { ConfigAll, Provider, ProviderKeyInput } from "@/lib/types";
 
 export function Providers() {
@@ -307,7 +308,7 @@ function KeyCheck({ name }: { name: string }) {
       {ok ? (
         <span className="inline-flex items-center gap-1.5 text-success" title="The key works: the provider listed its models">
           <CircleCheck className="size-3.5" />
-          {list.data!.models.length === 1 ? "1 model" : `${list.data!.models.length} models`}
+          {plural(list.data!.models.length, "model")}
         </span>
       ) : (
         <span className="inline-flex max-w-56 items-center gap-1.5 text-destructive" title={why}>

@@ -392,9 +392,15 @@ export function RequestSheet({
             <>
               <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-5 py-3.5">
                 <span className={cn("h-6 w-1 rounded-full", outcome(r) === "ok" ? "bg-success" : "bg-destructive")} />
+                {/* The name the client sent, as in the list; the provider's name for it beside. */}
                 <DialogPrimitive.Title className="min-w-0 truncate text-base font-semibold">
-                  {r.upstream_model || r.route || r.path}
+                  {r.route || r.upstream_model || r.path}
                 </DialogPrimitive.Title>
+                {r.upstream_model && r.route && r.upstream_model !== r.route && (
+                  <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title="Upstream model">
+                    → {r.upstream_model}
+                  </span>
+                )}
                 <HttpPill r={r} />
                 <div className="ml-auto flex items-center gap-1">
                   <Button variant="ghost" size="icon-sm" title="Newer request (k)" aria-label="Newer request" onClick={() => onStep(-1)}>

@@ -6,7 +6,7 @@ import { Text } from "@groot/ui/typography";
 import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { ConnectAgents } from "@/components/ConnectAgents";
 import { useConfig } from "@/lib/api";
-import { exampleModel, modelChoices } from "@/lib/snippets";
+import { modelChoices, useExampleModel } from "@/lib/snippets";
 
 /** What the snippets show in place of a key: the gateway keeps only hashes, so it has none to show. */
 export const KEY_PLACEHOLDER = "<your-gateway-key>";
@@ -19,7 +19,8 @@ export function Connect() {
   const { data: cfg } = useConfig();
   const [model, setModel] = useState<string | null>(null);
   const names = modelChoices(cfg);
-  const shownModel = model ?? exampleModel(cfg);
+  const example = useExampleModel();
+  const shownModel = model ?? example;
 
   return (
     <PageLayout
@@ -27,7 +28,8 @@ export function Connect() {
       description="Point a coding agent or app at this gateway. Pick one, then copy each step."
       maxWidth="4xl"
       actions={
-        <div className="flex items-center gap-2">
+        // Full width on a phone, so the picker wraps below the title instead of squeezing it.
+        <div className="flex w-[calc(100vw-2rem)] items-center gap-2 sm:w-auto">
           <Label htmlFor="connect-model" className="text-muted-foreground">
             Model
           </Label>
@@ -38,7 +40,7 @@ export function Connect() {
             list="connect-models"
             autoComplete="off"
             spellCheck={false}
-            className="w-64 font-mono text-xs"
+            className="min-w-0 flex-1 font-mono text-xs sm:w-64 sm:flex-none"
           />
           <datalist id="connect-models">
             {names.map((n) => (
