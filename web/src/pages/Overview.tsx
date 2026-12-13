@@ -69,7 +69,8 @@ export function Overview() {
       description="Traffic through the gateway. Refreshes every 5 seconds."
       maxWidth="6xl"
       actions={
-        <>
+        // Full width on a phone, so the controls wrap below the title instead of squeezing it.
+        <div className="flex w-[calc(100vw-2rem)] gap-2 sm:w-auto">
           <Choice label="Since" value={since} onChange={setSince} options={[["1h", "last hour"], ["24h", "last 24 hours"], ["7d", "last 7 days"], ["30d", "last 30 days"]]} className="w-36" />
           <Choice
             label="Group by"
@@ -78,7 +79,7 @@ export function Overview() {
             options={GROUPS.map((g) => [g, `by ${g}`])}
             className="w-32"
           />
-        </>
+        </div>
       }
     >
       <GetStarted />

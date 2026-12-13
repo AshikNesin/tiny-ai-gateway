@@ -173,7 +173,8 @@ export function Playground() {
       description="Send a conversation to any model through the gateway and watch the answer arrive."
       maxWidth="7xl"
       actions={
-        <div className="flex flex-wrap items-center gap-2">
+        // Full width on a phone, so the controls wrap below the title instead of squeezing it.
+        <div className="flex w-[calc(100vw-2rem)] flex-wrap items-center gap-2 sm:w-auto">
           <Label htmlFor="playground-as" className="text-muted-foreground">
             As key
           </Label>
