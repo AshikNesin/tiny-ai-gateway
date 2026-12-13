@@ -28,6 +28,7 @@ export function ConfigDialog({
   description,
   saved,
   save,
+  submitLabel = "Save",
   children,
 }: {
   open: boolean;
@@ -37,6 +38,8 @@ export function ConfigDialog({
   /** The success toast. */
   saved: string;
   save: () => Promise<unknown>;
+  /** The submit button's text. */
+  submitLabel?: string;
   children: ReactNode;
 }) {
   const queryClient = useQueryClient();
@@ -86,7 +89,7 @@ export function ConfigDialog({
             </Button>
             <Button type="submit" disabled={busy}>
               {busy && <Loader2 className="animate-spin" />}
-              Save
+              {submitLabel}
             </Button>
           </DialogFooter>
         </form>

@@ -8,6 +8,7 @@ import type {
   ConfigAll,
   CreatedKey,
   GatewayKey,
+  ProviderModels,
   RequestBody,
   RequestRow,
   Status,
@@ -60,6 +61,7 @@ export const keys = {
   requests: (limit: number, key = "", since = "") => ["requests", limit, key, since] as const,
   body: (id: string) => ["body", id] as const,
   status: ["status"] as const,
+  providerModels: (name: string) => ["provider-models", name] as const,
 };
 
 /** Everything a configuration change invalidates. */
@@ -112,6 +114,18 @@ export const useRequestBody = (id: string | null) =>
     staleTime: Infinity,
   });
 
+/**
+ * The models a provider offers, asked of the provider itself (models.dev's
+ * list when that fails). Kept for 5 minutes: the list rarely changes.
+ */
+export const useProviderModels = (name: string) =>
+  useQuery({
+    queryKey: keys.providerModels(name),
+    queryFn: () => api<ProviderModels>("GET", `/api/config/providers/${enc(name)}/models`),
+    enabled: name !== "",
+    staleTime: 5 * 60_000,
+  });
+
 export const useStatus = () =>
   useQuery({ queryKey: keys.status, queryFn: () => api<Status>("GET", "/api/config"), ...LIVE });
 
@@ -138,7 +152,7 @@ export const gw = {
   setLogBodies: (id: string, on: boolean) => api("PATCH", `/api/keys/${enc(id)}`, { log_bodies: on }),
 
   save: (version: number, kind: "providers" | "models" | "routes", name: string, body: object) =>
-    api("PUT", `/api/config/${kind}/${enc(name)}`, { ...body, version }),
+    api<{ version: number }>("PUT", `/api/config/${kind}/${enc(name)}`, { ...body, version }),
   remove: (version: number, kind: "providers" | "models" | "routes", name: string) =>
     api("DELETE", `/api/config/${kind}/${enc(name)}`, { version }),
   saveSettings: (version: number, settings: object) =>

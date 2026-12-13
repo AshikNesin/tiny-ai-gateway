@@ -170,7 +170,7 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `GET /health` | data, admin | Liveness check (`/health` and `/admin/health`). |
 | `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/requests`, `/settings/keys`) survive a reload. |
 | `/api/*` | admin | Keys (`PUT /api/keys/{id}` edits name, models, limits and budget, keeping the secret, ADR-0038; `PATCH /api/keys/{id}` turns body storage on or off), usage summary, recent requests (`GET /api/requests?limit=&key=&since=`, ADR-0031), a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config, reload. |
-| `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `POST models/{name}/test` (one tiny request as the built-in `admin` identity, logged and priced like any other, with a throwaway breaker so a test never pauses a deployment). Every change carries the version it was based on (section 8). |
+| `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `GET providers/{name}/models` (the provider's own model list with list prices, or models.dev's when the provider cannot be asked; ADR-0039), `POST models/{name}/test` (one tiny request as the built-in `admin` identity, logged and priced like any other, with a throwaway breaker so a test never pauses a deployment). Every change carries the version it was based on (section 8). |
 | `GET /metrics` | admin | Prometheus metrics. |
 | `/debug/pprof/*` | admin | Go profiler. |
 

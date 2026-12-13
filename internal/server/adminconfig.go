@@ -32,6 +32,7 @@ func (s *Server) adminConfigRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/config/export", s.adminConfigExport)
 	mux.HandleFunc("PUT /api/config/providers/{name}", s.adminPutProvider)
 	mux.HandleFunc("DELETE /api/config/providers/{name}", s.adminDeleteProvider)
+	mux.HandleFunc("GET /api/config/providers/{name}/models", s.adminProviderModels)
 	mux.HandleFunc("PUT /api/config/models/{name}", s.adminPutModel)
 	mux.HandleFunc("DELETE /api/config/models/{name}", s.adminDeleteModel)
 	mux.HandleFunc("PUT /api/config/routes/{name}", s.adminPutRoute)
@@ -239,6 +240,53 @@ func (s *Server) providerModels(snap *config.Snapshot) map[string][]string {
 		}
 	}
 	return out
+}
+
+// availableModel is one model a provider offers, with its list price when
+// the pricing catalog knows it.
+type availableModel struct {
+	ID    string            `json:"id"`
+	Price *config.PriceFile `json:"price,omitempty"`
+}
+
+// adminProviderModels lists the models a provider offers, so the Models
+// page can offer them instead of asking for names to be typed. It asks the
+// provider itself first; when that fails (no key, an endpoint without a
+// list), it falls back to the models the pricing catalog knows for it and
+// says why in "error".
+func (s *Server) adminProviderModels(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	p := s.st.Load().Providers[name]
+	if p == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such provider in the running config (save it first)"})
+		return
+	}
+	var key secret.Secret
+	if len(p.Keys) > 0 {
+		key = p.Keys[0].Secret
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	ids, err := provider.ListModels(ctx, p, key)
+	source, msg := "provider", ""
+	if err != nil || len(ids) == 0 {
+		if err != nil {
+			msg = err.Error()
+		} else {
+			msg = name + " listed no models"
+		}
+		source, ids = "catalog", s.prices.Models(name)
+	}
+	out := make([]availableModel, 0, len(ids))
+	for _, id := range ids {
+		m := availableModel{ID: id}
+		if pr, ok := s.prices.Lookup(name, id); ok {
+			cached, write := pr.CachedInput, pr.CacheWrite
+			m.Price = &config.PriceFile{InputPerMTok: pr.Input, OutputPerMTok: pr.Output, CachedInputPerMTok: &cached, CacheWritePerMTok: &write}
+		}
+		out = append(out, m)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"source": source, "error": msg, "models": out})
 }
 
 // unpriced finds models used in the last 30 days that have no price: the

@@ -244,3 +244,19 @@ func TestReportedCost(t *testing.T) {
 		}
 	}
 }
+
+func TestParseModelList(t *testing.T) {
+	for _, c := range []struct{ kind, body, want string }{
+		{config.KindOpenAI, `{"data":[{"id":"b"},{"id":"a"},{"id":"a"},{"id":""}]}`, "a,b"},
+		{config.KindAnthropic, `{"data":[{"id":"claude-x","display_name":"X"}],"has_more":false}`, "claude-x"},
+		{config.KindGemini, `{"models":[{"name":"models/gemini-2.5-flash"},{"name":"models/text-embedding-004"}]}`, "gemini-2.5-flash,text-embedding-004"},
+	} {
+		got, err := parseModelList(c.kind, []byte(c.body))
+		if err != nil || strings.Join(got, ",") != c.want {
+			t.Errorf("%s: %v %v, want %s", c.kind, got, err, c.want)
+		}
+	}
+	if _, err := parseModelList(config.KindOpenAI, []byte("<html>")); err == nil {
+		t.Error("an unreadable list was accepted")
+	}
+}

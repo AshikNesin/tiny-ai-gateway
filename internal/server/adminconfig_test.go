@@ -300,3 +300,23 @@ func TestAdminKeyAllowlistAndEdit(t *testing.T) {
 		t.Fatalf("unknown key: %d", code)
 	}
 }
+
+func TestAdminProviderModels(t *testing.T) {
+	g := newGateway(t)
+	// The provider answers with its own list.
+	code, out := g.adminCall(t, "GET", "/api/config/providers/oai/models", "")
+	if code != 200 || out["source"] != "provider" || out["error"] != "" {
+		t.Fatalf("oai: %d %v", code, out)
+	}
+	if ms, _ := json.Marshal(out["models"]); string(ms) != `[{"id":"mock"}]` {
+		t.Fatalf("oai models: %s", ms)
+	}
+	// The mock has no Gemini list: the catalog is used, and the page is told why.
+	code, out = g.adminCall(t, "GET", "/api/config/providers/gem/models", "")
+	if code != 200 || out["source"] != "catalog" || !strings.Contains(out["error"].(string), "gem answered") {
+		t.Fatalf("gem: %d %v", code, out)
+	}
+	if code, _ = g.adminCall(t, "GET", "/api/config/providers/nope/models", ""); code != 404 {
+		t.Fatalf("unknown provider: %d", code)
+	}
+}

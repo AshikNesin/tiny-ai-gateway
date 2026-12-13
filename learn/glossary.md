@@ -68,6 +68,7 @@ appears in a chapter.
 | List price | The price per token a provider publishes for everyone; the actual charge can differ (discounts, long-context rates) | 09 |
 | Log explorer | A page for narrowing a large list of events (time window, search) and opening one to read it in full; the Requests page is one | 14 |
 | Master key | The secret (`TINY_AIGW_SECRET_KEY`) that encrypts stored provider keys; required to start, never stored itself | 12 |
+| Model list endpoint | A provider's GET that lists the model ids a key may call (`/models`, `/v1/models`, `/v1beta/models`) | 14 |
 | Mock (`mockllm`) | A fake provider with controllable timing and failures | 11 |
 | models.dev | An open catalog of AI providers and models with their list prices; the gateway's fallback price source | 09 |
 | Nested route | A route inside another: the parent draws a frame once (the Settings menu) and an `<Outlet/>` where the child page goes, so moving between children redraws only the child | 14 |

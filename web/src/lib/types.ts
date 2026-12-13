@@ -112,6 +112,21 @@ export interface Price {
   cache_write_per_mtok?: number;
 }
 
+/** A model a provider offers (GET /api/config/providers/{name}/models). */
+export interface AvailableModel {
+  id: string;
+  /** The models.dev list price, when known. */
+  price?: Price;
+}
+
+export interface ProviderModels {
+  /** "provider": the provider's own list; "catalog": models.dev's, because asking failed. */
+  source: "provider" | "catalog";
+  /** Why the provider could not be asked, when source is "catalog". */
+  error: string;
+  models: AvailableModel[];
+}
+
 export interface Model {
   name: string;
   provider: string;
