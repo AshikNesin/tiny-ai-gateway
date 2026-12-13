@@ -29,6 +29,7 @@ export function ConfigDialog({
   saved,
   save,
   submitLabel = "Save",
+  cancelLabel = "Cancel",
   children,
 }: {
   open: boolean;
@@ -40,6 +41,7 @@ export function ConfigDialog({
   save: () => Promise<unknown>;
   /** The submit button's text. */
   submitLabel?: string;
+  cancelLabel?: string;
   children: ReactNode;
 }) {
   const queryClient = useQueryClient();
@@ -85,7 +87,7 @@ export function ConfigDialog({
           )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              {cancelLabel}
             </Button>
             <Button type="submit" disabled={busy}>
               {busy && <Loader2 className="animate-spin" />}

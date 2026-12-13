@@ -54,7 +54,13 @@ func ListModels(ctx context.Context, p *config.Provider, key secret.Secret) ([]s
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s answered %d: %s", p.Name, resp.StatusCode, For(p.Kind).ParseError(resp.StatusCode, resp.Header, body).Message)
+		msg := For(p.Kind).ParseError(resp.StatusCode, resp.Header, body).Message
+		// Some providers echo the key back ("Incorrect API key provided:
+		// sk-..."). It must not reach the page.
+		if k := key.Reveal(); k != "" {
+			msg = strings.ReplaceAll(msg, k, "[the key]")
+		}
+		return nil, fmt.Errorf("%s answered %d: %s", p.Name, resp.StatusCode, msg)
 	}
 	return parseModelList(p.Kind, body)
 }

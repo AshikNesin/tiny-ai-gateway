@@ -152,6 +152,12 @@ list must name a configured provider. `mok/*` is refused with the list of
 providers, instead of being saved and answering 403 forever. Route and
 model names are not checked, because a key may be made before its routes.
 
+On the Keys page you rarely meet that error: the models list is picked,
+not typed (ADR-0040). The picker offers routes, models and `provider/*`
+for each provider; type `openai/` and it lists OpenAI's own models. A
+`provider/...` name with an unknown provider cannot be added at all.
+Picking nothing still means every model.
+
 ## In this codebase
 
 - `internal/auth/auth.go`: `Generate` (with rejection sampling for unbiased

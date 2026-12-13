@@ -237,7 +237,33 @@ when the catalog refreshes. A copy would not.
 **In this codebase.** `internal/provider/models.go` (`ListModels`,
 `parseModelList`), `adminProviderModels` in
 `internal/server/adminconfig.go`, `web/src/components/ModelPicker.tsx`,
-and `ModelDialog` in `web/src/pages/Models.tsx`. Decision: ADR-0039.
+and `web/src/components/ModelDialog.tsx`. Decision: ADR-0039.
+
+### Checking a provider's key
+
+**The problem.** A wrong key looks exactly like a right one until a
+request fails, and that request usually comes from an app, not from the
+form where the key was typed.
+
+**The idea.** Asking for the model list needs the key and costs nothing.
+So the same request that fills "Add models" doubles as the key check: a
+list means the key works, an error is the provider's own reason. The
+Providers table shows it in the **Key** column ("✓ 87 models" or
+"401: Incorrect API key provided: [the key]"), and adding a provider goes
+straight to "Pick models for <provider>", where you see the result before
+you leave. The gateway replaces the key with `[the key]` in these
+messages, because some providers echo it back.
+
+**Worked example.** Add OpenAI with a typo in the key. Save. The next
+dialog says "Could not ask openai: openai answered 401: Incorrect API key
+provided: [the key]" above models.dev's list. Skip, fix the key with
+Edit, and the Key column re-checks on its own: "✓ 112 models".
+
+**In this codebase.** `KeyCheck` and the `picking` state in
+`web/src/pages/Providers.tsx`; `ModelDialog` in
+`web/src/components/ModelDialog.tsx`; the redaction in
+`internal/provider/models.go`. The searchable checklist both pickers use
+is `web/src/components/Picker.tsx`. Decision: ADR-0040.
 
 ### The admin token in the browser
 

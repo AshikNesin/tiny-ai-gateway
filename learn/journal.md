@@ -1106,3 +1106,37 @@ the mock (live list) and OpenAI with a bad key (models.dev list with the
 
 **Next:** the owner tries "Add models" with a real key.
 
+## 2026-12-13: a provider's key is checked, and allowlists are picked
+
+**Asked:** Of the follow-ups to "pick models", do the provider flow and
+the key allowlist picker first.
+
+**Done:**
+- Providers table: a **Key** column (`KeyCheck`) shows whether the key
+  works, from the model-list request, with "check again". Each row has
+  "Add models".
+- Adding a provider moves straight to "Pick models for <provider>"
+  (`ModelDialog`, now in `web/src/components/ModelDialog.tsx`, with an
+  `intro` and "Skip"). Saving a provider clears its cached check.
+- `provider.ListModels` replaces the key with `[the key]` in the
+  provider's error text (OpenAI echoes it).
+- Keys page: "Models it may use" is `AllowlistPicker`: routes, models,
+  `provider/*`, and a provider's models after typing `openai/`. Unknown
+  providers cannot be added.
+- The search-and-checklist UI is one component, `Picker.tsx`, used by
+  `ModelPicker` and `AllowlistPicker`.
+
+**Decisions:** ADR-0040: the model list is the key check (free, needs the
+key, and its answer is what you want next); save even when it fails.
+
+**Learned:** a key check and a model list are the same request; using one
+for both means one cache and one error message.
+
+**Checked:** `make test` (new `TestListModelsHidesTheKey`),
+`pnpm --dir web typecheck`, `make web`.
+
+**Not done / open:** not clicked through in a browser. This branch is
+stacked on the "pick models" branch (PR #21).
+
+**Next:** routes that can use any available model; test-all on Models.
+
