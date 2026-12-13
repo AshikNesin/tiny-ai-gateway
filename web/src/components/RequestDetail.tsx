@@ -28,7 +28,7 @@ import { CopyButton, writeClipboard } from "@/components/copy";
 import { JsonPane } from "@/components/JsonView";
 import { useConfig, useRequestBody } from "@/lib/api";
 import { bodyValue, requestTurns, responseTurns, type Turn } from "@/lib/conversation";
-import { formatDateTime, keyLabel, num, priceNote, usd } from "@/lib/format";
+import { formatDateTime, keyLabel, msNum, num, priceNote, usd } from "@/lib/format";
 import type { GatewayKey, RequestRow } from "@/lib/types";
 import { useLogBodies } from "@/lib/useLogBodies";
 
@@ -239,17 +239,17 @@ function Metrics({ r }: { r: RequestRow }) {
     <dl className="flex flex-wrap gap-x-8 gap-y-2">
       <Metric label="Cost" title={priceNote[r.price_source]}>
         {r.price_source === "none" || (!r.cost_usd && !r.price_source) ? (
-          <span className="text-muted-foreground">$ –</span>
+          <span className="text-muted-foreground" title="No price known">–</span>
         ) : (
           usd(r.cost_usd)
         )}
       </Metric>
       <Metric label="Duration">
-        <Unit v={num(r.total_ms)} unit="ms" />
+        <Unit v={msNum(r.total_ms)} unit="ms" />
       </Metric>
       {r.stream && r.ttft_ms != null && (
         <Metric label="First token">
-          <Unit v={num(r.ttft_ms)} unit="ms" />
+          <Unit v={msNum(r.ttft_ms)} unit="ms" />
         </Metric>
       )}
       <Metric label="Total input" title={r.usage_estimated ? "estimated from bytes" : undefined}>
@@ -261,8 +261,9 @@ function Metrics({ r }: { r: RequestRow }) {
       {r.cached_tokens > 0 && <Metric label="Cached input">{num(r.cached_tokens)}</Metric>}
       {r.cache_write_tokens > 0 && <Metric label="Cache write">{num(r.cache_write_tokens)}</Metric>}
       {r.attempts > 1 && (
-        <Metric label="Attempts">
-          <span className="text-warning">{r.attempts}</span>
+        <Metric label="Attempts" title="Each attempt is one call to a provider; the request log keeps only the last one's details.">
+          <span className="text-warning">{r.attempts}</span>{" "}
+          <span className="font-normal text-muted-foreground">(retried after provider errors)</span>
         </Metric>
       )}
     </dl>

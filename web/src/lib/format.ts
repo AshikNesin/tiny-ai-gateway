@@ -16,6 +16,18 @@ export function usd(v: number | undefined): string {
 }
 export const num = (v: number | undefined) => (v ?? 0).toLocaleString();
 
+/** A cost, or "–" when nothing was priced: $0 would claim it was free. */
+export const costText = (v: number | undefined) => (v ? usd(v) : "–");
+
+/** Milliseconds as a number for a table: "<1" for a request faster than a millisecond. */
+export const msNum = (v: number | null | undefined) => (v != null && v < 1 ? "<1" : num(Math.round(v ?? 0)));
+
+/** "GMT+5:30": the browser's offset, shown once in a heading rather than on every row. */
+export const zone =
+  new Intl.DateTimeFormat("en", { timeZoneName: "shortOffset" })
+    .formatToParts(new Date())
+    .find((p) => p.type === "timeZoneName")?.value ?? "";
+
 const compactFormat = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 /** A count for a busy table: 950, 75.0K, 1.2M. The full number belongs in a title. */
 export const compact = (v: number | undefined) => compactFormat.format(v ?? 0);
@@ -23,7 +35,8 @@ export const compact = (v: number | undefined) => compactFormat.format(v ?? 0);
 /** A duration: "850 ms" under a second, "1.2 s" above. */
 export function ms(v: number | null | undefined): string {
   if (v == null) return "";
-  if (v < 1000) return `${v} ms`;
+  if (v < 1) return "<1 ms";
+  if (v < 1000) return `${Math.round(v)} ms`;
   return `${(v / 1000).toFixed(v < 10_000 ? 1 : 0)} s`;
 }
 export const fromNow = (iso: string) => dayjs(iso).fromNow();
