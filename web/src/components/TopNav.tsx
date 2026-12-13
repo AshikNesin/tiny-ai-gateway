@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { LogOut, Settings as SettingsIcon, SquareTerminal } from "lucide-react";
+import { ChevronDown, LogOut, Settings as SettingsIcon, SquareTerminal } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,7 +23,8 @@ const ICON_BTN =
 /**
  * The app's header: brand and the `primary` destinations on the left; search,
  * settings and the account menu on the right. It replaces the shell's sidebar
- * (`<Layout header={…}>`), so the pages get the whole width.
+ * (`<Layout header={…}>`), so the pages get the whole width. Below `lg` the
+ * destinations fold into one menu button named after the current page.
  */
 export function TopNav({ items }: { items: NavDestination[] }) {
   const { brand } = useShellConfig();
@@ -41,10 +42,11 @@ export function TopNav({ items }: { items: NavDestination[] }) {
           <span className="flex size-7 items-center justify-center rounded-lg bg-foreground text-background">
             <BrandMark className="size-4" />
           </span>
-          <span className="hidden sm:inline">{brand.label}</span>
+          <span className="hidden sm:inline lg:hidden 2xl:inline">{brand.label}</span>
         </Link>
 
-        <nav aria-label="Main" className="flex items-center gap-1">
+        <PageMenu items={items} pathname={pathname} />
+        <nav aria-label="Main" className="hidden items-center gap-0.5 lg:flex">
           {items.map((item) => {
             const active = isNavActive(pathname, item.to);
             return (
@@ -53,7 +55,7 @@ export function TopNav({ items }: { items: NavDestination[] }) {
                 to={item.to}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "inline-flex h-8 items-center rounded-xl px-3 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                  "inline-flex h-8 items-center rounded-xl px-2.5 text-sm whitespace-nowrap outline-none focus-visible:ring-1 focus-visible:ring-ring",
                   active ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -67,17 +69,52 @@ export function TopNav({ items }: { items: NavDestination[] }) {
           <CommandPaletteTrigger />
           <Link
             to="/settings"
-            aria-label="Settings"
-            title="Settings"
+            title="Settings: limits, backup, appearance"
             aria-current={inSettings ? "page" : undefined}
-            className={cn(ICON_BTN, inSettings && "bg-muted text-foreground")}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-xl px-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
+              inSettings && "bg-muted text-foreground",
+            )}
           >
             <SettingsIcon className="size-4" />
+            Settings
           </Link>
           <AccountMenu />
         </div>
       </div>
     </header>
+  );
+}
+
+/** Below `lg`: every destination in one menu, its button named after the current page. */
+function PageMenu({ items, pathname }: { items: NavDestination[]; pathname: string }) {
+  const navigate = useNavigate();
+  const current = items.find((i) => isNavActive(pathname, i.to));
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex h-8 items-center gap-1 rounded-xl bg-muted px-3 text-sm font-medium outline-none focus-visible:ring-1 focus-visible:ring-ring lg:hidden"
+        >
+          {current?.label ?? "Menu"}
+          <ChevronDown className="size-3.5 text-muted-foreground" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" sideOffset={8} className="w-56">
+        {items.map(({ to, label, icon: Icon }) => (
+          <DropdownMenuItem key={to} className={cn("gap-2.5", current?.to === to && "font-medium")} onSelect={() => navigate(to)}>
+            {Icon ? <Icon /> : null}
+            <span>{label}</span>
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="gap-2.5" onSelect={() => navigate("/settings")}>
+          <SettingsIcon />
+          <span>Settings</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

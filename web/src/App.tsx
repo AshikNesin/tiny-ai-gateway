@@ -37,6 +37,8 @@ import { useConfig } from "@/lib/api";
 
 // Route-level code splitting: settings and the playground are off the main
 // path, and the Requests page (query language, JSON viewer) is the heaviest one.
+// Each lazy page has its own Suspense (lazyPage), so a route change never
+// blanks the whole screen.
 const Requests = lazy(() => import("@/pages/Requests").then((m) => ({ default: m.Requests })));
 const Playground = lazy(() => import("@/pages/Playground").then((m) => ({ default: m.Playground })));
 const settingsPage = (name: "LimitsPage" | "BackupPage" | "AppearancePage") =>
@@ -45,31 +47,39 @@ const LimitsPage = settingsPage("LimitsPage");
 const BackupPage = settingsPage("BackupPage");
 const AppearancePage = settingsPage("AppearancePage");
 
+/**
+ * Shown while a lazy page's code loads. It sits inside the layout, so the
+ * header stays put and only the page area waits.
+ */
 const pageFallback = (
-  <div className="flex min-h-[50dvh] items-center justify-center">
-    <LoadingSpinner size="md" />
+  <div className="flex justify-center py-16">
+    <LoadingSpinner size="sm" />
   </div>
 );
+const lazyPage = (node: ReactNode) => <Suspense fallback={pageFallback}>{node}</Suspense>;
 
-/** The pages in the top navbar. */
+/** The pages in the top navbar, in the order a new user needs them. */
 const MAIN: Array<NavDestination & { element: ReactNode }> = [
   { label: "Overview", icon: LayoutDashboard, to: "/overview", primary: true, element: <Overview /> },
-  { label: "Requests", icon: List, to: "/requests", primary: true, element: <Requests /> },
+  { label: "Requests", icon: List, to: "/requests", primary: true, element: lazyPage(<Requests />) },
+  { label: "Providers", icon: Server, to: "/providers", primary: true, element: <Providers /> },
+  { label: "Models", icon: Boxes, to: "/models", primary: true, element: <Models /> },
+  { label: "Routes", icon: GitFork, to: "/routes", primary: true, element: <RoutesPage /> },
+  { label: "Keys", icon: KeyRound, to: "/keys", primary: true, element: <Keys /> },
+  { label: "Connect", icon: Plug, to: "/connect", primary: true, element: <Connect /> },
+  { label: "Playground", icon: MessagesSquare, to: "/playground", primary: true, element: lazyPage(<Playground />) },
+  { label: "Status", icon: Activity, to: "/status", primary: true, element: <StatusPage /> },
 ];
 
-/** Everything else lives under Settings (`/settings/<id>`), grouped in its menu. */
+/** True settings live under the Settings button (`/settings/<id>`). */
 const SETTINGS: Array<SettingsPage & { element: ReactNode }> = [
-  { id: "keys", label: "Keys", icon: KeyRound, group: "Access", element: <Keys /> },
-  { id: "connect", label: "Connect", icon: Plug, group: "Access", element: <Connect /> },
-  { id: "playground", label: "Playground", icon: MessagesSquare, group: "Access", element: <Playground /> },
-  { id: "providers", label: "Providers", icon: Server, group: "Routing", element: <Providers /> },
-  { id: "models", label: "Models", icon: Boxes, group: "Routing", element: <Models /> },
-  { id: "routes", label: "Routes", icon: GitFork, group: "Routing", element: <RoutesPage /> },
-  { id: "status", label: "Status", icon: Activity, group: "Gateway", element: <StatusPage /> },
-  { id: "limits", label: "Limits", icon: Gauge, group: "Gateway", element: <LimitsPage /> },
-  { id: "backup", label: "Backup", icon: Download, group: "Gateway", element: <BackupPage /> },
-  { id: "appearance", label: "Appearance", icon: Palette, group: "Personal", element: <AppearancePage /> },
+  { id: "limits", label: "Limits and defaults", icon: Gauge, group: "Gateway", element: lazyPage(<LimitsPage />) },
+  { id: "backup", label: "Backup", icon: Download, group: "Gateway", element: lazyPage(<BackupPage />) },
+  { id: "appearance", label: "Appearance", icon: Palette, group: "Personal", element: lazyPage(<AppearancePage />) },
 ];
+
+/** Pages that once lived under Settings: `/settings/keys` now redirects to `/keys`. */
+const MOVED_OUT = ["keys", "connect", "playground", "providers", "models", "routes", "status"];
 
 /** Every destination is a ⌘K command; Settings also answers ⌘,. */
 const NAV: NavDestination[] = [
@@ -91,8 +101,8 @@ function AppLayout() {
   const groups = useMemo<CommandGroupEntry[]>(() => {
     if (!signedIn || !cfg) return [];
     const names = [
-      ...cfg.routes.map((r) => ({ name: r.name, kind: "route", to: "/settings/routes" })),
-      ...cfg.models.map((m) => ({ name: m.name, kind: "model", to: "/settings/models" })),
+      ...cfg.routes.map((r) => ({ name: r.name, kind: "route", to: "/routes" })),
+      ...cfg.models.map((m) => ({ name: m.name, kind: "model", to: "/models" })),
     ];
     if (!names.length) return [];
     return [
@@ -121,10 +131,10 @@ function Home() {
   return <Navigate to={to} replace />;
 }
 
-/** Pages that moved from `/keys` to `/settings/keys`: keep old links and bookmarks working. */
-function MovedToSettings({ id }: { id: string }) {
+/** Old links and bookmarks keep working: `/settings/keys?add=1` lands on `/keys?add=1`. */
+function Moved({ to }: { to: string }) {
   const { search } = useLocation();
-  return <Navigate to={`/settings/${id}${search}`} replace />;
+  return <Navigate to={`${to}${search}`} replace />;
 }
 
 export default function App() {
@@ -159,8 +169,11 @@ export default function App() {
                   ))}
                   <Route path="*" element={<Navigate to={SETTINGS[0].id} replace />} />
                 </Route>
+                {MOVED_OUT.map((id) => (
+                  <Route key={id} path={`/settings/${id}`} element={<Moved to={`/${id}`} />} />
+                ))}
                 {SETTINGS.map((page) => (
-                  <Route key={page.id} path={`/${page.id}`} element={<MovedToSettings id={page.id} />} />
+                  <Route key={page.id} path={`/${page.id}`} element={<Moved to={`/settings/${page.id}`} />} />
                 ))}
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />

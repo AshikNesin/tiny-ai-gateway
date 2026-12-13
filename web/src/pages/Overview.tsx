@@ -128,19 +128,19 @@ function GetStarted() {
       done: cfg.providers.length > 0,
       title: "Connect a provider",
       help: "Set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY before starting, or add one here (a local Ollama works too).",
-      action: { label: "Add provider", to: "/settings/providers?add=1" },
+      action: { label: "Add provider", to: "/providers?add=1" },
     },
     {
       done: gatewayKeys.some((k) => !k.revoked_at),
       title: "Create a key for your app",
       help: "Apps use a gateway key in place of the provider's key.",
-      action: { label: "Create a key", to: "/settings/keys?add=1" },
+      action: { label: "Create a key", to: "/keys?add=1" },
     },
     {
       done: recent.some((r) => r.key_id !== "admin"),
       title: "Send a request",
       help: "Point a coding agent or app at the gateway: pick it on the Connect page and copy the steps.",
-      action: { label: "Connect an app", to: "/settings/connect" },
+      action: { label: "Connect an app", to: "/connect" },
     },
   ];
   if (steps.every((s) => s.done)) return null;
