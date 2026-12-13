@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ashiknesin/tiny-ai-gateway/db"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 )
@@ -134,5 +135,54 @@ func TestProviderSummary(t *testing.T) {
 	want := "anthropic (from environment), openai (from config)"
 	if got := providerSummary(s, f); got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// A first start that fails on the config file leaves no empty database
+// behind: otherwise the next start would skip the fixed file.
+func TestServeRemovesNewDBOnBadConfig(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TINY_AIGW_SECRET_KEY", "a-long-enough-test-secret")
+	os.WriteFile("bad.yaml", []byte("models:\n  - {name: x, provider: opnai}\n"), 0o600)
+	err := run("serve", []string{"-config", "bad.yaml", "-db", "data/gw.db", "-addr", "127.0.0.1:0"})
+	if err == nil || !strings.Contains(err.Error(), `unknown provider "opnai"`) {
+		t.Fatalf("err = %v", err)
+	}
+	if dbExists("data/gw.db") {
+		t.Fatal("an empty database was left behind")
+	}
+}
+
+// check says which built-in providers the models need, what is turned
+// off, and which models a budget cannot see.
+func TestCheckNotes(t *testing.T) {
+	for _, e := range []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"} {
+		t.Setenv(e, "")
+	}
+	t.Setenv("ANTHROPIC_API_KEY", "a")
+	f, err := config.Parse([]byte(`
+disabled_providers: [openrouter]
+providers: [{name: local, kind: openai_compatible, base_url: "http://127.0.0.1:9/v1", allow_private: true}]
+models:
+  - {name: gpt, provider: openai, upstream_model: gpt-5}
+  - {name: mine, provider: local, upstream_model: my-own-model}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget := 5.0
+	s, err := config.Build(f, []db.KeyRecord{{ID: "k", Name: "k", BudgetUSDMonth: &budget}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(checkNotes(s, f), "\n")
+	for _, want := range []string{
+		"openai is built in but OPENAI_API_KEY is not set; models gpt answer with that",
+		"turned off on the admin page (disabled_providers): openrouter",
+		"can use these unpriced ones without limit: mine ",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
 	}
 }

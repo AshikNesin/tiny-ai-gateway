@@ -229,6 +229,14 @@ func openDB(path string) (*db.DB, error) {
 	return createDB(path)
 }
 
+// removeDB deletes a database file and SQLite's side files.
+func removeDB(path string) {
+	file, _, _ := strings.Cut(path, "?")
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		os.Remove(file + suffix)
+	}
+}
+
 func dbExists(path string) bool {
 	file, _, _ := strings.Cut(path, "?") // db.Open accepts DSN options after "?"
 	_, err := os.Stat(file)
@@ -255,6 +263,7 @@ func serve(args []string) error {
 		return err
 	}
 
+	fresh := !dbExists(*dbPath)
 	d, err := createDB(*dbPath)
 	if err != nil {
 		return err
@@ -263,6 +272,12 @@ func serve(args []string) error {
 	pool := upstream.NewPool()
 	st, err := server.NewState(*cfgPath, d, pool)
 	if err != nil {
+		if fresh {
+			// Do not leave an empty database behind: the next start
+			// would see it and no longer import the (fixed) file.
+			d.Close()
+			removeDB(*dbPath)
+		}
 		return err
 	}
 	lim := limits.NewRegistry()
@@ -516,10 +531,56 @@ func check(args []string) error {
 		}
 		fmt.Printf("  %s\n", msg)
 	}
+	for _, line := range checkNotes(s, effective) {
+		fmt.Printf("  %s\n", line)
+	}
 	if len(disabled) > 0 {
 		return fmt.Errorf("%s disabled: a key cannot be read (serve still starts, but requests to it fail)", strings.Join(disabled, ", "))
 	}
 	return nil
+}
+
+// checkNotes are what check says beyond errors and provider problems:
+// built-in providers that models use but that are off, providers turned
+// off on the admin page, and unpriced models that a key's budget cannot
+// see. None of them stops serve.
+func checkNotes(s *config.Snapshot, f *config.File) []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(s.Off)) {
+		var users []string
+		for _, m := range s.ModelNames {
+			if s.Models[m].Provider == s.Off[name] {
+				users = append(users, m)
+			}
+		}
+		if len(users) > 0 {
+			out = append(out, fmt.Sprintf("%s; models %s answer with that until it is", s.Off[name].Problem, strings.Join(users, ", ")))
+		}
+	}
+	if len(f.DisabledProviders) > 0 {
+		out = append(out, "turned off on the admin page (disabled_providers): "+strings.Join(f.DisabledProviders, ", "))
+	}
+	// A budget adds up the cost of each request. A model with no price
+	// costs 0, so a budget never stops it.
+	prices := pricing.NewCatalog()
+	var unpriced []string
+	for _, name := range s.ModelNames {
+		m := s.Models[name]
+		if _, ok := prices.Lookup(m.Provider.Name, m.Upstream); ok || m.Price.IsSet() {
+			continue
+		}
+		for _, k := range s.Keys {
+			if k.BudgetUSD > 0 && !k.Revoked && k.Allows(name) {
+				unpriced = append(unpriced, name)
+				break
+			}
+		}
+	}
+	if len(unpriced) > 0 {
+		out = append(out, "budgets only count priced models; keys with a budget can use these unpriced ones without limit: "+
+			strings.Join(unpriced, ", ")+" (give them a price)")
+	}
+	return out
 }
 
 // flagSet reports whether a flag was given on the command line.
@@ -641,13 +702,24 @@ func keys(args []string) error {
 			return json.NewEncoder(os.Stdout).Encode(ks)
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tMODELS\tCREATED\tSTATUS")
+		fmt.Fprintln(tw, "ID\tNAME\tMODELS\tBUDGET/MONTH\tRPM\tBODIES\tCREATED\tSTATUS")
 		for _, k := range ks {
 			m := strings.Join(k.Models, ",")
 			if m == "" {
 				m = "all"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, m, k.CreatedAt.Local().Format("2006-01-02 15:04"), k.Status(time.Now()))
+			budget, rpm, bodies := "-", "default", "off"
+			if k.BudgetUSDMonth != nil {
+				budget = fmt.Sprintf("$%.2f", *k.BudgetUSDMonth)
+			}
+			if k.RPM != nil {
+				rpm = strconv.FormatInt(*k.RPM, 10)
+			}
+			if k.LogBodies {
+				bodies = "stored"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, m, budget, rpm, bodies,
+				k.CreatedAt.Local().Format("2006-01-02 15:04"), k.Status(time.Now()))
 		}
 		return tw.Flush()
 	case "revoke", "bodies":
@@ -674,6 +746,10 @@ func keys(args []string) error {
 			err = d.RevokeKey(id)
 		} else {
 			err = d.SetLogBodies(id, rest[1] == "on")
+		}
+		if errors.Is(err, db.ErrAlreadyRevoked) {
+			fmt.Println(id, "was already revoked; nothing changed")
+			return nil
 		}
 		if errors.Is(err, db.ErrNotFound) {
 			return fmt.Errorf("no key with id %q (see: keys list)", id)
@@ -754,6 +830,9 @@ func keysCreate(args []string) error {
 	fmt.Printf("Use it as the API key, with base URL %s/v1 (OpenAI SDKs)\n", base)
 	fmt.Printf("or %s (Anthropic SDKs, Claude Code: ANTHROPIC_BASE_URL).\n", base)
 	fmt.Println("A running gateway accepts it within about a second.")
+	if *budget > 0 {
+		fmt.Println("Note: the budget counts only priced models; a request to a model with no price costs 0 (tiny-ai-gateway check lists them).")
+	}
 	return nil
 }
 

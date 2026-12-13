@@ -147,6 +147,12 @@ Money cannot be dropped. So cost is also added, at once, to a per-key total in
 memory with an atomic add, which cannot block or fail. Budget checks read that
 total. The writer saves the totals to the `spend` table.
 
+A budget only sees priced requests. A request with `price_source = none`
+adds $0, so a key with a $5 budget can use an unpriced model without limit.
+The row still says `none` (not a real $0), which is how the Models tab finds
+such models. `keys create -budget` prints a one-line reminder, and `check`
+lists the configured models with no price that a key with a budget may use.
+
 On startup, totals are loaded from `spend`. A crash loses at most the last
 batch window, about a second.
 

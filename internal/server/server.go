@@ -160,6 +160,9 @@ var unifiedRoutes = map[string]string{
 // with the list of routes and the passthrough that may serve it.
 func (s *Server) handleUnknownUnified(w http.ResponseWriter, r *http.Request) {
 	path := r.PathValue("path")
+	if doubledV1(w, r, path) {
+		return
+	}
 	if strings.HasPrefix(path, "messages/") {
 		// Anthropic's other Messages endpoints (batches, ...): answered in
 		// Anthropic's shape, since an Anthropic SDK sent it.
@@ -179,6 +182,25 @@ func (s *Server) handleUnknownUnified(w http.ResponseWriter, r *http.Request) {
 		"the gateway has no /v1/%s; its unified routes are POST /v1/chat/completions, POST /v1/messages, "+
 			"POST /v1/embeddings and GET /v1/models. For another endpoint of a provider's API, use its "+
 			"passthrough prefix, e.g. /openai/v1/%s", path, path))
+}
+
+// doubledV1 answers /v1/v1/...: an SDK that adds /v1 itself (Anthropic's,
+// Claude Code) was given a base URL that already ends in /v1. It reports
+// whether it answered.
+func doubledV1(w http.ResponseWriter, r *http.Request, rest string) bool {
+	if !strings.HasPrefix(rest, "v1/") {
+		return false
+	}
+	msg := fmt.Sprintf("no route %s: the path has /v1 twice; remove /v1 from the end of your base URL "+
+		"(Anthropic SDKs and Claude Code add it themselves)", r.URL.Path)
+	if strings.HasPrefix(rest, "v1/messages") {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		w.Write(edge.MessagesErrorBody(http.StatusNotFound, "not_found_error", msg, ""))
+		return true
+	}
+	writeOpenAIError(w, http.StatusNotFound, "not_found_error", msg)
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

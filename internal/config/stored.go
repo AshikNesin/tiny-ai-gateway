@@ -46,7 +46,7 @@ func Compile(d *db.DB, f *File, clientFor ClientFunc) (*Snapshot, error) {
 func Import(d *db.DB, yamlDoc []byte, replace bool, from string) (int64, error) {
 	f, err := Parse(yamlDoc)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("%s is not valid YAML:\n%w", from, err)
 	}
 	expect, err := d.ConfigVersion()
 	if err != nil {
@@ -60,11 +60,11 @@ func Import(d *db.DB, yamlDoc []byte, replace bool, from string) (int64, error) 
 	// provider problem, not an error, so an export from one machine
 	// imports on another.
 	if _, err := Compile(d, f, nil); err != nil {
-		return 0, fmt.Errorf("invalid config:\n%w", err)
+		return 0, fmt.Errorf("%s is not valid:\n%w", from, err)
 	}
 	for name := range f.Routes {
 		if err := CheckRouteName(name); err != nil {
-			return 0, fmt.Errorf("invalid config:\n%w", err)
+			return 0, fmt.Errorf("%s is not valid:\n%w", from, err)
 		}
 	}
 	rows, err := ToRows(f)

@@ -29,6 +29,9 @@ func TestKeysAndBatch(t *testing.T) {
 	if err := d.RevokeKey("abc"); err != nil {
 		t.Fatal(err)
 	}
+	if err := d.RevokeKey("abc"); err != ErrAlreadyRevoked {
+		t.Fatalf("revoke twice = %v", err)
+	}
 	if err := d.RevokeKey("nope"); err != ErrNotFound {
 		t.Fatalf("revoke missing = %v", err)
 	}

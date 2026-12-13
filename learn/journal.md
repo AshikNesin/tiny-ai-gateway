@@ -1226,3 +1226,48 @@ that provider, never the gateway.
 - (e) `keys create` does not know the running server's address: it only
   knows what `-url` or the environment tell it.
 - Write the lagging ADRs listed above.
+
+## 2026-12-14: one example file for any key, and "off" means off
+
+**Why:** a re-audit found that `gateway.example.yaml` only started with
+all three of Anthropic, OpenAI and Gemini keys set, and that a provider
+turned off on the admin page still received passthrough traffic through
+the "first provider of that kind" fallback.
+
+**Done:**
+- Built-in providers that are not on are now **off providers**
+  (`Snapshot.Off`, glossary): known by name, no keys, a problem that says
+  why ("openai is built in but OPENAI_API_KEY is not set", "openai is
+  turned off on the admin page"). Models, route targets, `provider/model`
+  names and `/openai/...` that name one get that reason as a 503. Only a
+  name the gateway does not know at all is a config error, and it lists
+  the providers that exist.
+- The same-kind passthrough fallback is gone: `/openai/...` reaches the
+  provider named `openai`, or the one `passthrough:` names. The tests now
+  say `passthrough: {openai: oai, ...}` explicitly.
+- Route deployments may be `provider/model`, as the unified API accepts.
+- `serve` removes a database it just created when the config file fails,
+  so the next start imports the fixed file.
+- `/v1/v1/...` (an SDK base URL ending in /v1) says to remove the /v1.
+- YAML errors name the real file and describe the expected shape instead
+  of Go types; `check` lists off providers that models use,
+  `disabled_providers` and unpriced models a budgeted key can reach;
+  `keys create -budget` warns that budgets count priced models only;
+  `keys list` shows budget, rpm and body storage; a second revoke says
+  "already revoked"; the admin 403 says to use localhost or set the token;
+  a model-list failure on the admin page reads "could not reach
+  api.openai.com: DNS lookup failed".
+- README: Claude Code uses `ANTHROPIC_AUTH_TOKEN` (what the Connect page
+  sets up; the gateway takes Bearer and x-api-key both), and the checklist
+  step is "send a request from an app". The website no longer says bodies
+  are never stored.
+
+**Learned:** a fallback that guesses ("the first provider of that kind")
+saves one line of config and costs a surprise in exactly the case that
+matters, when a provider was turned off on purpose. Explicit beats
+convenient when the payload is someone's prompt.
+
+**Checked:** `make test`.
+
+**Next:** the admin page cannot yet edit `passthrough:` aliases (journal
+item (c) above); with the fallback gone, that matters more.

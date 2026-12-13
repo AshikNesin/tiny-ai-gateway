@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
 )
 
@@ -189,6 +190,40 @@ func TestMissingV1(t *testing.T) {
 	resp, b := g.do(t, "POST", "/v1/messages/batches", g.key, "{}")
 	if resp.StatusCode != 404 || !strings.Contains(b, "/anthropic/v1/messages/batches") || !strings.Contains(b, `"type":"error"`) {
 		t.Errorf("batches: %d %s", resp.StatusCode, b)
+	}
+	// A base URL that already ends in /v1, given to an SDK that adds /v1
+	// itself, doubles it: say so instead of pointing at another prefix.
+	for _, path := range []string{"/v1/v1/messages", "/anthropic/v1/v1/messages", "/v1/v1/chat/completions"} {
+		resp, b := g.do(t, "POST", path, g.key, "{}")
+		if resp.StatusCode != 404 || !strings.Contains(b, "remove /v1 from the end of your base URL") {
+			t.Errorf("%s: %d %s", path, resp.StatusCode, b)
+		}
+	}
+}
+
+// A built-in provider turned off on the admin page gets no traffic: not on
+// passthrough (no other provider of its kind stands in) and not on /v1.
+func TestTurnedOffProviderSaysSo(t *testing.T) {
+	g := newGateway(t)
+	_, info, _ := g.st.Current()
+	if _, err := g.st.Change(info.Version, func(f *config.File) error {
+		f.Passthrough, f.DisabledProviders = nil, []string{"openai"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, body string }{
+		{"/openai/v1/chat/completions", chatBody("mock_tokens2", false)},
+		{"/v1/chat/completions", chatBody("openai/gpt-5", false)},
+	} {
+		resp := g.post(t, tc.path, g.key, tc.body)
+		b, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != 503 || !strings.Contains(string(b), "openai is turned off on the admin page") {
+			t.Errorf("%s: %d %s", tc.path, resp.StatusCode, b)
+		}
+	}
+	if g.mock.LastAuth() != "" {
+		t.Fatalf("the mock was called with %q", g.mock.LastAuth())
 	}
 }
 

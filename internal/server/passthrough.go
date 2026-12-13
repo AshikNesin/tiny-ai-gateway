@@ -44,7 +44,7 @@ func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("provider")
 	p := c.snap.Passthrough[name]
 	if p == nil {
-		p = c.snap.Providers[name]
+		p = c.snap.Provider(name) // may be a built-in one that is off: its Problem is the answer
 	}
 	kind := map[string]string{"anthropic": config.KindAnthropic, "gemini": config.KindGemini}[name]
 	if p != nil {
@@ -55,6 +55,10 @@ func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 		c.fail(rj.typ, rj.message)
 		writeNativeError(w, kind, rj.status, rj.typ, rj.message, c.row.ID)
 		c.finish(rj.status)
+	}
+	if strings.HasPrefix(r.PathValue("path"), "v1/v1/") && doubledV1(w, r, strings.TrimPrefix(r.PathValue("path"), "v1/")) {
+		c.finish(http.StatusNotFound)
+		return
 	}
 	if p == nil && didYouMeanV1(w, r) {
 		c.finish(http.StatusNotFound)

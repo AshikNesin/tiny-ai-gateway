@@ -72,7 +72,7 @@ func (st *State) importOnce(path string) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("import %s: %w", path, err)
+		return fmt.Errorf("could not import the config file: %w", err)
 	}
 	slog.Info("imported the config file into the database; from now on it is edited on the admin page", "file", path)
 	return nil

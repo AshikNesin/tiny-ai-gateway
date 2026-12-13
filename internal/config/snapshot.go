@@ -36,9 +36,14 @@ type Snapshot struct {
 	ModelNames  []string
 	Keys        map[string]*Key // by public key id
 	Passthrough map[string]*Provider
-	Defaults    Defaults
-	byUpstream  map[string]*Model // provider/upstream_model -> model, for passthrough pricing
-	BuiltAt     time.Time
+	// Off holds the built-in providers (Catalog) that are not on: turned
+	// off on the admin page, or their key variable is not set. Each has no
+	// keys and a Problem that says why, so a model, route or request that
+	// names one gets that reason instead of "unknown provider".
+	Off        map[string]*Provider
+	Defaults   Defaults
+	byUpstream map[string]*Model // provider/upstream_model -> model, for passthrough pricing
+	BuiltAt    time.Time
 }
 
 // Provider is a compiled upstream API.
@@ -199,7 +204,7 @@ func (k *Key) Allows(name string) bool {
 func (s *Snapshot) CheckAllowlist(models []string) error {
 	var bad []string
 	for _, m := range models {
-		if p, _, ok := strings.Cut(m, "/"); ok && s.Providers[p] == nil {
+		if p, _, ok := strings.Cut(m, "/"); ok && s.Provider(p) == nil {
 			bad = append(bad, m)
 		}
 	}
@@ -231,7 +236,7 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 
 	s := &Snapshot{
 		Providers: map[string]*Provider{}, Models: map[string]*Model{}, Routes: map[string]*Route{},
-		Keys: map[string]*Key{}, Passthrough: map[string]*Provider{}, byUpstream: map[string]*Model{},
+		Keys: map[string]*Key{}, Passthrough: map[string]*Provider{}, Off: map[string]*Provider{}, byUpstream: map[string]*Model{},
 		BuiltAt: time.Now(),
 	}
 	s.Defaults = Defaults{
@@ -322,16 +327,13 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 		if clientFor != nil {
 			p.Client = clientFor(p)
 		}
-		// Passthrough retries like the unified API: at least twice, so a
-		// one-key provider gets a second try after a 5xx or a 529. Nothing
-		// is retried once bytes reached the client.
-		p.Pass = &Route{Name: "passthrough:" + p.Name, MaxAttempts: max(2, min(len(p.Keys), 3)),
-			BackoffBase: 200 * time.Millisecond, BackoffMax: 2 * time.Second, FallbackOn: map[string]bool{}, Problem: noKeys(p), ProblemProviders: noKeysName(p)}
-		for _, k := range p.Keys {
-			id := keyID(p, k)
-			p.Pass.Targets = append(p.Pass.Targets, &Deployment{ID: id, KeyID: id, Key: k, Weight: k.Weight})
-		}
+		p.Pass = passRoute(p)
 		s.Providers[p.Name] = p
+	}
+	for name, k := range Catalog {
+		if s.Providers[name] == nil {
+			s.Off[name] = offProvider(f, name, k, baseTimeouts)
+		}
 	}
 
 	// Models.
@@ -344,9 +346,9 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 			bad("model %q: defined twice", mf.Name)
 			continue
 		}
-		p := s.Providers[mf.Provider]
+		p := s.Provider(mf.Provider)
 		if p == nil {
-			bad("model %q: unknown provider %q", mf.Name, mf.Provider)
+			bad("model %q: unknown provider %q: %s", mf.Name, mf.Provider, s.providerList())
 			continue
 		}
 		m := &Model{Name: mf.Name, Provider: p, Upstream: mf.UpstreamModel,
@@ -385,12 +387,19 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 		if len(rf.Deployments) == 0 {
 			bad("route %q: needs at least one deployment", name)
 		}
+		var models []*Model
 		for _, t := range rf.Deployments {
+			// A target is a name from models:, or provider/model as the
+			// unified API accepts it.
 			m := s.Models[t.Model]
 			if m == nil {
-				bad("route %q: unknown model %q", name, t.Model)
+				m = s.dynamicModel(t.Model)
+			}
+			if m == nil {
+				bad("route %q: unknown model %q: a route target is a name from models: or provider/model (%s)", name, t.Model, s.providerList())
 				continue
 			}
+			models = append(models, m)
 			w := t.Weight
 			if w <= 0 {
 				w = 1
@@ -400,7 +409,7 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 			}
 		}
 		if len(r.Targets) == 0 {
-			r.Problem, r.ProblemProviders = routeProblem(rf.Deployments, s.Models)
+			r.Problem, r.ProblemProviders = routeProblem(models)
 		}
 		s.Routes[name] = r
 		s.RouteNames = append(s.RouteNames, name)
@@ -428,24 +437,14 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 	slices.Sort(s.RouteNames)
 	slices.Sort(s.ModelNames)
 
-	// Passthrough: explicit mapping, else the first provider of that kind.
-	for _, alias := range []struct{ name, kind string }{{"openai", KindOpenAI}, {"anthropic", KindAnthropic}, {"gemini", KindGemini}} {
-		if pn, ok := f.Passthrough[alias.name]; ok {
-			if p := s.Providers[pn]; p != nil {
-				s.Passthrough[alias.name] = p
-			} else {
-				bad("passthrough %s: unknown provider %q", alias.name, pn)
-			}
-			continue
-		}
-		if s.Providers[alias.name] != nil {
-			continue // a provider with that name is reached directly
-		}
-		for _, pf := range expandProviders(f) {
-			if p := s.Providers[pf.Name]; p != nil && p.Kind == alias.kind {
-				s.Passthrough[alias.name] = p
-				break
-			}
+	// Passthrough aliases: /openai/... reaches the provider named openai,
+	// unless passthrough: says another one. There is no guessing: a
+	// request never goes to a provider nobody named for it.
+	for alias, pn := range f.Passthrough {
+		if p := s.Provider(pn); p != nil {
+			s.Passthrough[alias] = p
+		} else {
+			bad("passthrough %s: unknown provider %q: %s", alias, pn, s.providerList())
 		}
 	}
 
@@ -476,6 +475,53 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 		return nil, errors.Join(errs...)
 	}
 	return s, nil
+}
+
+// Provider returns the provider with a name: one that is on, or a
+// built-in one that is off (Off), or nil when no provider has that name.
+func (s *Snapshot) Provider(name string) *Provider {
+	if p := s.Providers[name]; p != nil {
+		return p
+	}
+	return s.Off[name]
+}
+
+// providerList names the providers for an "unknown provider" error.
+func (s *Snapshot) providerList() string {
+	on := slices.Sorted(maps.Keys(s.Providers))
+	if len(on) == 0 {
+		return "no provider is on yet"
+	}
+	return "the providers are " + strings.Join(on, ", ")
+}
+
+// passRoute is the route passthrough requests use. It retries like the
+// unified API: at least twice, so a one-key provider gets a second try
+// after a 5xx or a 529. Nothing is retried once bytes reached the client.
+func passRoute(p *Provider) *Route {
+	r := &Route{Name: "passthrough:" + p.Name, MaxAttempts: max(2, min(len(p.Keys), 3)),
+		BackoffBase: 200 * time.Millisecond, BackoffMax: 2 * time.Second, FallbackOn: map[string]bool{}, Problem: noKeys(p), ProblemProviders: noKeysName(p)}
+	for _, k := range p.Keys {
+		id := keyID(p, k)
+		r.Targets = append(r.Targets, &Deployment{ID: id, KeyID: id, Key: k, Weight: k.Weight})
+	}
+	return r
+}
+
+// offProvider is a built-in provider that is not on, with the reason.
+func offProvider(f *File, name string, k Known, t Timeouts) *Provider {
+	var problem string
+	switch {
+	case slices.Contains(f.DisabledProviders, name):
+		problem = name + " is turned off on the admin page"
+	case f.AutoProviders != nil && !*f.AutoProviders:
+		problem = name + " is built in but not listed under providers (auto_providers is false)"
+	default:
+		problem = name + " is built in but " + strings.Join(k.Env, " or ") + " is not set"
+	}
+	p := &Provider{Name: name, Kind: k.Kind, BaseURL: k.BaseURL, Timeouts: t, Problem: problem}
+	p.Pass = passRoute(p)
+	return p
 }
 
 // keyProblem says in plain words why a key reference could not be read.
@@ -511,11 +557,10 @@ func noKeysName(p *Provider) []string {
 
 // routeProblem explains a route left with no targets: the problems of the
 // disabled providers behind it.
-func routeProblem(targets []RouteTargetFile, models map[string]*Model) (string, []string) {
+func routeProblem(models []*Model) (string, []string) {
 	var out, provs []string
-	for _, t := range targets {
-		m := models[t.Model]
-		if m == nil || m.Provider.Problem == "" {
+	for _, m := range models {
+		if m.Provider.Problem == "" {
 			continue
 		}
 		if !slices.Contains(out, m.Provider.Problem) {

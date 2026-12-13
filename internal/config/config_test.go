@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -62,10 +63,10 @@ func TestBuild(t *testing.T) {
 	if s.Models["claude"].Price.CachedInput != 3 {
 		t.Fatal("cached price default")
 	}
-	// "anthropic" is a provider name, reached directly; "openai" is an alias
-	// for the first OpenAI-compatible provider.
-	if s.Passthrough["anthropic"] != nil || s.Passthrough["openai"].Name != "local" {
-		t.Fatal("passthrough")
+	// "anthropic" is a provider name, reached directly. "openai" is not
+	// guessed: no provider of that kind stands in unless passthrough: says so.
+	if len(s.Passthrough) != 0 || s.Provider("openai") == nil || s.Provider("openai").Problem == "" {
+		t.Fatalf("passthrough = %v", s.Passthrough)
 	}
 	k := s.Keys["k1"]
 	if k.Limits.RPM != 5 || k.Limits.MaxBodyBytes != 1<<20 || !k.Allows("smart") || k.Allows("claude") {
@@ -120,8 +121,13 @@ func TestCatalogAndDynamicModels(t *testing.T) {
 	if len(ch) != 1 || ch[0].Targets[0].Model.Upstream != "meta-llama/llama-3-70b" || ch[0].Targets[0].Model.Provider.Name != "openrouter" {
 		t.Fatalf("dynamic chain = %+v", ch)
 	}
-	if s.Chain("openai/gpt-x") != nil || s.Chain("nothing") != nil {
+	if s.Chain("nope/gpt-x") != nil || s.Chain("nothing") != nil {
 		t.Fatal("unknown provider resolved")
+	}
+	// A built-in provider without its key resolves, with the reason.
+	if ch := s.Chain("openai/gpt-x"); len(ch) != 1 || len(ch[0].Targets) != 0 ||
+		ch[0].Problem != "openai is built in but OPENAI_API_KEY is not set" {
+		t.Fatalf("openai chain = %+v", ch)
 	}
 
 	// "- name: anthropic" is complete; a configured model lends its price.
@@ -282,5 +288,107 @@ func TestDisabledProviders(t *testing.T) {
 	}
 	if err := CheckRouteName("openai/x"); err == nil {
 		t.Fatal("route name with / accepted")
+	}
+}
+
+// The example file must work with any one provider key: models on a
+// built-in provider without its key are kept, with the reason, instead of
+// stopping the gateway with "unknown provider".
+func TestExampleBuildsWithOneKey(t *testing.T) {
+	clearCatalogEnv(t)
+	t.Setenv("ANTHROPIC_API_KEY", "a")
+	b, err := os.ReadFile("../../gateway.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Build(f, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Routes["gpt"].Problem; got != "openai is built in but OPENAI_API_KEY is not set" {
+		t.Fatalf("gpt problem = %q", got)
+	}
+	if got := s.Routes["flash"].Problem; got != "gemini is built in but GEMINI_API_KEY or GOOGLE_API_KEY is not set" {
+		t.Fatalf("flash problem = %q", got)
+	}
+	if len(s.Routes["sonnet"].Targets) != 1 || len(s.Chain("smart")) != 2 {
+		t.Fatal("sonnet and smart should work")
+	}
+	// Off providers are not "on": they are not listed as problems.
+	if len(s.Problems()) != 0 || s.Providers["openai"] != nil {
+		t.Fatalf("problems = %v", s.Problems())
+	}
+	// A name that is not built in is still an error, and says what exists.
+	f.Models = append(f.Models, ModelFile{Name: "x", Provider: "opnai"})
+	if _, err := Build(f, nil, nil); err == nil || !strings.Contains(err.Error(), `unknown provider "opnai": the providers are anthropic, ollama`) {
+		t.Fatalf("typo: %v", err)
+	}
+}
+
+// A provider turned off on the admin page is off everywhere: passthrough
+// does not find a stand-in, and every name on it says why.
+func TestDisabledProviderIsOffEverywhere(t *testing.T) {
+	clearCatalogEnv(t)
+	t.Setenv("OPENAI_API_KEY", "o")
+	f, err := Parse([]byte(`
+disabled_providers: [openai]
+providers:
+  - {name: mock, kind: openai_compatible, base_url: "http://127.0.0.1:9/v1", allow_private: true}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Build(f, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Passthrough["openai"] != nil || s.Providers["openai"] != nil {
+		t.Fatal("openai should be off")
+	}
+	if p := s.Provider("openai"); p == nil || p.Problem != "openai is turned off on the admin page" || p.Pass.Problem != p.Problem {
+		t.Fatalf("openai = %+v", p)
+	}
+	if ch := s.Chain("openai/gpt-5"); len(ch) != 1 || ch[0].Problem != "openai is turned off on the admin page" {
+		t.Fatalf("chain = %+v", ch)
+	}
+}
+
+// A route can name provider/model directly, as a client can.
+func TestRouteTargetProviderModel(t *testing.T) {
+	clearCatalogEnv(t)
+	f, err := Parse([]byte(`
+providers:
+  - {name: local, kind: openai_compatible, base_url: "http://127.0.0.1:9/v1", allow_private: true}
+routes:
+  r: {deployments: [{model: local/llama3}, {model: openai/gpt-5}]}
+  bad: {deployments: [{model: nowhere/x}]}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Build(f, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), `route "bad": unknown model "nowhere/x": a route target is a name from models: or provider/model`) {
+		t.Fatalf("bad target: %v", err)
+	}
+	delete(f.Routes, "bad")
+	s, err := Build(f, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := s.Routes["r"]
+	if len(r.Targets) != 1 || r.Targets[0].Model.Upstream != "llama3" || r.Targets[0].Model.Provider.Name != "local" {
+		t.Fatalf("targets = %+v", r.Targets)
+	}
+}
+
+// YAML shape errors speak of the file, not of Go types.
+func TestParseErrorsInPlainWords(t *testing.T) {
+	_, err := Parse([]byte("routes:\n  - smart\n"))
+	if err == nil || !strings.Contains(err.Error(), "line 2: routes must be a map of name") || strings.Contains(err.Error(), "config.") {
+		t.Fatalf("err = %v", err)
 	}
 }

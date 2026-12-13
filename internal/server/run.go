@@ -57,8 +57,13 @@ func (s *Server) run(ctx context.Context, c *call, chain []*config.Route, ok fun
 			if d == nil && len(rt.Targets) == 0 && rt.Problem != "" {
 				// A disabled provider (its key cannot be read): say why. It
 				// cannot work until the config changes, so it is final.
+				name := strings.TrimPrefix(rt.Name, "passthrough:")
+				msg := name + " is not available: " + rt.Problem
+				if strings.HasPrefix(rt.Problem, name+" ") { // "openai is turned off ...": already says it
+					msg = rt.Problem
+				}
 				last = &schema.UpstreamError{Status: http.StatusServiceUnavailable, Class: schema.ClassUnavailable,
-					Message: rt.Name + " is not available: " + rt.Problem, Final: true}
+					Message: msg, Final: true}
 				if c.row.Provider == "" {
 					c.row.Provider = strings.Join(rt.ProblemProviders, ",")
 				}

@@ -29,7 +29,10 @@ built first ([ADR-0005](../docs/adr/0005-passthrough-first.md)): at the end of
 M2 the gateway can carry all real traffic.
 
 What passthrough cannot do: send the request to a *different* provider. The
-bytes are in one provider's dialect.
+bytes are in one provider's dialect. Nor does the gateway pick one: `/openai/...`
+reaches the provider named `openai`, or the one `passthrough: {openai: ...}`
+names, and nothing else. If `openai` is off, the answer says why rather than
+sending the prompt to whichever OpenAI-compatible provider happens to be on.
 
 ### Mode 2: unified
 
