@@ -1,0 +1,128 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
+)
+
+func TestParseFlagsAnywhere(t *testing.T) {
+	fl := newFlags("t", "t")
+	db := dbFlag(fl)
+	replace := fl.Bool("replace", false, "")
+	rest, err := parse(fl, []string{"a.yaml", "-db", "x.db", "b", "-replace"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *db != "x.db" || !*replace || !slices.Equal(rest, []string{"a.yaml", "b"}) {
+		t.Fatalf("db=%q replace=%v rest=%q", *db, *replace, rest)
+	}
+}
+
+func TestParseHelpAndBadFlag(t *testing.T) {
+	fl := newFlags("t", "t")
+	fl.SetOutput(new(strings.Builder))
+	if _, err := parse(fl, []string{"x", "-h"}); !errors.Is(err, errHelp) {
+		t.Fatalf("-h: %v", err)
+	}
+	if _, err := parse(fl, []string{"-nope"}); !errors.Is(err, errFlags) {
+		t.Fatalf("-nope: %v", err)
+	}
+}
+
+func TestEnvBool(t *testing.T) {
+	for v, want := range map[string]bool{"1": true, "true": true, "0": false, "false": false, "maybe": true, "": true} {
+		t.Setenv("TINY_AIGW_TEST_BOOL", v)
+		if got := envBool("TEST_BOOL", true); got != want {
+			t.Errorf("%q: got %v", v, got)
+		}
+	}
+}
+
+func TestKeyIDAcceptsFullKey(t *testing.T) {
+	full, id, _ := auth.Generate()
+	if got := keyID(full); got != id {
+		t.Fatalf("keyID(full) = %q, want %q", got, id)
+	}
+	if got := keyID("abcd1234"); got != "abcd1234" {
+		t.Fatalf("keyID(id) = %q", got)
+	}
+}
+
+// Management commands must not create a database: a typo in -db would
+// otherwise leave an empty file behind and report nothing wrong.
+func TestManagementCommandsDoNotCreateDB(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "typo", "gw.db")
+	for _, args := range [][]string{
+		{"config", "export", "-db", path},
+		{"keys", "list", "-db", path},
+		{"keys", "revoke", "abc", "-db", path},
+		{"keys", "create", "-name", "x", "-db", path},
+	} {
+		err := run(args[0], args[1:])
+		if err == nil || !strings.Contains(err.Error(), "no database at") {
+			t.Errorf("%q: err = %v", args, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a directory was created: %v", err)
+	}
+}
+
+func TestHelpOpensNoDatabase(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{"keys", "-h"}, {"config", "--help"}, {"help", "keys", "create"}} {
+		if err := run(args[0], args[1:]); err != nil && !errors.Is(err, errHelp) {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+	if _, err := os.Stat("data"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("help created data/")
+	}
+}
+
+func TestKeysCreateRejectsNegatives(t *testing.T) {
+	for _, f := range []string{"-budget", "-expires-days", "-rpm"} {
+		err := run("keys", []string{"create", "-name", "x", f, "-1"})
+		if err == nil || !strings.Contains(err.Error(), "negative") {
+			t.Errorf("%s -1: %v", f, err)
+		}
+	}
+}
+
+func TestCheckValidatesTheFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for _, e := range []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"} {
+		t.Setenv(e, "")
+	}
+	os.WriteFile("typo.yaml", []byte("providerz: []\n"), 0o600)
+	if err := run("check", []string{"-config", "typo.yaml"}); err == nil || !strings.Contains(err.Error(), "typo.yaml is not valid") {
+		t.Fatalf("typo: %v", err)
+	}
+	if err := run("check", []string{"-config", "missing.yaml"}); err == nil {
+		t.Fatal("a missing -config file passed")
+	}
+	if err := run("check", nil); err == nil || !strings.Contains(err.Error(), "no providers") {
+		t.Fatalf("no providers: %v", err)
+	}
+	t.Setenv("OPENAI_API_KEY", "sk-test")
+	if err := run("check", nil); err != nil {
+		t.Fatalf("env provider: %v", err)
+	}
+}
+
+func TestProviderSummary(t *testing.T) {
+	s := &config.Snapshot{Providers: map[string]*config.Provider{"openai": {}, "anthropic": {}}}
+	f := &config.File{Providers: []config.ProviderFile{{Name: "openai"}}}
+	want := "anthropic (from environment), openai (from config)"
+	if got := providerSummary(s, f); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

@@ -16,7 +16,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -41,53 +43,84 @@ const helpText = `tiny-ai-gateway: a self-hosted AI gateway.
 
 Usage:
   tiny-ai-gateway serve                      run the gateway (the default)
-  tiny-ai-gateway check                      validate the stored configuration and exit
-  tiny-ai-gateway config export              print the configuration as YAML
+  tiny-ai-gateway check                      validate the configuration and exit
+  tiny-ai-gateway config export              print the stored configuration as YAML
   tiny-ai-gateway config import [-replace] FILE
                                              load a YAML configuration into the database
-  tiny-ai-gateway keys create -name NAME     create a virtual key (see keys create -h)
+  tiny-ai-gateway keys create -name NAME     create a virtual key
   tiny-ai-gateway keys list [-json]          list keys
-  tiny-ai-gateway keys revoke ID             revoke a key
+  tiny-ai-gateway keys revoke ID             revoke a key (ID or the full tgw_ key)
   tiny-ai-gateway keys bodies ID on|off      store a key's request and response bodies
   tiny-ai-gateway version                    print the version
 
-Every command takes -db (TINY_AIGW_DB, default data/gateway.db). Add -h to a
-command for its flags, e.g. tiny-ai-gateway serve -h.
+Run tiny-ai-gateway help COMMAND (e.g. help keys create) for its flags.
+Flags may go before or after other arguments. Every command takes
+-db (TINY_AIGW_DB, default data/gateway.db); only serve creates it.
 
-serve needs TINY_AIGW_SECRET_KEY set; the admin page is then at
-http://localhost:8080/admin/.
+Environment:
+  TINY_AIGW_SECRET_KEY   required by serve: encrypts provider keys pasted on
+                         the admin page. Make one: openssl rand -base64 32
+  TINY_AIGW_ADMIN_TOKEN  password for the admin page at /admin/. Without it the
+                         admin page answers only on this machine (localhost), so
+                         set it when the gateway runs in Docker or on a server.
+  ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY
+                         each one set turns that provider on
+
+In Docker:
+  docker run -p 8080:8080 -v aigw:/data \
+    -e TINY_AIGW_SECRET_KEY=... -e TINY_AIGW_ADMIN_TOKEN=... \
+    -e ANTHROPIC_API_KEY=... tiny-ai-gateway
+  then open http://localhost:8080/admin/ and sign in with the admin token.
 `
+
+// errHelp means a usage text was printed on request; errFlags, that the
+// flag package already printed a flag error. Neither is printed again.
+var errHelp, errFlags = errors.New("help shown"), errors.New("bad flags")
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	args := os.Args[1:]
 	cmd := "serve"
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+	if len(args) > 0 && (!strings.HasPrefix(args[0], "-") || isHelp(args[0]) || isVersion(args[0])) {
 		cmd, args = args[0], args[1:]
-	} else if len(args) > 0 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help") {
-		cmd = "help"
 	}
-	var err error
-	switch cmd {
-	case "help":
-		fmt.Print(helpText)
-	case "serve":
-		err = serve(args)
-	case "check":
-		err = check(args)
-	case "keys":
-		err = keys(args)
-	case "config":
-		err = configCmd(args)
-	case "version":
-		fmt.Println(version)
+	err := run(cmd, args)
+	switch {
+	case err == nil, errors.Is(err, errHelp):
+	case errors.Is(err, errFlags):
+		os.Exit(2)
 	default:
-		err = fmt.Errorf("unknown command %q; run `tiny-ai-gateway help` for the list", cmd)
-	}
-	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
+}
+
+func isHelp(s string) bool { return s == "help" || s == "-h" || s == "-help" || s == "--help" }
+func isVersion(s string) bool {
+	return s == "version" || s == "-v" || s == "-version" || s == "--version"
+}
+
+func run(cmd string, args []string) error {
+	switch {
+	case isHelp(cmd):
+		if len(args) > 0 { // help keys create == keys create -h
+			return run(args[0], append(args[1:], "-h"))
+		}
+		fmt.Print(helpText)
+		return nil
+	case isVersion(cmd):
+		fmt.Println(version)
+		return nil
+	case cmd == "serve":
+		return serve(args)
+	case cmd == "check":
+		return check(args)
+	case cmd == "keys":
+		return keys(args)
+	case cmd == "config":
+		return configCmd(args)
+	}
+	return fmt.Errorf("unknown command %q; run `tiny-ai-gateway help` for the list", cmd)
 }
 
 // env returns the environment value for a flag, or def.
@@ -113,47 +146,121 @@ func envDuration(name string, def time.Duration) time.Duration {
 	return d
 }
 
-type common struct {
-	config, db *string
+// envBool is env for a boolean flag: 1, t, true, 0, f, false and so on.
+func envBool(name string, def bool) bool {
+	v := os.Getenv("TINY_AIGW_" + name)
+	if v == "" {
+		return def
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		slog.Warn("ignoring TINY_AIGW_"+name+": want true or false", "value", v)
+		return def
+	}
+	return b
 }
 
-func commonFlags(fs *flag.FlagSet) common {
-	return common{
-		config: fs.String("config", env("CONFIG", "gateway.yaml"), "YAML file imported into an empty database on first start (TINY_AIGW_CONFIG)"),
-		db:     fs.String("db", env("DB", "data/gateway.db"), "SQLite database (TINY_AIGW_DB)"),
+// newFlags makes a flag set whose -h prints "Usage: tiny-ai-gateway
+// <usage>" and the flags.
+func newFlags(name, usage string) *flag.FlagSet {
+	fl := flag.NewFlagSet(name, flag.ContinueOnError)
+	fl.Usage = func() {
+		fmt.Fprintf(fl.Output(), "Usage: tiny-ai-gateway %s\n", usage)
+		n := 0
+		fl.VisitAll(func(*flag.Flag) { n++ })
+		if n > 0 {
+			fmt.Fprintln(fl.Output(), "\nFlags:")
+			fl.PrintDefaults()
+		}
+	}
+	return fl
+}
+
+// parse parses flags wherever they appear and returns the other
+// arguments in order. flag.Parse alone stops at the first argument that
+// is not a flag, so `keys revoke ID -db x` would treat -db as an argument.
+func parse(fl *flag.FlagSet, args []string) ([]string, error) {
+	var rest []string
+	for {
+		if err := fl.Parse(args); errors.Is(err, flag.ErrHelp) {
+			return nil, errHelp
+		} else if err != nil {
+			return nil, errFlags
+		}
+		if fl.NArg() == 0 {
+			return rest, nil
+		}
+		rest = append(rest, fl.Arg(0))
+		args = fl.Args()[1:]
 	}
 }
 
-func openDB(path string) (*db.DB, error) {
-	if i := strings.LastIndex(path, "/"); i > 0 {
-		if err := os.MkdirAll(path[:i], 0o700); err != nil {
+func dbFlag(fl *flag.FlagSet) *string {
+	return fl.String("db", env("DB", "data/gateway.db"), "SQLite database (TINY_AIGW_DB)")
+}
+
+func configFlag(fl *flag.FlagSet) *string {
+	return fl.String("config", env("CONFIG", "gateway.yaml"), "YAML file imported into an empty database on first start (TINY_AIGW_CONFIG)")
+}
+
+// createDB opens the database, creating it and its directory if needed.
+// Only serve does this.
+func createDB(path string) (*db.DB, error) {
+	if dir := filepath.Dir(path); dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
 		}
 	}
-	return db.Open(path)
+	d, err := db.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open database %s: %w", path, err)
+	}
+	return d, nil
+}
+
+// openDB opens an existing database. A management command never creates
+// one: a typo in -db would otherwise make an empty database and print
+// nothing wrong.
+func openDB(path string) (*db.DB, error) {
+	if !dbExists(path) {
+		return nil, fmt.Errorf("no database at %s (start the gateway once, or pass -db)", path)
+	}
+	return createDB(path)
+}
+
+func dbExists(path string) bool {
+	file, _, _ := strings.Cut(path, "?") // db.Open accepts DSN options after "?"
+	_, err := os.Stat(file)
+	return err == nil
 }
 
 func serve(args []string) error {
-	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	c := commonFlags(fs)
-	addr := fs.String("addr", env("ADDR", ":8080"), "listen address; the admin page is at /admin/ (TINY_AIGW_ADDR)")
-	logRequests := fs.Bool("log-requests", env("LOG_REQUESTS", "true") == "true", "print one JSON line per request (TINY_AIGW_LOG_REQUESTS)")
-	pricesEvery := fs.Duration("pricing-refresh", envDuration("PRICING_REFRESH", 0),
+	fl := newFlags("serve", "serve [flags]")
+	cfgPath, dbPath := configFlag(fl), dbFlag(fl)
+	addr := fl.String("addr", env("ADDR", ":8080"), "listen address; the admin page is at /admin/ (TINY_AIGW_ADDR)")
+	logRequests := fl.Bool("log-requests", envBool("LOG_REQUESTS", true), "print one JSON line per request (TINY_AIGW_LOG_REQUESTS)")
+	pricesEvery := fl.Duration("pricing-refresh", envDuration("PRICING_REFRESH", 0),
 		"download fresh list prices this often, e.g. 24h; 0 = use the prices built into the binary (TINY_AIGW_PRICING_REFRESH)")
-	pricesURL := fs.String("pricing-url", env("PRICING_URL", pricing.DefaultURL), "where -pricing-refresh downloads prices from (TINY_AIGW_PRICING_URL)")
-	fs.Parse(args)
-	if err := secret.RequireMasterKey(); err != nil {
+	pricesURL := fl.String("pricing-url", env("PRICING_URL", pricing.DefaultURL), "where -pricing-refresh downloads prices from (TINY_AIGW_PRICING_URL)")
+	rest, err := parse(fl, args)
+	if err != nil {
 		return err
 	}
-	token := os.Getenv("TINY_AIGW_ADMIN_TOKEN")
+	if len(rest) > 0 {
+		return fmt.Errorf("serve takes no arguments, got %q", rest)
+	}
+	token, err := checkSecrets()
+	if err != nil {
+		return err
+	}
 
-	d, err := openDB(*c.db)
+	d, err := createDB(*dbPath)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
 	pool := upstream.NewPool()
-	st, err := server.NewState(*c.config, d, pool)
+	st, err := server.NewState(*cfgPath, d, pool)
 	if err != nil {
 		return err
 	}
@@ -171,7 +278,7 @@ func serve(args []string) error {
 	// only message, not a success followed by a failure.
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w (another gateway running? use -addr or TINY_AIGW_ADDR)", err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -206,13 +313,21 @@ func serve(args []string) error {
 	srv.Handler = s.Handler()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
-	if token == "" {
-		slog.Warn("TINY_AIGW_ADMIN_TOKEN is not set: the admin API only answers requests from this machine")
-	}
-	slog.Info("tiny-ai-gateway started", "version", version, "addr", *addr, "db", *c.db)
-	slog.Info("admin page: " + localURL(ln.Addr()) + "admin/")
-	if len(st.Load().Providers) == 0 {
+
+	abs, _ := filepath.Abs(*dbPath)
+	slog.Info("tiny-ai-gateway started", "version", version, "addr", ln.Addr().String(), "db", abs)
+	f, _, _ := st.Current()
+	if p := providerSummary(st.Load(), f); p != "" {
+		slog.Info("providers: " + p)
+	} else {
 		slog.Warn("no providers yet: set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY, or add one on the admin page")
+	}
+	admin := localURL(ln.Addr()) + "admin/"
+	if token != "" {
+		slog.Info("admin page: " + admin + " (sign in with the value of TINY_AIGW_ADMIN_TOKEN)")
+	} else {
+		slog.Info("admin page: " + admin)
+		slog.Warn("admin page open to localhost only; set TINY_AIGW_ADMIN_TOKEN to reach it from elsewhere (e.g. Docker)")
 	}
 
 	select {
@@ -230,6 +345,50 @@ func serve(args []string) error {
 	rec.Wait()
 	slog.Info("stopped")
 	return nil
+}
+
+// checkSecrets refuses a missing or blank master key, warns about short
+// secrets, and returns the admin token ("" when unset).
+func checkSecrets() (string, error) {
+	if err := secret.RequireMasterKey(); err != nil {
+		return "", err
+	}
+	mk := os.Getenv(secret.MasterKeyEnv)
+	if strings.TrimSpace(mk) == "" {
+		return "", errors.New(secret.MasterKeyEnv + " is blank; set it to a long random secret: openssl rand -base64 32")
+	}
+	if len(mk) < 16 {
+		slog.Warn(secret.MasterKeyEnv + " is shorter than 16 characters; use a long random secret (openssl rand -base64 32)")
+	}
+	token := strings.TrimSpace(os.Getenv("TINY_AIGW_ADMIN_TOKEN"))
+	if token != "" && len(token) < 16 {
+		slog.Warn("TINY_AIGW_ADMIN_TOKEN is shorter than 16 characters; anyone who can reach the port can guess a short one")
+	}
+	return token, nil
+}
+
+// providerSummary names the providers that are on, and where each came
+// from: the stored configuration, or only an environment variable.
+func providerSummary(s *config.Snapshot, f *config.File) string {
+	configured := map[string]bool{}
+	if f != nil {
+		for _, p := range f.Providers {
+			configured[p.Name] = true
+		}
+	}
+	names := make([]string, 0, len(s.Providers))
+	for n := range s.Providers {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	for i, n := range names {
+		if configured[n] {
+			names[i] += " (from config)"
+		} else {
+			names[i] += " (from environment)"
+		}
+	}
+	return strings.Join(names, ", ")
 }
 
 // localURL turns a listener's address into a URL to open in a browser.
@@ -266,56 +425,121 @@ func prune(ctx context.Context, d *db.DB, st *server.State) {
 	}
 }
 
+// check validates what serve would run with, without changing anything:
+// the config file if there is one, and the configuration stored in the
+// database if there is one. The stored configuration wins at serve time;
+// the file is only imported into an empty database.
 func check(args []string) error {
-	fs := flag.NewFlagSet("check", flag.ExitOnError)
-	c := commonFlags(fs)
-	fs.Parse(args)
-	d, err := openDB(*c.db)
+	fl := newFlags("check", "check [-config FILE] [-db PATH]")
+	cfgPath, dbPath := configFlag(fl), dbFlag(fl)
+	rest, err := parse(fl, args)
 	if err != nil {
 		return err
 	}
-	defer d.Close()
-	f, info, err := config.Load(d)
-	if err != nil {
+	if len(rest) > 0 {
+		return fmt.Errorf("check takes no arguments (use -config FILE), got %q", rest)
+	}
+
+	var keys []db.KeyRecord
+	stored, storedVersion := &config.File{}, int64(0)
+	if dbExists(*dbPath) {
+		d, err := openDB(*dbPath)
+		if err != nil {
+			return err
+		}
+		defer d.Close()
+		f, info, err := config.Load(d)
+		if err != nil {
+			return err
+		}
+		if keys, err = d.ListKeys(); err != nil {
+			return err
+		}
+		stored, storedVersion = f, info.Version
+	}
+
+	effective, source := stored, "providers from the environment only (nothing configured yet)"
+	if storedVersion > 0 {
+		source = fmt.Sprintf("the configuration in %s (version %d)", *dbPath, storedVersion)
+	}
+	b, err := os.ReadFile(*cfgPath)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if flagSet(fl, "config") || os.Getenv("TINY_AIGW_CONFIG") != "" {
+			return fmt.Errorf("no config file at %s", *cfgPath)
+		}
+	case err != nil:
 		return err
+	default:
+		f, err := config.Parse(b)
+		if err == nil {
+			_, err = config.Build(f, keys, nil)
+		}
+		if err != nil {
+			return fmt.Errorf("%s is not valid:\n%w", *cfgPath, err)
+		}
+		if storedVersion > 0 {
+			fmt.Printf("%s is valid, but serve does not read it: %s already has a configuration.\n"+
+				"Load it with: tiny-ai-gateway config import -replace %s\n", *cfgPath, *dbPath, *cfgPath)
+		} else {
+			effective, source = f, *cfgPath
+		}
 	}
-	if info.Version == 0 {
-		fmt.Println("nothing configured yet: using providers from environment variables only")
-	}
-	s, err := config.Compile(d, f, nil)
+
+	s, err := config.Build(effective, keys, nil)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s is not valid:\n%w", source, err)
 	}
-	names := make([]string, 0, len(s.Providers))
-	for n := range s.Providers {
-		names = append(names, n)
+	if len(s.Providers) == 0 {
+		return fmt.Errorf("checked %s: no providers are on. Set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY, or add a provider", source)
 	}
-	slices.Sort(names)
-	fmt.Printf("ok: version %d, providers %v, %d models, %d routes\n", info.Version, names, len(s.ModelNames), len(s.RouteNames))
+	fmt.Printf("ok: %s\n  providers: %s\n  %d models, %d routes\n", source, providerSummary(s, effective), len(s.ModelNames), len(s.RouteNames))
 	return nil
 }
+
+// flagSet reports whether a flag was given on the command line.
+func flagSet(fl *flag.FlagSet, name string) bool {
+	set := false
+	fl.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
+}
+
+const configUsage = `Usage:
+  tiny-ai-gateway config export [-db PATH]                 print the stored configuration as YAML
+  tiny-ai-gateway config import [-replace] [-db PATH] FILE load a YAML file into the database
+`
 
 // configCmd moves the configuration in and out of the database as YAML.
 // A running gateway notices an import within about a second.
 func configCmd(args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: config export | config import [-replace] FILE")
+	if len(args) == 0 || isHelp(args[0]) {
+		fmt.Print(configUsage)
+		if len(args) == 0 {
+			return errFlags
+		}
+		return errHelp
 	}
 	sub, args := args[0], args[1:]
-	fs := flag.NewFlagSet("config "+sub, flag.ExitOnError)
-	c := commonFlags(fs)
-	replace := fs.Bool("replace", false, "import: replace a configuration that already exists")
-	fs.Parse(args)
-	d, err := openDB(*c.db)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
 	switch sub {
 	case "export":
-		f, _, err := config.Load(d)
+		fl := newFlags("config export", "config export [-db PATH]")
+		dbPath := dbFlag(fl)
+		if rest, err := parse(fl, args); err != nil {
+			return err
+		} else if len(rest) > 0 {
+			return errors.New("config export takes no arguments; redirect its output: config export > gateway.yaml")
+		}
+		d, err := openDB(*dbPath)
 		if err != nil {
 			return err
+		}
+		defer d.Close()
+		f, info, err := config.Load(d)
+		if err != nil {
+			return err
+		}
+		if info.Version == 0 {
+			fmt.Fprintln(os.Stderr, "nothing configured yet: providers come from environment variables only")
 		}
 		b, err := config.Export(f)
 		if err == nil {
@@ -323,76 +547,63 @@ func configCmd(args []string) error {
 		}
 		return err
 	case "import":
-		if fs.NArg() != 1 {
+		fl := newFlags("config import", "config import [-replace] [-db PATH] FILE")
+		dbPath := dbFlag(fl)
+		replace := fl.Bool("replace", false, "replace a configuration that already exists")
+		rest, err := parse(fl, args)
+		if err != nil {
+			return err
+		}
+		if len(rest) != 1 {
 			return errors.New("usage: config import [-replace] FILE")
 		}
-		b, err := os.ReadFile(fs.Arg(0))
+		b, err := os.ReadFile(rest[0])
 		if err != nil {
 			return err
 		}
-		nv, err := config.Import(d, b, *replace, fs.Arg(0))
+		d, err := openDB(*dbPath)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("imported %s as version %d (a running gateway picks it up within a second)\n", fs.Arg(0), nv)
+		defer d.Close()
+		nv, err := config.Import(d, b, *replace, rest[0])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("imported %s as version %d (a running gateway picks it up within a second)\n", rest[0], nv)
 		return nil
 	}
 	return fmt.Errorf("unknown config command %q (export, import)", sub)
 }
 
+const keysUsage = `Usage:
+  tiny-ai-gateway keys create -name NAME [flags]   create a virtual key (help keys create)
+  tiny-ai-gateway keys list [-json]                list keys
+  tiny-ai-gateway keys revoke ID                   revoke a key (ID or the full tgw_ key)
+  tiny-ai-gateway keys bodies ID on|off            store a key's request and response bodies
+Every keys command takes -db PATH (TINY_AIGW_DB).
+`
+
 func keys(args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: keys create|list|revoke|bodies")
+	if len(args) == 0 || isHelp(args[0]) {
+		fmt.Print(keysUsage)
+		if len(args) == 0 {
+			return errFlags
+		}
+		return errHelp
 	}
 	sub, args := args[0], args[1:]
-	fs := flag.NewFlagSet("keys "+sub, flag.ExitOnError)
-	c := commonFlags(fs)
 	switch sub {
 	case "create":
-		name := fs.String("name", "", "a label for the key (required)")
-		models := fs.String("models", "", "comma-separated models or routes the key may use (empty = all)")
-		rpm := fs.Int64("rpm", 0, "requests per minute (0 = gateway default)")
-		tpm := fs.Int64("tpm", 0, "tokens per minute (0 = gateway default)")
-		conc := fs.Int64("concurrency", 0, "concurrent requests (0 = gateway default)")
-		budget := fs.Float64("budget", 0, "USD per calendar month (0 = no budget)")
-		days := fs.Int("expires-days", 0, "expire after this many days (0 = never)")
-		bodies := fs.Bool("log-bodies", false, "store this key's request and response bodies (ADR-0028)")
-		fs.Parse(args)
-		d, err := openDB(*c.db)
-		if err != nil {
-			return err
-		}
-		defer d.Close()
-		in := auth.CreateRequest{Name: *name, ExpiresInDays: *days, LogBodies: *bodies}
-		if *models != "" {
-			for _, m := range strings.Split(*models, ",") {
-				in.Models = append(in.Models, strings.TrimSpace(m))
-			}
-		}
-		in.RPM, in.TPM, in.MaxConcurrency = nonZero(*rpm), nonZero(*tpm), nonZero(*conc)
-		if *budget > 0 {
-			in.BudgetUSDMonth = budget
-		}
-		// Check the allowlist against the stored configuration, as the admin
-		// page does; a config that does not build skips the check.
-		var snap *config.Snapshot
-		if f, _, err := config.Load(d); err == nil {
-			snap, _ = config.Compile(d, f, nil)
-		}
-		full, rec, err := auth.Create(d, snap, in)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("Created key %s (%s). Store it now; it cannot be shown again:\n\n  %s\n\n", rec.ID, rec.Name, full)
-		base := baseURL(env("ADDR", ":8080"))
-		fmt.Printf("Use it as the API key, with base URL %sv1 (OpenAI SDKs)\n", base)
-		fmt.Printf("or %s (Anthropic SDKs, Claude Code: ANTHROPIC_BASE_URL).\n", strings.TrimSuffix(base, "/"))
-		fmt.Println("A running gateway accepts it within about a second.")
-		return nil
+		return keysCreate(args)
 	case "list":
-		asJSON := fs.Bool("json", false, "print JSON")
-		fs.Parse(args)
-		d, err := openDB(*c.db)
+		fl := newFlags("keys list", "keys list [-json] [-db PATH]")
+		dbPath := dbFlag(fl)
+		asJSON := fl.Bool("json", false, "print JSON")
+		if _, err := parse(fl, args); err != nil {
+			return err
+		}
+		d, err := openDB(*dbPath)
 		if err != nil {
 			return err
 		}
@@ -411,41 +622,114 @@ func keys(args []string) error {
 			if m == "" {
 				m = "all"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, m, k.CreatedAt.Format("2006-01-02"), k.Status(time.Now()))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, m, k.CreatedAt.Local().Format("2006-01-02 15:04"), k.Status(time.Now()))
 		}
 		return tw.Flush()
-	case "revoke":
-		fs.Parse(args)
-		if fs.NArg() != 1 {
-			return errors.New("usage: keys revoke <id>")
+	case "revoke", "bodies":
+		usage := "keys revoke ID"
+		if sub == "bodies" {
+			usage = "keys bodies ID on|off"
 		}
-		d, err := openDB(*c.db)
+		fl := newFlags("keys "+sub, usage+" [-db PATH]")
+		dbPath := dbFlag(fl)
+		rest, err := parse(fl, args)
+		if err != nil {
+			return err
+		}
+		if (sub == "revoke" && len(rest) != 1) || (sub == "bodies" && (len(rest) != 2 || (rest[1] != "on" && rest[1] != "off"))) {
+			return errors.New("usage: " + usage)
+		}
+		id := keyID(rest[0])
+		d, err := openDB(*dbPath)
 		if err != nil {
 			return err
 		}
 		defer d.Close()
-		if err := d.RevokeKey(fs.Arg(0)); err != nil {
+		if sub == "revoke" {
+			err = d.RevokeKey(id)
+		} else {
+			err = d.SetLogBodies(id, rest[1] == "on")
+		}
+		if errors.Is(err, db.ErrNotFound) {
+			return fmt.Errorf("no key with id %q (see: keys list)", id)
+		} else if err != nil {
 			return err
 		}
-		fmt.Println("revoked", fs.Arg(0), "(a running gateway notices within about a second)")
-		return nil
-	case "bodies":
-		fs.Parse(args)
-		if fs.NArg() != 2 || (fs.Arg(1) != "on" && fs.Arg(1) != "off") {
-			return errors.New("usage: keys bodies <id> on|off")
+		if sub == "revoke" {
+			fmt.Println("revoked", id, "(a running gateway notices within about a second)")
+		} else {
+			fmt.Println("body storage", rest[1], "for", id, "(a running gateway notices within about a second)")
 		}
-		d, err := openDB(*c.db)
-		if err != nil {
-			return err
-		}
-		defer d.Close()
-		if err := d.SetLogBodies(fs.Arg(0), fs.Arg(1) == "on"); err != nil {
-			return err
-		}
-		fmt.Println("body storage", fs.Arg(1), "for", fs.Arg(0), "(a running gateway notices within about a second)")
 		return nil
 	}
 	return fmt.Errorf("unknown keys command %q (create, list, revoke, bodies)", sub)
+}
+
+// keyID accepts a key id or a full tgw_<id>_<secret> key, which is what
+// an operator usually has at hand.
+func keyID(s string) string {
+	if id, _, err := auth.Parse(s); err == nil {
+		return id
+	}
+	return s
+}
+
+func keysCreate(args []string) error {
+	fl := newFlags("keys create", "keys create -name NAME [flags]")
+	dbPath := dbFlag(fl)
+	name := fl.String("name", "", "a label for the key (required)")
+	models := fl.String("models", "", "comma-separated models or routes the key may use (empty = all)")
+	rpm := fl.Int64("rpm", 0, "requests per minute (0 = gateway default)")
+	tpm := fl.Int64("tpm", 0, "tokens per minute (0 = gateway default)")
+	conc := fl.Int64("concurrency", 0, "concurrent requests (0 = gateway default)")
+	budget := fl.Float64("budget", 0, "USD per calendar month (0 = no budget)")
+	days := fl.Int("expires-days", 0, "expire after this many days (0 = never)")
+	bodies := fl.Bool("log-bodies", false, "store this key's request and response bodies (ADR-0028)")
+	url := fl.String("url", env("URL", baseURL(env("ADDR", ":8080"))), "the gateway's address as clients reach it, for the printed setup (TINY_AIGW_URL; default from TINY_AIGW_ADDR)")
+	rest, err := parse(fl, args)
+	if err != nil {
+		return err
+	}
+	if len(rest) > 0 {
+		return fmt.Errorf("keys create takes flags only, got %q (did you mean -name %s?)", rest, rest[0])
+	}
+	for flagName, v := range map[string]float64{"rpm": float64(*rpm), "tpm": float64(*tpm), "concurrency": float64(*conc),
+		"budget": *budget, "expires-days": float64(*days)} {
+		if v < 0 {
+			return fmt.Errorf("-%s cannot be negative", flagName)
+		}
+	}
+	d, err := openDB(*dbPath)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	in := auth.CreateRequest{Name: *name, ExpiresInDays: *days, LogBodies: *bodies}
+	if *models != "" {
+		for _, m := range strings.Split(*models, ",") {
+			in.Models = append(in.Models, strings.TrimSpace(m))
+		}
+	}
+	in.RPM, in.TPM, in.MaxConcurrency = nonZero(*rpm), nonZero(*tpm), nonZero(*conc)
+	if *budget > 0 {
+		in.BudgetUSDMonth = budget
+	}
+	// Check the allowlist against the stored configuration, as the admin
+	// page does; a config that does not build skips the check.
+	var snap *config.Snapshot
+	if f, _, err := config.Load(d); err == nil {
+		snap, _ = config.Compile(d, f, nil)
+	}
+	full, rec, err := auth.Create(d, snap, in)
+	if err != nil {
+		return err
+	}
+	base := strings.TrimSuffix(*url, "/")
+	fmt.Printf("Created key %s (%s). Store it now; it cannot be shown again:\n\n  %s\n\n", rec.ID, rec.Name, full)
+	fmt.Printf("Use it as the API key, with base URL %s/v1 (OpenAI SDKs)\n", base)
+	fmt.Printf("or %s (Anthropic SDKs, Claude Code: ANTHROPIC_BASE_URL).\n", base)
+	fmt.Println("A running gateway accepts it within about a second.")
+	return nil
 }
 
 func nonZero(v int64) *int64 {
