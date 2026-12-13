@@ -2,7 +2,10 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
@@ -59,9 +62,10 @@ func (s *Server) run(ctx context.Context, c *call, chain []*config.Route, ok fun
 			}
 			if d == nil {
 				if last == nil || n == 0 {
-					last = &schema.UpstreamError{Status: http.StatusServiceUnavailable, Class: schema.ClassUnavailable,
-						Message: rt.Name + " is paused after recent failures and is tried again shortly; " +
-							"the admin page's Status tab shows why"}
+					last = s.paused(rt, ok)
+					if c.row.Provider == "" && len(rt.Targets) > 0 {
+						c.row.Provider = rt.Targets[0].Model.Provider.Name
+					}
 				}
 				break
 			}
@@ -79,6 +83,9 @@ func (s *Server) run(ctx context.Context, c *call, chain []*config.Route, ok fun
 			if err == nil {
 				return nil
 			}
+			if err.Class != schema.ClassBadRequest && err.Class != schema.ClassCanceled {
+				s.lastErr.Store(d.Model.Provider.Name, err.Message)
+			}
 			last = err
 			if committed || err.Class == schema.ClassCanceled || ctx.Err() != nil {
 				return err
@@ -89,6 +96,43 @@ func (s *Server) run(ctx context.Context, c *call, chain []*config.Route, ok fun
 		}
 	}
 	return last
+}
+
+// paused is the error for a route whose every deployment is paused by its
+// breaker or a cooldown. It names the providers, the error that paused
+// them, and when the first one is tried again, also as Retry-After.
+func (s *Server) paused(rt *config.Route, ok func(*config.Deployment) bool) *schema.UpstreamError {
+	now := time.Now() // Health keeps wall-clock times
+	wait := time.Duration(-1)
+	var provs, errs []string
+	for _, d := range rt.Targets {
+		if ok != nil && !ok(d) {
+			continue
+		}
+		st := s.health.Get(d.ID).Snapshot()
+		until := st.OpenUntil
+		if st.CooldownUntil.After(until) {
+			until = st.CooldownUntil
+		}
+		if w := until.Sub(now); wait < 0 || w < wait {
+			wait = w
+		}
+		p := d.Model.Provider.Name
+		if !slices.Contains(provs, p) {
+			provs = append(provs, p)
+			if v, ok := s.lastErr.Load(p); ok {
+				errs = append(errs, p+": "+v.(string))
+			}
+		}
+	}
+	wait = max(wait, time.Second).Round(time.Second)
+	msg := fmt.Sprintf("%s (provider %s) is paused after recent failures; it is tried again in %s",
+		rt.Name, strings.Join(provs, ", "), wait)
+	if len(errs) > 0 {
+		msg += "; last error from " + strings.Join(errs, "; ")
+	}
+	return &schema.UpstreamError{Status: http.StatusServiceUnavailable, Class: schema.ClassUnavailable,
+		Message: msg, RetryAfter: wait}
 }
 
 var canceled = &schema.UpstreamError{Status: 499, Class: schema.ClassCanceled, Message: "client closed request"}

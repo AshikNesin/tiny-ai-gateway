@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,7 +40,7 @@ const captureBytes = 8 << 20 // non-stream bodies are parsed for usage up to thi
 // (passthrough: {openai: my-azure}) or a provider name.
 func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 	c := s.newCall(r, "passthrough")
-	w.Header().Set("X-Gateway-Request-Id", c.row.ID)
+	c.setRequestID(w)
 	name := r.PathValue("provider")
 	p := c.snap.Passthrough[name]
 	if p == nil {
@@ -50,10 +51,14 @@ func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 		kind = p.Kind
 	}
 	refuse := func(rj *rejection) {
-		setRetryAfter(w, rj.retryAfter)
+		rj.setHeaders(w)
 		c.fail(rj.typ, rj.message)
-		writeNativeError(w, kind, rj.status, rj.typ, rj.message)
+		writeNativeError(w, kind, rj.status, rj.typ, rj.message, c.row.ID)
 		c.finish(rj.status)
+	}
+	if p == nil && didYouMeanV1(w, r) {
+		c.finish(http.StatusNotFound)
+		return
 	}
 	if p == nil {
 		refuse(reject(http.StatusNotFound, "not_found_error", "no provider named "+name+
@@ -61,6 +66,7 @@ func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.row.Provider = p.Name
+	w.Header().Set("X-Gateway-Provider", p.Name)
 	if rj := c.authenticate(r, kind == config.KindGemini); rj != nil {
 		refuse(rj)
 		return
@@ -76,8 +82,10 @@ func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 	c.row.Route, c.row.UpstreamModel, c.row.Stream = model, model, stream
 	cm := c.snap.ModelForUpstream(p.Name, model)
 	c.model = cm
-	if c.key.Models != nil && !(model != "" && (c.key.Allows(model) || c.key.Allows(p.Name+"/"+model))) && !(cm != nil && c.key.Allows(cm.Name)) {
-		refuse(reject(http.StatusForbidden, "permission_error", "this key may not use model "+model))
+	if c.key.Models != nil && !c.key.Models["*"] && (model == "" || !c.allows(p.Name+"/"+model)) {
+		// A request that names no model cannot be checked, so a key
+		// limited to some models may not send it.
+		refuse(c.notAllowed(cmp.Or(model, "a request that names no model")))
 		return
 	}
 	if rj := c.admit(len(body), maxTokens); rj != nil {
@@ -146,7 +154,7 @@ func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 		c.fail(uerr.Class.String(), uerr.Message)
 		status := max(uerr.Status, 400)
 		setRetryAfter(w, uerr.RetryAfter)
-		writeNativeError(w, kind, status, uerr.Class.String(), uerr.Message)
+		writeNativeError(w, kind, status, uerr.Class.String(), uerr.Message, c.row.ID)
 		c.finish(status)
 	}
 }
@@ -212,7 +220,11 @@ func (s *Server) noteCopyError(ctx context.Context, c *call, fw *flushWriter, er
 		return
 	}
 	c.row.StreamTruncated = true
-	c.fail(upstream.Classify(err).String(), err.Error())
+	msg := err.Error()
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		msg = midStream
+	}
+	c.fail(upstream.Classify(err).String(), msg)
 }
 
 // flushWriter sends every write to the client immediately.
@@ -351,11 +363,11 @@ func injectIncludeUsage(body []byte) []byte {
 
 // writeNativeError writes a gateway error in the provider's own shape, so
 // the client SDK can parse it.
-func writeNativeError(w http.ResponseWriter, kind string, status int, typ, msg string) {
+func writeNativeError(w http.ResponseWriter, kind string, status int, typ, msg, requestID string) {
 	var b []byte
 	switch kind {
 	case config.KindAnthropic:
-		b = edge.MessagesErrorBody(status, msg)
+		b = edge.MessagesErrorBody(status, typ, msg, requestID)
 	case config.KindGemini:
 		b = edge.GeminiErrorBody(status, msg)
 	default:

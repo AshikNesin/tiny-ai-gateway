@@ -1,6 +1,7 @@
 package edge
 
 import (
+	"bytes"
 	"encoding/json"
 	"strconv"
 	"time"
@@ -90,6 +91,7 @@ func EncodeChatResponse(r *schema.ChatResponse, model string, includeReasoning b
 // constant start of every chunk is built once, so each event costs one
 // append of the delta.
 type StreamEncoder struct {
+	model            string
 	prefix           []byte // data: {"id":..,"object":..,"created":..,"model":..,"choices":[{"index":0,"delta":
 	head             []byte // data: {"id":..,"object":..,"created":..,"model":..,
 	includeUsage     bool
@@ -105,7 +107,7 @@ func NewStreamEncoder(model string, includeUsage, includeReasoning bool) *Stream
 	head = appendString(head, model)
 	head = append(head, ',')
 	prefix := append(append([]byte{}, head...), `"choices":[{"index":0,"delta":`...)
-	return &StreamEncoder{prefix: prefix, head: head, includeUsage: includeUsage, includeReasoning: includeReasoning}
+	return &StreamEncoder{model: model, prefix: prefix, head: head, includeUsage: includeUsage, includeReasoning: includeReasoning}
 }
 
 const chunkEnd = `,"finish_reason":null}]}` + "\n\n"
@@ -116,7 +118,7 @@ func (e *StreamEncoder) Encode(dst []byte, ev schema.StreamEvent) []byte {
 	if ev.Kind == schema.EvRaw {
 		e.started, e.raw = true, true
 		dst = append(dst, "data: "...)
-		dst = append(dst, ev.Data...)
+		dst = appendWithModel(dst, ev.Data, e.model)
 		return append(dst, "\n\n"...)
 	}
 	if e.raw && (ev.Kind == schema.EvFinish || ev.Kind == schema.EvUsage) {
@@ -191,6 +193,50 @@ const Done = "data: [DONE]\n\n"
 
 // End appends what closes the stream.
 func (e *StreamEncoder) End(dst []byte) []byte { return append(dst, Done...) }
+
+// WithModel returns a copy of a JSON response with its "model" set to
+// model. The gateway answers with the model name the client asked for on
+// every route, whether it translated the response or forwarded the
+// provider's own bytes; the provider's name for it is in X-Gateway-Model.
+func WithModel(b []byte, model string) []byte { return appendWithModel(nil, b, model) }
+
+// appendWithModel appends b to dst with the value of the first "model"
+// field replaced. It scans bytes instead of decoding, because it runs on
+// every forwarded stream chunk. Inside a JSON string a quote is escaped, so
+// an unescaped "model" followed by a colon can only be a key.
+func appendWithModel(dst, b []byte, model string) []byte {
+	key := []byte(`"model"`)
+	for off := 0; ; {
+		i := bytes.Index(b[off:], key)
+		if i < 0 {
+			return append(dst, b...)
+		}
+		j := skipSpace(b, off+i+len(key))
+		if j < len(b) && b[j] == ':' {
+			if start := skipSpace(b, j+1); start < len(b) && b[start] == '"' {
+				for end := start + 1; end < len(b); end++ {
+					if b[end] == '\\' {
+						end++
+						continue
+					}
+					if b[end] == '"' {
+						dst = append(dst, b[:start]...)
+						dst = appendString(dst, model)
+						return append(dst, b[end+1:]...)
+					}
+				}
+			}
+		}
+		off += i + len(key)
+	}
+}
+
+func skipSpace(b []byte, i int) int {
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') {
+		i++
+	}
+	return i
+}
 
 const hex = "0123456789abcdef"
 

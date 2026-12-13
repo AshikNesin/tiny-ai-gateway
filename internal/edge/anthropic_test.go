@@ -56,7 +56,7 @@ func TestParseMessagesRequest(t *testing.T) {
 func TestMessagesStreamEncoderEmpty(t *testing.T) {
 	// A provider that sends nothing but a finish still yields a valid,
 	// empty message.
-	e := NewMessagesStreamEncoder("m")
+	e := NewMessagesStreamEncoder("m", 0)
 	out := e.Encode(nil, schema.StreamEvent{Kind: schema.EvFinish, Finish: schema.FinishLength})
 	out = e.End(out)
 	s := string(out)
