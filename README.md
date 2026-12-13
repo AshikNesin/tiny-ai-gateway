@@ -35,6 +35,10 @@ checklist walks through the rest: add a provider if none is on yet, create a
 key for your app, and pick your coding agent (Claude Code, Pi, OpenCode and
 more) on the Connect page to copy its ready-made setup.
 
+`./bin/tiny-ai-gateway help` lists every command. No API keys yet? `make lab`
+runs the gateway against a built-in mock provider (see
+[CONTRIBUTING.md](CONTRIBUTING.md)).
+
 Prefer the terminal? Make a key with the CLI (a running gateway notices it
 within a second):
 
@@ -86,6 +90,7 @@ A `gateway.yaml` present on first start (see
 | Why each choice was made, and what was rejected | [docs/adr/](docs/adr/README.md) |
 | The concepts behind it, taught from scratch | [learn/](learn/README.md) |
 | What happened in each working session | [learn/journal.md](learn/journal.md) |
+| How to build, run without API keys (`make lab`), find your way around the code and contribute | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | The research this design started from | [learn/research/](learn/research/2026-11-25-ai-gateway-first-principles.md) |
 
 ## The website

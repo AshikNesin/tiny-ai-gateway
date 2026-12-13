@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ashiknesin/tiny-ai-gateway/db"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/mockllm"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
@@ -76,7 +77,7 @@ func newGateway(t *testing.T, extraProviders ...string) *gw {
 	if err != nil {
 		t.Fatal(err)
 	}
-	full, _, err := CreateKey(d, CreateKeyRequest{Name: "test"})
+	full, _, err := auth.Create(d, auth.CreateRequest{Name: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +346,7 @@ func TestAuthAndLimits(t *testing.T) {
 		t.Fatalf("unknown model: %d", r.StatusCode)
 	}
 	rpm := int64(1)
-	limited, _, _ := CreateKey(g.db, CreateKeyRequest{Name: "l", Models: []string{"fast"}, RPM: &rpm})
+	limited, _, _ := auth.Create(g.db, auth.CreateRequest{Name: "l", Models: []string{"fast"}, RPM: &rpm})
 	g.st.ReloadKeys()
 	if r := g.post(t, "/v1/chat/completions", limited, chatBody("claude", false)); r.StatusCode != 403 {
 		t.Fatalf("model allowlist: %d", r.StatusCode)
@@ -426,7 +427,7 @@ func TestCloudflareStyle(t *testing.T) {
 		t.Fatalf("unknown provider: %d", r.StatusCode)
 	}
 	// A wildcard allowlist.
-	k, _, _ := CreateKey(g.db, CreateKeyRequest{Name: "w", Models: []string{"ant/*"}})
+	k, _, _ := auth.Create(g.db, auth.CreateRequest{Name: "w", Models: []string{"ant/*"}})
 	g.st.ReloadKeys()
 	if r := g.post(t, "/v1/chat/completions", k, chatBody("ant/mock_tokens1", false)); r.StatusCode != 200 {
 		t.Fatalf("wildcard allow: %d", r.StatusCode)

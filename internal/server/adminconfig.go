@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -16,6 +17,7 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/edge"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/provider"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/schema"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/secret"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/upstream"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
@@ -108,7 +110,7 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 		}
 		provs = append(provs, pv)
 	}
-	for _, name := range sortedNames(snap.Providers) {
+	for _, name := range slices.Sorted(maps.Keys(snap.Providers)) {
 		if p := snap.Providers[name]; !saved[name] {
 			pv := providerView{Name: name, Kind: p.Kind, BaseURL: p.BaseURL, Source: "environment", UsedBy: providerUsedBy(f, name)}
 			if k, ok := config.Catalog[name]; ok {
@@ -122,7 +124,7 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 		models = append(models, modelView{m, usedBy(f, keys, m.Name)})
 	}
 	routes := make([]routeView, 0, len(f.Routes))
-	for _, name := range sortedNames(f.Routes) {
+	for _, name := range slices.Sorted(maps.Keys(f.Routes)) {
 		routes = append(routes, routeView{name, f.Routes[name], usedBy(f, keys, name)})
 	}
 	// Models used in the last 30 days, for "unpriced" and the Connect page.
@@ -137,7 +139,7 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 		"provider_models":  s.providerModels(snap),
 		"catalog":          catalogView(),
 		"provider_kinds":   []string{config.KindOpenAI, config.KindAnthropic, config.KindGemini},
-		"fallback_classes": []string{"rate_limited", "unavailable", "timeout", "connect", "upstream_auth", "context_length_exceeded"},
+		"fallback_classes": schema.FallbackClasses,
 	})
 }
 
@@ -145,7 +147,7 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 // presets: their API format, URL and key variable.
 func catalogView() []map[string]string {
 	out := make([]map[string]string, 0, len(config.Catalog))
-	for _, name := range sortedNames(config.Catalog) {
+	for _, name := range slices.Sorted(maps.Keys(config.Catalog)) {
 		k := config.Catalog[name]
 		out = append(out, map[string]string{"name": name, "kind": k.Kind, "base_url": k.BaseURL, "env": k.Env[0]})
 	}
@@ -167,15 +169,6 @@ func (s *Server) adminConfigExport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-}
-
-func sortedNames[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // usedBy lists what refers to a model or route name: routes that deploy

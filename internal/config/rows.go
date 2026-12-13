@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 
 	"gopkg.in/yaml.v3"
@@ -93,7 +94,7 @@ func ToRows(f *File) ([]db.ConfigRow, error) {
 			return nil, err
 		}
 	}
-	for _, name := range sortedKeys(f.Routes) {
+	for _, name := range slices.Sorted(maps.Keys(f.Routes)) {
 		if err := add(RowRoute, name, f.Routes[name]); err != nil {
 			return nil, err
 		}
@@ -114,13 +115,4 @@ func Export(f *File) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), enc.Close()
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
 }

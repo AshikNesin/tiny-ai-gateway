@@ -135,46 +135,13 @@ func (s *Server) adminListKeys(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// CreateKeyRequest is the body of POST /api/keys.
-type CreateKeyRequest struct {
-	Name           string   `json:"name"`
-	Models         []string `json:"models"`
-	RPM            *int64   `json:"rpm"`
-	TPM            *int64   `json:"tpm"`
-	MaxConcurrency *int64   `json:"max_concurrency"`
-	MaxBodyBytes   *int64   `json:"max_body_bytes"`
-	BudgetUSDMonth *float64 `json:"budget_usd_month"`
-	ExpiresInDays  int      `json:"expires_in_days"`
-	LogBodies      bool     `json:"log_bodies"`
-}
-
-// CreateKey makes a key and stores its hash. The full key is returned
-// once and never again. Used by the admin API and the CLI.
-func CreateKey(d *db.DB, in CreateKeyRequest) (string, db.KeyRecord, error) {
-	if strings.TrimSpace(in.Name) == "" {
-		return "", db.KeyRecord{}, errors.New("name is required")
-	}
-	full, id, hash := auth.Generate()
-	rec := db.KeyRecord{ID: id, SecretHash: hash[:], Name: in.Name, Models: in.Models, RPM: in.RPM, TPM: in.TPM,
-		MaxConcurrency: in.MaxConcurrency, MaxBodyBytes: in.MaxBodyBytes, BudgetUSDMonth: in.BudgetUSDMonth,
-		LogBodies: in.LogBodies, CreatedAt: time.Now().UTC()}
-	if in.ExpiresInDays > 0 {
-		t := time.Now().UTC().AddDate(0, 0, in.ExpiresInDays)
-		rec.ExpiresAt = &t
-	}
-	if err := d.CreateKey(rec); err != nil {
-		return "", db.KeyRecord{}, err
-	}
-	return full, rec, nil
-}
-
 func (s *Server) adminCreateKey(w http.ResponseWriter, r *http.Request) {
-	var in CreateKeyRequest
+	var in auth.CreateRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
 		return
 	}
-	full, rec, err := CreateKey(s.db, in)
+	full, rec, err := auth.Create(s.db, in)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return

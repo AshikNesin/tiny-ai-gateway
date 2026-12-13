@@ -2,7 +2,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: help build web go web-dev test race bench run mock load check prices docker site site-dev clean
+.PHONY: help build web go web-dev test race bench run mock lab load check prices docker site site-dev clean
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-9s %s\n", $$1, $$2}'
@@ -35,6 +35,12 @@ run: go ## run the gateway with gateway.yaml
 
 mock: go ## run the mock provider on :9999
 	./bin/mockllm
+
+lab: go ## run the mock provider and a gateway wired to it, no real keys needed (data/lab.db)
+	@echo "lab: make a key with ./bin/tiny-ai-gateway keys create -db data/lab.db -name lab"
+	@./bin/mockllm & trap 'kill $$!' EXIT; \
+	TINY_AIGW_SECRET_KEY=$${TINY_AIGW_SECRET_KEY:-lab-only-not-secret} \
+	./bin/tiny-ai-gateway serve -config examples/lab.yaml -db data/lab.db
 
 load: go ## 500 req/s for 10s against a local gateway (needs TINY_AIGW_KEY)
 	./bin/loadgen -model mock/mock_tokens50 -rate 500 -duration 10s

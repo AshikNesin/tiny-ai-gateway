@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/edge"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/provider"
@@ -397,7 +399,7 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 	in := struct {
 		Model string `json:"model"`
 	}{}
-	if err := jsonUnmarshal(body, &in); err != nil || in.Model == "" {
+	if err := json.Unmarshal(body, &in); err != nil || in.Model == "" {
 		c.writeRejection(w, reject(http.StatusBadRequest, "invalid_request_error", "body must be JSON with a model"))
 		return
 	}
@@ -472,9 +474,10 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 // handleModels lists the routes and models this key may use.
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	snap := s.st.Load()
-	k, err := authCheck(snap, r, s.now())
+	k, err := auth.Check(snap, auth.FromRequest(r, false), s.now())
 	if err != nil {
-		writeOpenAIError(w, http.StatusUnauthorized, "authentication_error", err.Error())
+		s.m.rejected.WithLabelValues("auth").Inc()
+		writeOpenAIError(w, auth.Status(err), "authentication_error", err.Error())
 		return
 	}
 	type model struct {

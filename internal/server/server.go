@@ -8,6 +8,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -93,11 +94,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/messages", s.handleMessages)
 	mux.HandleFunc("POST /v1/embeddings", s.handleEmbeddings)
 	mux.HandleFunc("GET /v1/models", s.handleModels)
+	// Anything else under /v1/ (a GET to /v1/messages, /v1/responses) would
+	// otherwise reach the passthrough pattern as a provider named "v1".
+	mux.HandleFunc("/v1/{path...}", s.handleUnknownUnified)
 
 	// Passthrough: the provider's own API, with the key swapped. The first
 	// path segment names the provider: /anthropic/v1/messages,
 	// /openai/v1/chat/completions, /openrouter/api/v1/..., /groq/... The
-	// unified routes above are more specific, so /v1/... never lands here.
+	// /v1/ patterns above are more specific, so /v1/... never lands here.
 	mux.HandleFunc("/{provider}/{path...}", s.handlePassthrough)
 	return mux
 }
@@ -105,6 +109,29 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	io.WriteString(w, `{"status":"ok"}`)
+}
+
+// unifiedRoutes is what the unified API serves, for the error that names it.
+var unifiedRoutes = map[string]string{
+	"chat/completions": http.MethodPost, "messages": http.MethodPost,
+	"embeddings": http.MethodPost, "models": http.MethodGet,
+}
+
+// handleUnknownUnified answers a request under /v1/ that no unified route
+// takes: the right path with the wrong method gets 405, anything else 404
+// with the list of routes and the passthrough that may serve it.
+func (s *Server) handleUnknownUnified(w http.ResponseWriter, r *http.Request) {
+	path := r.PathValue("path")
+	if method, ok := unifiedRoutes[path]; ok {
+		w.Header().Set("Allow", method)
+		writeOpenAIError(w, http.StatusMethodNotAllowed, "invalid_request_error",
+			fmt.Sprintf("%s /v1/%s is not supported; use %s", r.Method, path, method))
+		return
+	}
+	writeOpenAIError(w, http.StatusNotFound, "not_found_error", fmt.Sprintf(
+		"the gateway has no /v1/%s; its unified routes are POST /v1/chat/completions, POST /v1/messages, "+
+			"POST /v1/embeddings and GET /v1/models. For another endpoint of a provider's API, use its "+
+			"passthrough prefix, e.g. /openai/v1/%s", path, path))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

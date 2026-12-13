@@ -1,16 +1,8 @@
-// Command tiny-ai-gateway runs the gateway and manages its keys.
-//
-//	tiny-ai-gateway serve                 run the gateway
-//	tiny-ai-gateway check                 validate the stored configuration and exit
-//	tiny-ai-gateway config export         print the configuration as YAML
-//	tiny-ai-gateway config import FILE    replace the configuration with a YAML file
-//	tiny-ai-gateway keys create -name ci  create a virtual key
-//	tiny-ai-gateway keys list
-//	tiny-ai-gateway keys revoke <id>
-//	tiny-ai-gateway keys bodies <id> on|off   store this key's request and response bodies
-//
-// Every flag can also be set with an environment variable: -config is
-// TINY_AIGW_CONFIG, -db is TINY_AIGW_DB, and so on. See learn/01-http-and-proxies.md.
+// Command tiny-ai-gateway runs the gateway and manages its keys and
+// configuration. Run it with no arguments, or `help`, to see the commands
+// (usage below). Every flag can also be set with an environment variable:
+// -config is TINY_AIGW_CONFIG, -db is TINY_AIGW_DB, and so on. See
+// learn/01-http-and-proxies.md.
 package main
 
 import (
@@ -31,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ashiknesin/tiny-ai-gateway/db"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/pricing"
@@ -44,15 +37,40 @@ import (
 // version is set at build time: -ldflags "-X main.version=v0.1.0".
 var version = "dev"
 
+const helpText = `tiny-ai-gateway: a self-hosted AI gateway.
+
+Usage:
+  tiny-ai-gateway serve                      run the gateway (the default)
+  tiny-ai-gateway check                      validate the stored configuration and exit
+  tiny-ai-gateway config export              print the configuration as YAML
+  tiny-ai-gateway config import [-replace] FILE
+                                             load a YAML configuration into the database
+  tiny-ai-gateway keys create -name NAME     create a virtual key (see keys create -h)
+  tiny-ai-gateway keys list [-json]          list keys
+  tiny-ai-gateway keys revoke ID             revoke a key
+  tiny-ai-gateway keys bodies ID on|off      store a key's request and response bodies
+  tiny-ai-gateway version                    print the version
+
+Every command takes -db (TINY_AIGW_DB, default data/gateway.db). Add -h to a
+command for its flags, e.g. tiny-ai-gateway serve -h.
+
+serve needs TINY_AIGW_SECRET_KEY set; the admin page is then at
+http://localhost:8080/admin/.
+`
+
 func main() {
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	args := os.Args[1:]
 	cmd := "serve"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
+	} else if len(args) > 0 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help") {
+		cmd = "help"
 	}
 	var err error
 	switch cmd {
+	case "help":
+		fmt.Print(helpText)
 	case "serve":
 		err = serve(args)
 	case "check":
@@ -64,7 +82,7 @@ func main() {
 	case "version":
 		fmt.Println(version)
 	default:
-		err = fmt.Errorf("unknown command %q (serve, check, config, keys, version)", cmd)
+		err = fmt.Errorf("unknown command %q; run `tiny-ai-gateway help` for the list", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -214,10 +232,13 @@ func serve(args []string) error {
 	return nil
 }
 
-// localURL turns a listener's address into a URL to open in a browser:
-// an unspecified address (":8080", "0.0.0.0:8080") becomes localhost.
-func localURL(a net.Addr) string {
-	host, port, _ := net.SplitHostPort(a.String())
+// localURL turns a listener's address into a URL to open in a browser.
+func localURL(a net.Addr) string { return baseURL(a.String()) }
+
+// baseURL turns a listen address into a URL to open in a browser: an
+// unspecified host (":8080", "0.0.0.0:8080") becomes localhost.
+func baseURL(addr string) string {
+	host, port, _ := net.SplitHostPort(addr)
 	if ip := net.ParseIP(host); ip == nil || ip.IsUnspecified() {
 		host = "localhost"
 	}
@@ -232,17 +253,10 @@ func prune(ctx context.Context, d *db.DB, st *server.State) {
 	defer t.Stop()
 	for {
 		def := st.Load().Defaults
-		if n, err := d.PruneRequests(time.Now().AddDate(0, 0, -def.RetentionDays)); err != nil {
-			slog.Error("prune requests", "err", err)
-		} else if n > 0 {
-			slog.Info("pruned old requests", "rows", n)
-		}
-		// A body never outlives its request row.
-		days := min(def.BodyRetentionDays, def.RetentionDays)
-		if n, err := d.PruneBodies(time.Now().AddDate(0, 0, -days)); err != nil {
-			slog.Error("prune bodies", "err", err)
-		} else if n > 0 {
-			slog.Info("pruned old request bodies", "rows", n)
+		if rows, bodies, err := d.Prune(time.Now(), def.RetentionDays, def.BodyRetentionDays); err != nil {
+			slog.Error("prune old requests", "err", err)
+		} else if rows+bodies > 0 {
+			slog.Info("pruned old requests", "rows", rows, "bodies", bodies)
 		}
 		select {
 		case <-ctx.Done():
@@ -261,18 +275,14 @@ func check(args []string) error {
 		return err
 	}
 	defer d.Close()
-	info, rows, err := d.LoadConfig()
-	if err != nil {
-		return err
-	}
-	f, err := config.FromRows(rows)
+	f, info, err := config.Load(d)
 	if err != nil {
 		return err
 	}
 	if info.Version == 0 {
 		fmt.Println("nothing configured yet: using providers from environment variables only")
 	}
-	s, err := config.Build(f, nil, nil)
+	s, err := config.Compile(d, f, nil)
 	if err != nil {
 		return err
 	}
@@ -303,11 +313,7 @@ func configCmd(args []string) error {
 	defer d.Close()
 	switch sub {
 	case "export":
-		_, rows, err := d.LoadConfig()
-		if err != nil {
-			return err
-		}
-		f, err := config.FromRows(rows)
+		f, _, err := config.Load(d)
 		if err != nil {
 			return err
 		}
@@ -324,14 +330,7 @@ func configCmd(args []string) error {
 		if err != nil {
 			return err
 		}
-		v, err := d.ConfigVersion()
-		if err != nil {
-			return err
-		}
-		if v > 0 && !*replace {
-			return errors.New("the database already has a configuration; add -replace to overwrite it (export it first to keep a copy)")
-		}
-		nv, err := server.Import(d, nil, b, v, fs.Arg(0))
+		nv, err := config.Import(d, b, *replace, fs.Arg(0))
 		if err != nil {
 			return err
 		}
@@ -364,7 +363,7 @@ func keys(args []string) error {
 			return err
 		}
 		defer d.Close()
-		in := server.CreateKeyRequest{Name: *name, ExpiresInDays: *days, LogBodies: *bodies}
+		in := auth.CreateRequest{Name: *name, ExpiresInDays: *days, LogBodies: *bodies}
 		if *models != "" {
 			for _, m := range strings.Split(*models, ",") {
 				in.Models = append(in.Models, strings.TrimSpace(m))
@@ -374,13 +373,15 @@ func keys(args []string) error {
 		if *budget > 0 {
 			in.BudgetUSDMonth = budget
 		}
-		full, rec, err := server.CreateKey(d, in)
+		full, rec, err := auth.Create(d, in)
 		if err != nil {
 			return err
 		}
 		fmt.Printf("Created key %s (%s). Store it now; it cannot be shown again:\n\n  %s\n\n", rec.ID, rec.Name, full)
-		fmt.Println("Use it as the API key, with base URL http://localhost:8080/v1 (OpenAI SDKs)")
-		fmt.Println("or http://localhost:8080 (Anthropic SDKs, Claude Code: ANTHROPIC_BASE_URL).")
+		base := baseURL(env("ADDR", ":8080"))
+		fmt.Printf("Use it as the API key, with base URL %sv1 (OpenAI SDKs)\n", base)
+		fmt.Printf("or %s (Anthropic SDKs, Claude Code: ANTHROPIC_BASE_URL).\n", strings.TrimSuffix(base, "/"))
+		fmt.Println("A running gateway accepts it within about a second.")
 		return nil
 	case "list":
 		asJSON := fs.Bool("json", false, "print JSON")
@@ -400,17 +401,11 @@ func keys(args []string) error {
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "ID\tNAME\tMODELS\tCREATED\tSTATUS")
 		for _, k := range ks {
-			status := "active"
-			if k.RevokedAt != nil {
-				status = "revoked"
-			} else if k.ExpiresAt != nil && time.Now().After(*k.ExpiresAt) {
-				status = "expired"
-			}
 			m := strings.Join(k.Models, ",")
 			if m == "" {
 				m = "all"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, m, k.CreatedAt.Format("2006-01-02"), status)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", k.ID, k.Name, m, k.CreatedAt.Format("2006-01-02"), k.Status(time.Now()))
 		}
 		return tw.Flush()
 	case "revoke":
@@ -444,7 +439,7 @@ func keys(args []string) error {
 		fmt.Println("body storage", fs.Arg(1), "for", fs.Arg(0), "(a running gateway notices within about a second)")
 		return nil
 	}
-	return fmt.Errorf("unknown keys command %q", sub)
+	return fmt.Errorf("unknown keys command %q (create, list, revoke, bodies)", sub)
 }
 
 func nonZero(v int64) *int64 {

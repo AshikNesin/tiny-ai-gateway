@@ -66,62 +66,27 @@ func (st *State) importOnce(path string) error {
 	if err != nil {
 		return err
 	}
-	v, err := st.db.ConfigVersion()
-	if err != nil {
-		return err
-	}
-	if v > 0 {
+	_, err = config.Import(st.db, b, false, path)
+	if errors.Is(err, config.ErrAlreadyConfigured) {
 		slog.Warn("the config file is not read: the configuration lives in the database (edit it on the admin page, or run `tiny-ai-gateway config import`)", "file", path)
 		return nil
 	}
-	if _, err := Import(st.db, st.pool, b, 0, path); err != nil {
+	if err != nil {
 		return fmt.Errorf("import %s: %w", path, err)
 	}
 	slog.Info("imported the config file into the database; from now on it is edited on the admin page", "file", path)
 	return nil
 }
 
-// Import replaces the stored configuration with a YAML document, if it
-// builds, and returns the new version. expect is the version it replaces.
-func Import(d *db.DB, pool *upstream.Pool, yamlDoc []byte, expect int64, from string) (int64, error) {
-	f, err := config.Parse(yamlDoc)
-	if err != nil {
-		return 0, err
-	}
-	keys, err := d.ListKeys()
-	if err != nil {
-		return 0, err
-	}
-	var clientFor config.ClientFunc
-	if pool != nil {
-		clientFor = pool.ClientFor
-	}
-	if _, err := config.Build(f, keys, clientFor); err != nil {
-		return 0, fmt.Errorf("invalid config:\n%w", err)
-	}
-	rows, err := config.ToRows(f)
-	if err != nil {
-		return 0, err
-	}
-	return d.SaveConfig(expect, rows, from)
-}
-
 // Load returns the current snapshot.
 func (st *State) Load() *config.Snapshot { return st.snap.Load() }
-
-// Store replaces the snapshot (tests use this directly).
-func (st *State) Store(s *config.Snapshot) { st.snap.Store(s) }
 
 // Reload reads the configuration and keys from the database. On error the
 // old snapshot stays in place.
 func (st *State) Reload() error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	info, rows, err := st.db.LoadConfig()
-	if err != nil {
-		return err
-	}
-	f, err := config.FromRows(rows)
+	f, info, err := config.Load(st.db)
 	if err != nil {
 		return err
 	}
@@ -144,11 +109,7 @@ func (st *State) rebuild(f *config.File) error {
 	if err != nil {
 		return err
 	}
-	keys, err := st.db.ListKeys()
-	if err != nil {
-		return err
-	}
-	s, err := config.Build(f, keys, st.pool.ClientFor)
+	s, err := config.Compile(st.db, f, st.pool.ClientFor)
 	if err != nil {
 		return fmt.Errorf("invalid config:\n%w", err)
 	}
@@ -159,14 +120,7 @@ func (st *State) rebuild(f *config.File) error {
 
 // Current returns a copy of the stored configuration and its version, for
 // the admin page to show and edit.
-func (st *State) Current() (*config.File, db.ConfigInfo, error) {
-	info, rows, err := st.db.LoadConfig()
-	if err != nil {
-		return nil, info, err
-	}
-	f, err := config.FromRows(rows)
-	return f, info, err
-}
+func (st *State) Current() (*config.File, db.ConfigInfo, error) { return config.Load(st.db) }
 
 // Change applies a change to the stored configuration (ADR-0021):
 //
@@ -182,25 +136,17 @@ func (st *State) Current() (*config.File, db.ConfigInfo, error) {
 func (st *State) Change(version int64, apply func(f *config.File) error) (int64, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	info, rows, err := st.db.LoadConfig()
+	f, info, err := config.Load(st.db)
 	if err != nil {
 		return 0, err
 	}
 	if info.Version != version {
 		return 0, ErrStale
 	}
-	f, err := config.FromRows(rows)
-	if err != nil {
-		return 0, err
-	}
 	if err := apply(f); err != nil {
 		return 0, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	keys, err := st.db.ListKeys()
-	if err != nil {
-		return 0, err
-	}
-	snap, err := config.Build(f, keys, st.pool.ClientFor)
+	snap, err := config.Compile(st.db, f, st.pool.ClientFor)
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}

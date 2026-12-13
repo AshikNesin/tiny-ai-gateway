@@ -140,3 +140,43 @@ func TestBodies(t *testing.T) {
 		t.Fatalf("pruned %d", n)
 	}
 }
+
+// A stream that broke after its first byte is logged with status 200, but
+// the summary counts it as an error, as the Requests page does.
+func TestSummaryCountsTruncatedStreamsAsErrors(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	rows := []RequestRow{
+		{ID: "ok", TS: Now(), KeyID: "k", Mode: "unified", Status: 200},
+		{ID: "cut", TS: Now(), KeyID: "k", Mode: "unified", Status: 200, StreamTruncated: true},
+		{ID: "bad", TS: Now(), KeyID: "k", Mode: "unified", Status: 503},
+	}
+	if err := d.WriteBatch(rows, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	sum, _ := d.UsageSummary(time.Now().Add(-time.Hour), "key")
+	if len(sum) != 1 || sum[0].Requests != 3 || sum[0].Errors != 2 {
+		t.Fatalf("summary = %+v, want 3 requests and 2 errors", sum)
+	}
+}
+
+func TestPruneKeepsBodiesNoLongerThanRows(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	old := time.Now().AddDate(0, 0, -10).UTC().Format(TimeFormat)
+	if err := d.WriteBatch([]RequestRow{{ID: "r", TS: old, KeyID: "k", Mode: "unified", Status: 200}},
+		[]BodyRow{{RequestID: "r", TS: old, KeyID: "k", Request: "{}"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Bodies are kept 30 days but rows only 5: both go.
+	req, bodies, err := d.Prune(time.Now(), 5, 30)
+	if err != nil || req != 1 || bodies != 1 {
+		t.Fatalf("pruned %d rows, %d bodies, err %v", req, bodies, err)
+	}
+}

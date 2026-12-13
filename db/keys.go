@@ -32,6 +32,17 @@ type KeyRecord struct {
 	RevokedAt      *time.Time `json:"revoked_at,omitempty"`
 }
 
+// Status is "revoked", "expired" or "active" at time now.
+func (k KeyRecord) Status(now time.Time) string {
+	switch {
+	case k.RevokedAt != nil:
+		return "revoked"
+	case k.ExpiresAt != nil && now.After(*k.ExpiresAt):
+		return "expired"
+	}
+	return "active"
+}
+
 // ErrNotFound is returned when a row does not exist.
 var ErrNotFound = errors.New("not found")
 

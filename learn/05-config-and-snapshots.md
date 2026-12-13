@@ -157,13 +157,41 @@ master key from `TINY_AIGW_SECRET_KEY`, which the gateway needs to start (see
 [chapter 12](12-security.md) and
 [ADR-0022](../docs/adr/0022-provider-keys-at-rest.md)).
 
+## One way in: a deep module
+
+A module is **deep** when a small interface hides a lot of work, and
+**shallow** when the interface is about as big as what it hides. Reading the
+stored configuration takes three steps: load the rows, turn them into a
+`File`, compile it with the stored keys. Until December 2026 each caller did
+the steps itself: the gateway at start, the admin API on every change, the
+CLI's `check` (which compiled with no keys at all) and `config import`. Four
+copies of the same rule drift apart.
+
+Worked example. `config import` used to read the version, refuse if one
+existed, parse, build with no keys, then save. `NewState` did the same with
+the connection pool's clients. Now both call `config.Import(d, yaml,
+replace, from)`. A test of `Import` covers both callers; a new caller (a
+future `config diff`, say) gets the same checks for free.
+
+The test for whether a module earns its place: delete it and see where the
+work goes. Delete `config.Import` and its steps reappear in `main.go` and
+`state.go`. Delete the old `server/util.go` (`jsonUnmarshal` wrapped
+`json.Unmarshal` and nothing else) and nothing reappears: it was shallow,
+so it went.
+
 ## In this codebase
 
 - `internal/config/file.go`: the `File` structs (JSON for the database, YAML
   for import and export). `snapshot.go`: validate and compile into
   `Snapshot`. Every error is collected, so one run shows them all.
-- `internal/config/store.go`: `File` to and from database rows, and YAML
+- `internal/config/rows.go`: `File` to and from database rows, and YAML
   export.
+- `internal/config/stored.go`: the one way in to the stored configuration.
+  `Load` reads it, `Compile` builds a snapshot from it with the stored keys
+  (the check every start, import and admin change runs), `Import` replaces
+  it from YAML. The running gateway (`server.State`), the admin API and
+  the CLI's `check` and `config` commands all call these three, so they
+  cannot disagree about what a valid configuration is (ADR-0037).
 - `db/config.go`, `db/migrations/002-config.sql`: the `config` and
   `config_meta` tables, `SaveConfig` with the version check.
 - `internal/config/catalog.go`: the four built-in providers, enabled by their
@@ -200,6 +228,10 @@ at http://localhost:8080/admin/:
 5. Create a key with `-rpm 2`, use it twice, save any change on the admin
    page, and use it again: still refused. The bucket lives outside the
    snapshot.
+6. Make a typo the old code let through. Export the config, add a route
+   with `fallback_on: [rate_limit]` (the class is `rate_limited`), and
+   import it. The import is refused and the error lists the six names that
+   work. Before, the route was saved and simply never fell back.
 
 ## Check yourself
 
@@ -211,6 +243,9 @@ at http://localhost:8080/admin/:
    deployment id?
 6. Two admins save at the same moment. What does each one see, and why is
    nothing lost?
+7. `check`, `config import`, a start and an admin change all validate the
+   configuration. Why route them through one `Compile` instead of letting
+   each call `Build` with whatever keys it has to hand?
 
 ## Go deeper
 

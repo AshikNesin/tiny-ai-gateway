@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -304,30 +303,6 @@ func EncodeMessagesResponse(r *schema.ChatResponse, model string) []byte {
 	}{ID: "msg_" + NewID(), Type: "message", Role: "assistant", Model: model, Content: content,
 		StopReason: anthropicStop(r.Finish), Usage: toAnUsage(r.Usage)}
 	b, _ := json.Marshal(out)
-	return b
-}
-
-// MessagesErrorBody is the Anthropic error envelope. The error type
-// follows from the status, as it does in Anthropic's own API.
-func MessagesErrorBody(status int, message string) []byte {
-	typ := "api_error"
-	switch status {
-	case http.StatusBadRequest:
-		typ = "invalid_request_error"
-	case http.StatusUnauthorized:
-		typ = "authentication_error"
-	case http.StatusForbidden:
-		typ = "permission_error"
-	case http.StatusNotFound:
-		typ = "not_found_error"
-	case http.StatusRequestEntityTooLarge:
-		typ = "request_too_large"
-	case http.StatusTooManyRequests:
-		typ = "rate_limit_error"
-	case http.StatusServiceUnavailable, 529:
-		typ = "overloaded_error"
-	}
-	b, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]string{"type": typ, "message": message}})
 	return b
 }
 

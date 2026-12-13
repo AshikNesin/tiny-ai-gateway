@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -157,5 +158,28 @@ func clearCatalogEnv(t *testing.T) {
 		for _, e := range k.Env {
 			t.Setenv(e, "")
 		}
+	}
+}
+
+// A typo in fallback_on would otherwise turn fallback off without a word.
+func TestFallbackOnMustNameAClass(t *testing.T) {
+	doc := `
+providers:
+  - {name: p, kind: openai_compatible, base_url: "http://127.0.0.1:9/v1", allow_private: true, keys: ["value:x"]}
+models:
+  - {name: a, provider: p, upstream_model: a}
+routes:
+  r: {deployments: [{model: a}], fallback_on: [%s]}
+`
+	f, err := Parse([]byte(fmt.Sprintf(doc, "rate_limit")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Build(f, nil, nil); err == nil || !strings.Contains(err.Error(), `fallback_on "rate_limit"`) {
+		t.Fatalf("typo accepted: %v", err)
+	}
+	f, _ = Parse([]byte(fmt.Sprintf(doc, "rate_limited, timeout")))
+	if _, err := Build(f, nil, nil); err != nil {
+		t.Fatal(err)
 	}
 }

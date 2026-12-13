@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ashiknesin/tiny-ai-gateway/db"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/schema"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/secret"
 )
 
@@ -289,6 +290,9 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 		r := &Route{Name: name, MaxAttempts: rf.Retry.MaxAttempts, BackoffBase: time.Duration(rf.Retry.BackoffBase),
 			BackoffMax: time.Duration(rf.Retry.BackoffMax), Fallback: rf.Fallback, FallbackOn: map[string]bool{}}
 		for _, on := range rf.FallbackOn {
+			if !slices.Contains(schema.FallbackClasses, on) {
+				bad("route %q: fallback_on %q is not one of %s", name, on, strings.Join(schema.FallbackClasses, ", "))
+			}
 			r.FallbackOn[on] = true
 		}
 		if len(rf.FallbackOn) == 0 {

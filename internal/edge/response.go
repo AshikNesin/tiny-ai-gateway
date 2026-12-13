@@ -192,12 +192,6 @@ const Done = "data: [DONE]\n\n"
 // End appends what closes the stream.
 func (e *StreamEncoder) End(dst []byte) []byte { return append(dst, Done...) }
 
-// ErrorBody is the OpenAI error envelope.
-func ErrorBody(status int, typ, message string) []byte {
-	b, _ := json.Marshal(map[string]any{"error": map[string]any{"message": message, "type": typ, "code": status}})
-	return b
-}
-
 const hex = "0123456789abcdef"
 
 // AppendString appends s as a JSON string. Invalid UTF-8 becomes U+FFFD,
