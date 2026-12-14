@@ -8,6 +8,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -28,6 +29,9 @@ type File struct {
 	// AutoProviders adds every built-in provider whose API key variable is
 	// set (see catalog.go). Default true.
 	AutoProviders *bool `yaml:"auto_providers,omitempty"`
+	// DisabledProviders lists built-in providers that stay off even though
+	// their key variable is set: what deleting one on the admin page saves.
+	DisabledProviders []string `yaml:"disabled_providers,omitempty"`
 }
 
 // ProviderFile is one upstream API.
@@ -149,15 +153,69 @@ type LimitsFile struct {
 	MaxBodyBytes ByteSize `yaml:"max_body_bytes,omitempty" json:"max_body_bytes,omitempty"`
 }
 
-// Parse decodes YAML (an import), rejecting unknown fields so typos are errors.
+// Parse decodes YAML (an import), rejecting unknown fields so typos are
+// errors. Errors do not name the file: the caller, who knows it, does.
 func Parse(b []byte) (*File, error) {
 	var f File
 	dec := yaml.NewDecoder(strings.NewReader(string(b)))
 	dec.KnownFields(true)
 	if err := dec.Decode(&f); err != nil {
-		return nil, fmt.Errorf("parse gateway.yaml: %w", err)
+		var te *yaml.TypeError
+		if errors.As(err, &te) {
+			return nil, errors.New(strings.Join(plainTypeErrors(te.Errors), "\n"))
+		}
+		return nil, err
 	}
 	return &f, nil
+}
+
+// yamlShapes says in words what each part of the file must look like, for
+// errors such as "cannot unmarshal !!seq into map[string]config.RouteFile".
+var yamlShapes = map[string]string{
+	"[]config.ProviderFile":       "providers must be a list: - {name: ..., kind: ..., base_url: ...}",
+	"config.ProviderFile":         "each provider must be a map: {name: ..., kind: ..., base_url: ...}",
+	"[]config.ModelFile":          "models must be a list: - {name: ..., provider: ..., upstream_model: ...}",
+	"config.ModelFile":            "each model must be a map: {name: ..., provider: ..., upstream_model: ...}",
+	"map[string]config.RouteFile": "routes must be a map of name → {deployments: [...]}, e.g. routes: {smart: {deployments: [{model: sonnet}]}}",
+	"config.RouteFile":            "each route must be a map: {deployments: [{model: ...}], fallback: [...]}",
+	"[]config.RouteTargetFile":    "deployments must be a list: [{model: NAME}, {model: provider/model}]",
+	"config.RouteTargetFile":      "each deployment must be a map: {model: NAME, weight: N}",
+	"map[string]string":           "passthrough must be a map: {openai: PROVIDER}",
+	"[]string":                    "this must be a list: [a, b]",
+	"int":                         "this must be a whole number",
+	"int64":                       "this must be a whole number",
+	"float64":                     "this must be a number",
+	"bool":                        "this must be true or false",
+	"string":                      "this must be text",
+}
+
+// plainTypeErrors rewrites the YAML decoder's type errors ("line 5: cannot
+// unmarshal !!seq into map[string]config.RouteFile") without Go types.
+func plainTypeErrors(errs []string) []string {
+	out := make([]string, len(errs))
+	for i, e := range errs {
+		out[i] = e
+		_, goType, ok := strings.Cut(e, " into ")
+		if !ok {
+			continue
+		}
+		line, _, _ := strings.Cut(e, ": ")
+		if shape, ok := yamlShapes[goType]; ok {
+			out[i] = line + ": " + shape
+		} else {
+			out[i] = strings.ReplaceAll(e, "config.", "")
+		}
+	}
+	return out
+}
+
+// CheckRouteName refuses a route name with a "/": that form means
+// provider/model, so a route "openai/x" would hide the model x on openai.
+func CheckRouteName(name string) error {
+	if name == "" || strings.Contains(name, "/") {
+		return fmt.Errorf("route name %q: must not be empty or contain \"/\" (that form means provider/model)", name)
+	}
+	return nil
 }
 
 // Duration is a time.Duration written as "30s" in YAML.

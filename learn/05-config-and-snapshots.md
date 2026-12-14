@@ -157,6 +157,51 @@ master key from `TINY_AIGW_SECRET_KEY`, which the gateway needs to start (see
 [chapter 12](12-security.md) and
 [ADR-0022](../docs/adr/0022-provider-keys-at-rest.md)).
 
+### A key that cannot be read
+
+A reference can fail to resolve: `env:GROQ_API_KEY` in a shell where that
+variable is not set, or an `enc:...` value sealed with a different
+`TINY_AIGW_SECRET_KEY`. Refusing to build the snapshot would let one missing
+variable stop the whole gateway, and block every edit on the admin page.
+Instead the provider gets a **provider problem**: a sentence saying why
+(`groq is disabled: GROQ_API_KEY is not set`). Its unreadable keys are left
+out; with none left, the provider is **disabled**. Everything else keeps
+working. The admin page shows the problem on the Providers page, `check`
+prints it and exits non-zero, `/v1/models` leaves the provider's models out,
+and a request to it gets a 503 that carries the problem and
+`x-should-retry: false` (chapter 07). Fixing the variable and reloading
+turns it back on. The code is `keyProblem` and `Provider.Problem` in
+`internal/config/snapshot.go`; try it with step 7 below.
+
+A different case: `disabled_providers` in the settings lists built-in
+providers kept off even though their key variable is set. Deleting an
+environment provider on the admin page adds it there.
+
+### Off providers: known by name, not on
+
+The problem: `gateway.example.yaml` has models on Anthropic, OpenAI and
+Gemini. With only `ANTHROPIC_API_KEY` set, OpenAI and Gemini are not on, so
+`model "gpt": unknown provider "openai"` stopped the gateway. But `openai`
+is not unknown: it is built in, just without its key. And when `openai` was
+turned off on the admin page, `/openai/...` quietly went to some other
+OpenAI-compatible provider, which is the opposite of turned off.
+
+The idea: every built-in provider that is not on gets an **off provider**
+(`Snapshot.Off`): no keys, and a problem that says why. Anything that names
+it (a model, a route target, `openai/gpt-5` on `/v1`, the `/openai/...`
+path) resolves to it and gets that reason, the same way a provider whose key
+cannot be read does. Only a name the gateway does not know at all (`opnai`)
+is a config error. And a path name means exactly that provider: nothing
+stands in for it unless `passthrough:` says so.
+
+Worked example, with only `ANTHROPIC_API_KEY` set and the example file
+imported: `sonnet` works; `gpt` answers 503 "gpt is not available: openai is
+built in but OPENAI_API_KEY is not set". Turn `openai` off on the admin page
+with the key set, and both `/openai/v1/models` and `openai/gpt-5` answer
+"openai is turned off on the admin page". The code is `offProvider` and
+`Snapshot.Provider` in `internal/config/snapshot.go`; try it with step 8
+below.
+
 ## One way in: a deep module
 
 A module is **deep** when a small interface hides a lot of work, and
@@ -232,6 +277,13 @@ at http://localhost:8080/admin/:
    with `fallback_on: [rate_limit]` (the class is `rate_limited`), and
    import it. The import is refused and the error lists the six names that
    work. Before, the route was saved and simply never fell back.
+7. Add a provider with `keys: ["env:LAB_NOT_SET"]` and restart without that
+   variable. The gateway starts, the Providers page shows "is disabled:
+   LAB_NOT_SET is not set", and a request to it gets a 503 saying so.
+8. Unset `OPENAI_API_KEY` and run `./bin/tiny-ai-gateway check -config
+   gateway.example.yaml`. It passes and lists the models that wait for a
+   key. Then add a model with `provider: opnai`: that one is an error, and
+   the message lists the providers that exist.
 
 ## Check yourself
 

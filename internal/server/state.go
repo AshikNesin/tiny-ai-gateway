@@ -72,7 +72,7 @@ func (st *State) importOnce(path string) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("import %s: %w", path, err)
+		return fmt.Errorf("could not import the config file: %w", err)
 	}
 	slog.Info("imported the config file into the database; from now on it is edited on the admin page", "file", path)
 	return nil
@@ -113,9 +113,26 @@ func (st *State) rebuild(f *config.File) error {
 	if err != nil {
 		return fmt.Errorf("invalid config:\n%w", err)
 	}
-	st.snap.Store(s)
+	st.store(s)
 	st.keysVer = ver
 	return nil
+}
+
+// store serves a new snapshot. A provider problem (a key that cannot be
+// read) is logged once, when it appears or changes, not on every rebuild.
+// Clients the new snapshot does not use are dropped from the pool.
+func (st *State) store(s *config.Snapshot) {
+	old := map[string]string{}
+	if prev := st.snap.Load(); prev != nil {
+		old = prev.Problems()
+	}
+	for name, problem := range s.Problems() {
+		if old[name] != problem {
+			slog.Warn("provider has a problem", "provider", name, "problem", problem)
+		}
+	}
+	st.snap.Store(s)
+	st.pool.Keep(s)
 }
 
 // Current returns a copy of the stored configuration and its version, for
@@ -161,7 +178,7 @@ func (st *State) Change(version int64, apply func(f *config.File) error) (int64,
 	if err != nil {
 		return 0, err
 	}
-	st.snap.Store(snap)
+	st.store(snap)
 	st.file, st.cfgVersion = f, v
 	return v, nil
 }

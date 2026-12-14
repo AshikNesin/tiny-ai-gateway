@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { Button } from "@groot/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@groot/ui/card";
-import { Checkbox } from "@groot/ui/checkbox";
 import { Field } from "@groot/ui/form";
 import { Input } from "@groot/ui/input";
 import { SkeletonCard } from "@groot/ui/loading-skeleton";
@@ -22,7 +21,6 @@ const text = (v: number | undefined) => (v ? String(v) : "");
 function draftOf(s: GatewaySettingsFile) {
   const kl = s.defaults.key_limits ?? {};
   return {
-    auto: s.auto_providers !== false,
     rpm: text(kl.rpm),
     tpm: text(kl.tpm),
     concurrency: text(kl.concurrency),
@@ -45,7 +43,6 @@ function LimitsSettings() {
       const body = numberOrUndefined(d.bodyMB);
       return gw.saveSettings(cfg!.version, {
         ...s,
-        auto_providers: d.auto ? undefined : false,
         defaults: {
           ...s.defaults,
           key_limits: {
@@ -90,10 +87,6 @@ function LimitsSettings() {
         }}
       >
         <CardContent className="space-y-4 pb-6">
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={draft.auto} onCheckedChange={(v) => setDraft({ ...draft, auto: v === true })} />
-            Turn on each built-in provider whose key variable is set
-          </label>
           <div className="grid gap-4 sm:grid-cols-2">
             {box("rpm", "Requests / min per key", "unlimited")}
             {box("tpm", "Tokens / min per key", "unlimited")}
@@ -149,11 +142,11 @@ function BackupSettings() {
   );
 }
 
-/** Settings › Limits. */
+/** Settings › Limits and defaults. */
 export function LimitsPage() {
   return (
     <PageLayout
-      title="Limits"
+      title="Limits and defaults"
       description="Default limits for keys, request size and how long the request log is kept."
       maxWidth="4xl"
     >

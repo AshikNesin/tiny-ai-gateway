@@ -89,7 +89,7 @@ export function ConnectAgents({ apiKey, model }: { apiKey: string; model: string
             </span>
             <div className="min-w-0 flex-1 space-y-2">
               <p className="text-sm font-medium">{s.title}</p>
-              {s.body && <p className="text-sm text-muted-foreground">{s.body}</p>}
+              {s.body && <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{s.body}</p>}
               {s.snippet && <Snippet label={s.snippet.label} text={s.snippet.text} maxLines={14} />}
               {s.link && (
                 <a

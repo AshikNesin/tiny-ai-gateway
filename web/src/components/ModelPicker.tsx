@@ -3,6 +3,7 @@ import { Text } from "@groot/ui/typography";
 import { cn } from "@groot/ui/lib/utils";
 import { Picker } from "@/components/Picker";
 import { useProviderModels } from "@/lib/api";
+import { plural } from "@/lib/format";
 import type { Price } from "@/lib/types";
 
 const money = (v: number) => `$${+v.toFixed(4)}`;
@@ -40,13 +41,13 @@ export function ModelPicker({
       selected={selected}
       onChange={onChange}
       custom={(typed) => !taken.has(typed)}
-      placeholder={all.length ? `Search ${all.length} models, or type any name` : "Type the provider's model name"}
+      placeholder={all.length ? `Search ${plural(all.length, "model")}, or type any name` : "Type the provider's model name"}
       loading={list.isLoading}
       loadingText={`Asking ${provider} for its models…`}
       emptyText={all.length ? "No match." : "No list to show. Type the model's name above."}
       footer={
         <div className="flex items-start justify-between gap-3">
-          <Text variant="meta" className={cn(failed && "text-warning")}>
+          <Text variant="meta" className={cn("min-w-0 [overflow-wrap:anywhere]", failed && "text-warning")}>
             {failed && <TriangleAlert className="mr-1 inline size-3.5 align-[-2px]" />}
             {list.data?.source === "provider" &&
               `Live from ${provider}. Prices (input / output per million tokens) from models.dev.`}

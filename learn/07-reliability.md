@@ -109,8 +109,34 @@ Details that matter:
   not block a healthy key on the same provider.
 - **Only count failures that say the deployment is unhealthy**: 5xx, 529,
   timeouts, connect errors. A `400` is the client's mistake.
-- **A `429` is not a breaker event.** It gets a **cooldown**: park that
-  deployment until the time in its `Retry-After` header.
+- **A `429` is not a breaker event.** It gets a **cooldown**: park the
+  provider key until the time in its `Retry-After` header (5 s without one,
+  at most 2 minutes). A `401` or `403` (the provider refused our key) gets
+  a five-minute one.
+- **The cooldown belongs to the key, the breaker to the deployment.** A rate
+  limit or a revoked key is a fact about the key, whatever model it was used
+  for, so the cooldown is kept per provider key, named `provider#i`
+  (`anthropic#0`). A 429 on `sonnet` through `anthropic#0` also parks
+  `haiku` on that key and passthrough requests (`/anthropic/...`) that would
+  use it. A run of 5xx, by contrast, can be one model's outage, so the
+  breaker stays per deployment (`sonnet#0`, the **deployment id**: model name
+  and key index).
+
+  Worked example: two keys, `anthropic#0` and `anthropic#1`. `sonnet` gets a
+  429 with `Retry-After: 20` on key 0. For 20 seconds every request for
+  `sonnet`, `haiku` or `/anthropic/v1/messages` picks key 1; after that key 0
+  is back.
+
+### Telling the client not to retry
+
+OpenAI's and Anthropic's SDKs retry every 429 and 5xx by themselves, a few
+times with backoff. That is right for "busy, try later" and wasteful for
+"this will never work": a spent budget, a revoked gateway key, a model the
+key may not use, or a provider disabled because its key cannot be read
+(chapter 05). For those the gateway sends the header
+**`x-should-retry: false`**, which both SDKs obey over their own rule. The
+code is `rejection.final` in `internal/server/call.go` and
+`UpstreamError.Final` for a disabled provider (`internal/server/run.go`).
 - **The minimum request count** (20) stops one failure out of one request
   from reading as "100% failing".
 
@@ -136,8 +162,9 @@ for each attempt (up to max_attempts, while the retry budget allows):
 
 ## In this codebase
 
-- `internal/reliability/reliability.go`: `Health` (breaker plus cooldown per
-  deployment), `Pick` (weighted random among healthy deployments), `Backoff`
+- `internal/reliability/reliability.go`: `Health` (breaker per deployment,
+  linked to the `KeyHealth` cooldown of its provider key; `KeyID` is set in
+  `internal/config/snapshot.go`), `Pick` (weighted random among healthy deployments), `Backoff`
   (full jitter), `Budget` (retry budget, 0.2 tokens per request).
 - `internal/server/send.go`: `send`, the one step every attempt shares
   (passthrough, chat, embeddings, the admin page's model test). It makes
@@ -181,6 +208,10 @@ routes:
    provider's 503, but `flaky#0`'s state and error count on the Status tab
    do not change: a test uses a throwaway health, so checking a model never
    pauses it for clients.
+5. Send a request to a provider whose key variable is not set (chapter 05,
+   "A key that cannot be read") with `curl -i`. The answer is 503 with
+   `X-Gateway-Provider` naming it and `x-should-retry: false`, and no
+   `Retry-After`: waiting does not help, only a config change does.
 
 ## Check yourself
 

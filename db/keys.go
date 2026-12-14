@@ -85,17 +85,28 @@ func (d *DB) ListKeys() ([]KeyRecord, error) {
 	return out, rows.Err()
 }
 
-// RevokeKey marks a key revoked. Revoking twice is not an error.
+// ErrAlreadyRevoked is returned when revoking a key that already is.
+var ErrAlreadyRevoked = errors.New("already revoked")
+
+// RevokeKey marks a key revoked. Revoking twice changes nothing and
+// returns ErrAlreadyRevoked, so the caller can say so.
 func (d *DB) RevokeKey(id string) error {
 	now := Now()
-	res, err := d.Exec(`UPDATE api_keys SET revoked_at = COALESCE(revoked_at, ?), updated_at = ? WHERE id = ?`, now, now, id)
+	res, err := d.Exec(`UPDATE api_keys SET revoked_at = ?, updated_at = ? WHERE id = ? AND revoked_at IS NULL`, now, now, id)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
 	}
-	return nil
+	var exists int
+	if err := d.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE id = ?`, id).Scan(&exists); err != nil {
+		return err
+	}
+	if exists > 0 {
+		return ErrAlreadyRevoked
+	}
+	return ErrNotFound
 }
 
 // SetLogBodies turns body storage on or off for a key (ADR-0028).

@@ -57,12 +57,19 @@ func TestGCRAConcurrent(t *testing.T) {
 }
 
 func TestRegistryMonth(t *testing.T) {
-	r := NewRegistry()
+	now := time.Date(2026, 11, 30, 23, 59, 0, 0, time.UTC)
+	r := &Registry{Now: func() time.Time { return now }}
 	r.LoadSpend("2026-11", map[string]float64{"a": 1.5})
-	if r.Get("a").Spend.Load() != 1_500_000_000 {
+	if r.Get("a").Spend.Load() != 1_500_000_000 || r.Month() != "2026-11" {
 		t.Fatal("load")
 	}
-	if !r.RollMonth("2026-12") || r.Get("a").Spend.Load() != 0 {
-		t.Fatal("roll")
+	// The clock alone rolls the month: the first Get of December, the
+	// one admission does, already sees a fresh budget.
+	now = now.Add(2 * time.Minute)
+	if r.Get("a").Spend.Load() != 0 || r.Month() != "2026-12" {
+		t.Fatal("roll by clock")
+	}
+	if r.RollMonth("2026-11") {
+		t.Fatal("rolled backwards")
 	}
 }

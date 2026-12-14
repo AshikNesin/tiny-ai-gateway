@@ -38,13 +38,14 @@ appears in a chapter.
 | Content hash | A short fingerprint of a file's bytes put in its name, so a changed file gets a new name and old copies can be cached forever | 14 |
 | Content-Security-Policy | A response header telling the browser which scripts, styles and frames a page may use; here, scripts only from the gateway itself | 14 |
 | Control plane | The parts that decide what the data plane should do: config, keys, UI | 00 |
-| Cooldown | Parking a deployment after a 429 until its `Retry-After` time | 07 |
+| Cooldown | Parking a provider key after a 429 (until its `Retry-After` time) or a 401/403 (five minutes); every model on the key and passthrough skip it meanwhile | 07 |
 | Coordinated omission | A load-testing flaw where the tool sends less when the server slows, hiding the slowness | 11 |
 | CSRF | Cross-site request forgery: a web page making the visitor's browser send a request to another site | 12 |
 | Data at rest | Data stored on a disk, as opposed to moving over a network | 12 |
 | Data plane | The code path every request runs through | 00 |
 | Deep module | A module whose small interface hides a lot of work; its opposite, a shallow module, has an interface about as big as what it does | 05 |
 | Deployment | One concrete target: provider, upstream model and key | 07 |
+| Deployment id | A deployment's stable name, model plus key index (`sonnet#0`); breakers are kept by it, cooldowns by the key's id (`anthropic#0`) | 07 |
 | DNS rebinding | A hostname that resolves to a safe address when checked and an internal one when used | 12 |
 | Edge | The client-facing side of the gateway; an edge encoder writes one client format | 04 |
 | Fail open | Keep doing the main job when a supporting system breaks | 10 |
@@ -79,10 +80,13 @@ appears in a chapter.
 | Optimistic concurrency | Saving only if the data still has the version that was read; otherwise refusing with a conflict | 05 |
 | p50, p99 | The latency that 50% or 99% of requests are at or below | 10 |
 | Passthrough | Forwarding a provider-native request with only auth replaced | 04 |
+| Passthrough alias | A path name in `/{name}/...` that `passthrough:` points at another provider, such as `openai: ollama`; without one, a path name means only the provider with that name | 04 |
+| Off provider | A built-in provider that is not on (key variable not set, or turned off on the admin page); names that use it get the reason instead of "unknown provider" (`Snapshot.Off`) | 05 |
 | Playground | The admin page that sends a hand-written conversation to a model and shows the answer as it streams | 14 |
 | Percentile | The value below which a share of the measurements fall: half are below the median (p50), 95 in 100 below p95 | 14 |
 | Price source | Where a request's cost came from: `config`, `provider`, `models.dev` or `none` | 09 |
 | Provider | A company or server that runs models: OpenAI, Anthropic, Ollama | 02 |
+| Provider problem | Why some or all of a provider's keys cannot be read (a variable not set, a key sealed with another secret key); with no key left the provider is disabled, not fatal | 05 |
 | `provider/model` | A model name that picks a provider and its upstream model directly, without a route in the config | 07 |
 | Prune | Cut away the parts of a tree that do not match, keeping the branches that lead to a match | 14 |
 | Query key | The name React Query caches an answer under, such as `["keys"]`; invalidating it fetches the answer again | 14 |
@@ -115,3 +119,4 @@ appears in a chapter.
 | WAL | Write-ahead log: SQLite's mode where readers are not blocked by the writer | 09 |
 | Watchdog timeout | A timer that cancels a request when one phase (headers, an idle gap, the whole call) takes too long | 01 |
 | Wrapper | A value that holds another of the same interface and adds behaviour to its methods (also called a decorator) | 10 |
+| x-should-retry | A response header OpenAI's and Anthropic's SDKs obey: `false` stops their automatic retries; the gateway sends it on refusals that cannot succeed until something changes | 07 |

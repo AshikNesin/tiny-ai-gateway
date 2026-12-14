@@ -74,7 +74,7 @@ var anFieldNames = map[string]string{"system": "messages", "stop_sequences": "st
 func ParseMessagesRequest(body []byte) (*schema.ChatRequest, error) {
 	var in anRequest
 	if err := json.Unmarshal(body, &in); err != nil {
-		return nil, invalid("body is not valid JSON: %v", err)
+		return nil, jsonError(err)
 	}
 	if in.Model == "" {
 		return nil, invalid("model is required")
@@ -314,6 +314,7 @@ func EncodeMessagesResponse(r *schema.ChatResponse, model string) []byte {
 // providers, so they are held until End.
 type MessagesStreamEncoder struct {
 	model   string
+	input   int // estimated input tokens, for message_start
 	started bool
 	raw     bool        // upstream events are forwarded as they are
 	open    int         // index of the open content block, -1 if none
@@ -322,11 +323,16 @@ type MessagesStreamEncoder struct {
 	tools   map[int]int // canonical tool index -> content block index
 	finish  string
 	usage   schema.Usage
+
+	RequestID string
 }
 
 // NewMessagesStreamEncoder prepares an encoder for one response.
-func NewMessagesStreamEncoder(model string) *MessagesStreamEncoder {
-	return &MessagesStreamEncoder{model: model, open: -1, tools: map[int]int{}}
+// inputTokens is an estimate for message_start: most providers report
+// input tokens only at the end, but clients read the count at the start.
+// RequestID, if set, goes in error events.
+func NewMessagesStreamEncoder(model string, inputTokens int) *MessagesStreamEncoder {
+	return &MessagesStreamEncoder{model: model, input: inputTokens, open: -1, tools: map[int]int{}}
 }
 
 // Encode appends the SSE bytes for ev to dst.
@@ -334,9 +340,13 @@ func (e *MessagesStreamEncoder) Encode(dst []byte, ev schema.StreamEvent) []byte
 	switch ev.Kind {
 	case schema.EvRaw:
 		e.started, e.raw = true, true
-		return sse.AppendEvent(dst, ev.Name, ev.Data)
+		data := ev.Data
+		if ev.Name == "message_start" { // the only event that names the model
+			data = WithModel(data, e.model)
+		}
+		return sse.AppendEvent(dst, ev.Name, data)
 	case schema.EvError:
-		return sse.AppendEvent(dst, "error", MessagesErrorBody(ev.Err.Status, ev.Err.Message))
+		return sse.AppendEvent(dst, "error", MessagesErrorBody(ev.Err.Status, ev.Err.Class.String(), ev.Err.Message, e.RequestID))
 	case schema.EvFinish:
 		e.finish = ev.Finish
 		return dst
@@ -379,7 +389,7 @@ func (e *MessagesStreamEncoder) start(dst []byte) []byte {
 	e.started = true
 	b := []byte(`{"type":"message_start","message":{"id":"msg_` + NewID() + `","type":"message","role":"assistant","model":`)
 	b = appendString(b, e.model)
-	b = append(b, `,"content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":0,"output_tokens":0}}}`...)
+	b = append(b, `,"content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":`+strconv.Itoa(e.input)+`,"output_tokens":0}}}`...)
 	return sse.AppendEvent(dst, "message_start", b)
 }
 

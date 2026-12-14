@@ -39,6 +39,13 @@ func (s State) String() string { return [...]string{"closed", "open", "half_open
 // Health is the live state of one deployment. It is small and guarded by a
 // mutex: it changes only when a request finishes, which is rare compared
 // with reads of the config.
+//
+// Two kinds of trouble are tracked apart. 5xx, timeouts and connection
+// failures say the model on that provider is struggling: they feed this
+// deployment's breaker. A 401/403 or a 429 says the provider key was
+// refused or is over its limit, whatever model was asked for: that is a
+// cooldown on the key, shared by every deployment of the key and by
+// passthrough (see Registry.For).
 type Health struct {
 	mu        sync.Mutex
 	state     State
@@ -46,20 +53,37 @@ type Health struct {
 	openFor   time.Duration
 	openUntil time.Time
 	probing   bool
-	cooldown  time.Time // 429 or auth failure: skip until then
+
+	key      atomic.Pointer[KeyHealth] // shared per provider key; nil uses own
+	own      KeyHealth
+	lastUsed atomic.Int64 // unix nanoseconds, for pruning
 
 	Requests atomic.Int64
 	Errors   atomic.Int64
 }
 
+// KeyHealth is the cooldown of one provider key: after a 429 or an auth
+// failure, skip the key until then.
+type KeyHealth struct {
+	until    atomic.Int64 // unix nanoseconds
+	lastUsed atomic.Int64
+}
+
+func (h *Health) cool() *KeyHealth {
+	if k := h.key.Load(); k != nil {
+		return k
+	}
+	return &h.own
+}
+
 // Available reports whether a request may be sent now. In half-open state
 // only one caller gets true until that probe reports back.
 func (h *Health) Available(now time.Time) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if now.Before(h.cooldown) {
+	if now.UnixNano() < h.cool().until.Load() {
 		return false
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	switch h.state {
 	case Open:
 		if now.Before(h.openUntil) {
@@ -98,11 +122,11 @@ func (h *Health) Failure(now time.Time, class schema.ErrClass, retryAfter time.D
 		if d <= 0 {
 			d = DefaultCooldown
 		}
-		h.cooldown = now.Add(min(d, MaxCooldown))
+		h.cool().until.Store(now.Add(min(d, MaxCooldown)).UnixNano())
 		h.probing = false
 		return
 	case schema.ClassAuth:
-		h.cooldown = now.Add(AuthCooldown)
+		h.cool().until.Store(now.Add(AuthCooldown).UnixNano())
 		h.probing = false
 		return
 	case schema.ClassUnavailable, schema.ClassTimeout, schema.ClassConnect, schema.ClassTruncated:
@@ -147,22 +171,90 @@ func (h *Health) Snapshot() Status {
 	if h.state != Closed {
 		s.OpenUntil = h.openUntil
 	}
-	if time.Now().Before(h.cooldown) {
-		s.CooldownUntil = h.cooldown
+	if until := h.cool().until.Load(); time.Now().UnixNano() < until {
+		s.CooldownUntil = time.Unix(0, until)
 	}
 	return s
 }
 
-// Registry holds Health by deployment id, outside the config snapshot.
-type Registry struct{ m sync.Map }
+// idle reports whether the health holds nothing worth keeping: a closed
+// breaker with no failures, and no cooldown running.
+func (h *Health) idle(now time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.state == Closed && h.failures == 0 && !h.probing && now.UnixNano() >= h.cool().until.Load()
+}
 
-// Get returns the health for a deployment id.
-func (r *Registry) Get(id string) *Health {
-	if v, ok := r.m.Load(id); ok {
-		return v.(*Health)
+// Pruning: names like "anthropic/<anything>" are not configured, so every
+// new one a client sends makes a Health. Entries not used for IdleAfter
+// and holding no failure state are dropped; the check runs at most every
+// SweepEvery, from For.
+const (
+	IdleAfter  = time.Hour
+	SweepEvery = 10 * time.Minute
+)
+
+// Registry holds Health by deployment id and KeyHealth by provider key id,
+// outside the config snapshot. The zero value is ready to use.
+type Registry struct {
+	m         sync.Map // deployment id -> *Health
+	keys      sync.Map // key id -> *KeyHealth
+	lastSweep atomic.Int64
+	// Now is the clock; nil means time.Now. Tests set it.
+	Now func() time.Time
+}
+
+func (r *Registry) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
 	}
-	v, _ := r.m.LoadOrStore(id, &Health{})
-	return v.(*Health)
+	return time.Now()
+}
+
+// For returns the health of a deployment, linked to the cooldown of its
+// provider key (d.KeyID; a deployment without one has its own).
+func (r *Registry) For(d *config.Deployment) *Health {
+	now := r.now()
+	if last := r.lastSweep.Load(); now.UnixNano()-last >= int64(SweepEvery) && r.lastSweep.CompareAndSwap(last, now.UnixNano()) {
+		r.sweep(now)
+	}
+	v, ok := r.m.Load(d.ID)
+	if !ok {
+		v, _ = r.m.LoadOrStore(d.ID, &Health{})
+	}
+	h := v.(*Health)
+	h.lastUsed.Store(now.UnixNano())
+	if d.KeyID != "" {
+		// Looked up every time, so a key entry pruned or renumbered by a
+		// reload is relinked instead of left stale.
+		kv, ok := r.keys.Load(d.KeyID)
+		if !ok {
+			kv, _ = r.keys.LoadOrStore(d.KeyID, &KeyHealth{})
+		}
+		k := kv.(*KeyHealth)
+		k.lastUsed.Store(now.UnixNano())
+		if h.key.Load() != k {
+			h.key.Store(k)
+		}
+	}
+	return h
+}
+
+// sweep drops entries idle for IdleAfter.
+func (r *Registry) sweep(now time.Time) {
+	cutoff := now.Add(-IdleAfter).UnixNano()
+	r.m.Range(func(id, v any) bool {
+		if h := v.(*Health); h.lastUsed.Load() < cutoff && h.idle(now) {
+			r.m.Delete(id)
+		}
+		return true
+	})
+	r.keys.Range(func(id, v any) bool {
+		if k := v.(*KeyHealth); k.lastUsed.Load() < cutoff && k.until.Load() <= now.UnixNano() {
+			r.keys.Delete(id)
+		}
+		return true
+	})
 }
 
 // All returns every known deployment's status.
@@ -193,7 +285,7 @@ func (r *Registry) Pick(targets []*config.Deployment, tried map[string]bool, ok 
 			n -= cand[i].Weight
 		}
 		d := cand[i]
-		if r.Get(d.ID).Available(now) {
+		if r.For(d).Available(now) {
 			return d
 		}
 		total -= d.Weight

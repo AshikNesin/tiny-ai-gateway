@@ -129,7 +129,7 @@ export function ModelDialog({
       description={
         intro?.description ??
         (isNew
-          ? "Pick the models apps may call. Prices come from models.dev unless you set one."
+          ? "Optional: apps can call any provider/model without this. Adding one gives it a short name, a price or a place in a route. Prices come from models.dev unless you set one."
           : "Prices are only for cost tracking and budgets. A cost the provider reports always wins; leave these empty to fall back to the models.dev list price.")
       }
       saved={count > 1 && isNew ? `${count} models added` : "Model saved"}

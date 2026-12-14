@@ -85,15 +85,20 @@ function errorText(data: unknown): string | undefined {
   return undefined;
 }
 
+/** What `error` is when the user pressed Stop. */
+export const STOPPED = "Stopped";
+
 /**
  * Send the request and report the answer as it arrives: onDelta gets each
  * piece of text and of reasoning. Resolves when the answer is complete, the
- * provider fails, or `signal` aborts (then `error` is "Stopped").
+ * provider fails, or `signal` aborts (then `error` is STOPPED). `asKey` is a
+ * key id to run as (its allowlist and limits apply); empty runs as the admin.
  */
 export async function runChat(
   body: Record<string, unknown>,
   onDelta: (text: string, reasoning: string) => void,
   signal: AbortSignal,
+  asKey = "",
 ): Promise<RunResult> {
   const start = performance.now();
   const result: RunResult = { requestId: "", ttftMs: null, totalMs: 0 };
@@ -110,14 +115,14 @@ export async function runChat(
 
   let res: Response;
   try {
-    res = await fetch("/admin/api/playground/chat", {
+    res = await fetch(`/admin/api/playground/chat${asKey ? `?key=${encodeURIComponent(asKey)}` : ""}`, {
       method: "POST",
       headers,
       body: JSON.stringify(body),
       signal,
     });
   } catch (e) {
-    result.error = signal.aborted ? "Stopped" : `Could not reach the gateway: ${String(e)}`;
+    result.error = signal.aborted ? STOPPED : `Could not reach the gateway: ${String(e)}`;
     return done();
   }
   result.requestId = res.headers.get("X-Gateway-Request-Id") ?? "";
@@ -168,7 +173,7 @@ export async function runChat(
       }
     });
   } catch (e) {
-    result.error = signal.aborted ? "Stopped" : `The stream broke: ${String(e)}`;
+    result.error = signal.aborted ? STOPPED : `The stream broke: ${String(e)}`;
   }
   return done();
 }

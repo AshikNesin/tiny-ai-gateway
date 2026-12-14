@@ -3,7 +3,7 @@ const items = [
   { n: '01', t: 'One binary, one file', d: 'A static Go binary and a single SQLite file. No Redis, no Postgres, no sidecar. Back it up by copying one file.', wide: true },
   { n: '02', t: 'Starts with no config', d: 'Set a provider key in the environment and that provider is on. Open the admin page only when you want aliases, prices or fallbacks.' },
   { n: '03', t: 'Nothing lost for Claude Code', d: 'Requests to Anthropic models are forwarded as they are, so prompt caching, thinking blocks and beta headers keep working.' },
-  { n: '04', t: 'Your prompts stay yours', d: 'Prompts and responses are never stored or logged. The gateway keeps tokens, cost and latency, and nothing else.' },
+  { n: '04', t: 'Your prompts stay yours', d: 'Prompts and responses are never logged, and stored only for a key you turn body storage on for. Otherwise the gateway keeps tokens, cost and latency, and nothing else.' },
   { n: '05', t: 'Streaming that feels direct', d: 'Tokens are flushed the moment they arrive. Logging, metrics and the database never hold a request up.', wide: true },
   { n: '06', t: 'Change it while it runs', d: 'Edit a route on the admin page, create or revoke a key: the running gateway picks it up at once. No restart, no dropped streams.' },
   { n: '07', t: 'Local models too', d: 'Point it at any OpenAI-compatible server, such as Ollama on the same machine, and use it under the same key.' },

@@ -103,6 +103,8 @@ export interface Provider {
   timeouts: Record<string, unknown>;
   source: "environment" | "saved";
   used_by: string[];
+  /** Why the gateway cannot use this provider (a missing or undecryptable key); absent when fine. */
+  problem?: string;
 }
 
 export interface Price {
@@ -163,6 +165,8 @@ export interface Unpriced {
 
 export interface Settings {
   auto_providers?: boolean;
+  /** Built-in providers the operator turned off: they stay off even with their key variable set. */
+  disabled_providers?: string[];
   passthrough?: Record<string, string>;
   defaults: {
     key_limits: { rpm?: number; tpm?: number; concurrency?: number; max_body_bytes?: number };

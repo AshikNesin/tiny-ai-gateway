@@ -59,6 +59,9 @@ type providerView struct {
 	// for a built-in provider turned on only by its key variable.
 	Source string   `json:"source"`
 	UsedBy []string `json:"used_by"`
+	// Problem says why some or all of its keys cannot be read, such as
+	// "anthropic is disabled: ANTHROPIC_API_KEY is not set". Empty when fine.
+	Problem string `json:"problem,omitempty"`
 }
 
 type modelView struct {
@@ -98,7 +101,7 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 		pv := providerView{Name: p.Name, Kind: p.Kind, BaseURL: p.BaseURL, AllowPrivate: p.AllowPrivate, Keys: []provKeyView{},
 			Quirks: p.Quirks, Timeouts: p.Timeouts, Source: "saved", UsedBy: providerUsedBy(f, p.Name)}
 		if sp := snap.Providers[p.Name]; sp != nil { // catalog defaults filled in
-			pv.Kind, pv.BaseURL = sp.Kind, sp.BaseURL
+			pv.Kind, pv.BaseURL, pv.Problem = sp.Kind, sp.BaseURL, sp.Problem
 		}
 		for _, k := range p.Keys {
 			pv.Keys = append(pv.Keys, provKeyView{secret.Describe(k.Ref), k.Weight})
@@ -112,7 +115,8 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(snap.Providers)) {
 		if p := snap.Providers[name]; !saved[name] {
-			pv := providerView{Name: name, Kind: p.Kind, BaseURL: p.BaseURL, Source: "environment", UsedBy: providerUsedBy(f, name)}
+			pv := providerView{Name: name, Kind: p.Kind, BaseURL: p.BaseURL, Source: "environment", UsedBy: providerUsedBy(f, name),
+				Problem: p.Problem}
 			if k, ok := config.Catalog[name]; ok {
 				pv.Keys = []provKeyView{{Label: "env:" + strings.Join(k.Env, " or env:")}}
 			}
@@ -133,7 +137,8 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version": info.Version, "updated_at": info.UpdatedAt, "imported_from": info.ImportedFrom,
 		"providers": provs, "models": models, "routes": routes,
-		"settings":         config.Settings{AutoProviders: f.AutoProviders, Passthrough: f.Passthrough, Defaults: f.Defaults},
+		"settings": config.Settings{AutoProviders: f.AutoProviders, Passthrough: f.Passthrough, Defaults: f.Defaults,
+			DisabledProviders: f.DisabledProviders},
 		"unpriced":         s.unpriced(snap, seen),
 		"used_models":      usedModels(snap, seen),
 		"provider_models":  s.providerModels(snap),
@@ -267,7 +272,13 @@ func (s *Server) adminProviderModels(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	ids, err := provider.ListModels(ctx, p, key)
+	var ids []string
+	var err error
+	if len(p.Keys) == 0 && p.Problem != "" {
+		err = errors.New(p.Problem) // no key to ask with: say why, not the provider's 401
+	} else {
+		ids, err = provider.ListModels(ctx, p, key)
+	}
 	source, msg := "provider", ""
 	if err != nil || len(ids) == 0 {
 		if err != nil {
@@ -413,6 +424,7 @@ func (s *Server) adminPutProvider(w http.ResponseWriter, r *http.Request) {
 		}
 		pf := config.ProviderFile{Name: name, Kind: p.Kind, BaseURL: strings.TrimSpace(p.BaseURL), Keys: keys,
 			AllowPrivate: p.AllowPrivate, Quirks: p.Quirks, Timeouts: p.Timeouts}
+		f.DisabledProviders = slices.DeleteFunc(f.DisabledProviders, func(n string) bool { return n == name })
 		if i >= 0 {
 			f.Providers[i] = pf
 		} else {
@@ -428,15 +440,25 @@ func (s *Server) adminDeleteProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
+	fromEnv := s.st.Load().Providers[name] != nil
 	s.change(w, in, func(f *config.File) error {
 		i := slices.IndexFunc(f.Providers, func(x config.ProviderFile) bool { return x.Name == name })
-		if i < 0 {
+		_, builtin := config.Catalog[name]
+		if i < 0 && !(builtin && fromEnv) {
 			return fmt.Errorf("provider %q: %w", name, errNotFound)
 		}
 		if used := providerUsedBy(f, name); len(used) > 0 {
 			return errors.New(name + " is still used by " + strings.Join(used, ", "))
 		}
-		f.Providers = slices.Delete(f.Providers, i, i+1)
+		if i >= 0 {
+			f.Providers = slices.Delete(f.Providers, i, i+1)
+		}
+		// A built-in provider would come straight back from its key
+		// variable; remember that it was turned off. Adding it again
+		// on the admin page turns it back on.
+		if builtin && !slices.Contains(f.DisabledProviders, name) {
+			f.DisabledProviders = append(f.DisabledProviders, name)
+		}
 		return nil
 	})
 }
@@ -477,6 +499,9 @@ func (s *Server) adminPutRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	name := r.PathValue("name")
 	s.change(w, in, func(f *config.File) error {
+		if err := config.CheckRouteName(name); err != nil {
+			return err
+		}
 		if f.Routes == nil {
 			f.Routes = map[string]config.RouteFile{}
 		}
@@ -496,6 +521,9 @@ func (s *Server) adminPutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	s.change(w, in, func(f *config.File) error {
 		f.AutoProviders, f.Passthrough, f.Defaults = in.Settings.AutoProviders, in.Settings.Passthrough, in.Settings.Defaults
+		if in.Settings.DisabledProviders != nil { // a page that does not know the field keeps it
+			f.DisabledProviders = in.Settings.DisabledProviders
+		}
 		return nil
 	})
 }

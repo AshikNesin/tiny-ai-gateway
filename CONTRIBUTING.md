@@ -22,7 +22,8 @@ make lab
 
 This runs the mock provider (`bin/mockllm`, on :9999) and a gateway on
 :8080 configured by [examples/lab.yaml](examples/lab.yaml), with its database
-in `data/lab.db`. In another terminal:
+in `data/lab.db`. The lab file is imported on the first run only; to start
+over after editing it, remove `data/lab.db`. In another terminal:
 
 ```bash
 export TINY_AIGW_KEY=$(./bin/tiny-ai-gateway keys create -db data/lab.db -name lab | grep tgw_ | tr -d ' ')

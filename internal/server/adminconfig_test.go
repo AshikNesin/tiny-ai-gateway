@@ -214,7 +214,7 @@ func TestAdminUnpricedAndTest(t *testing.T) {
 		}
 	}
 	// Tests use a throwaway health: the deployment clients use stays closed.
-	if st := g.s.health.Get("broken#0").Snapshot(); st.State != "closed" || st.Errors != 0 {
+	if st, ok := g.s.health.All()["broken#0"]; ok && (st.State != "closed" || st.Errors != 0) {
 		t.Fatalf("a model test touched the breaker: %+v", st)
 	}
 }

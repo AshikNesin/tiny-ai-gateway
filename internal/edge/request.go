@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/ashiknesin/tiny-ai-gateway/internal/schema"
@@ -76,11 +77,34 @@ func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }
 
+// jsonError explains a decoding error in the client's terms. encoding/json
+// names Go types ("Go struct field oaRequest.messages of type
+// []edge.oaMessage"), which mean nothing to the caller.
+func jsonError(err error) error {
+	var te *json.UnmarshalTypeError
+	if errors.As(err, &te) {
+		want := map[reflect.Kind]string{reflect.Slice: "an array", reflect.Array: "an array", reflect.Struct: "an object",
+			reflect.Map: "an object", reflect.String: "a string", reflect.Bool: "true or false"}[te.Type.Kind()]
+		if want == "" {
+			want = "a number"
+		}
+		if te.Field == "" {
+			return invalid("the body must be a JSON object")
+		}
+		return invalid("%s must be %s, not %s", te.Field, want, te.Value)
+	}
+	var se *json.SyntaxError
+	if errors.As(err, &se) {
+		return invalid("body is not valid JSON (at byte %d): %v", se.Offset, err)
+	}
+	return invalid("body is not valid JSON")
+}
+
 // ParseChatRequest decodes an OpenAI chat completion request.
 func ParseChatRequest(body []byte) (*schema.ChatRequest, error) {
 	var in oaRequest
 	if err := json.Unmarshal(body, &in); err != nil {
-		return nil, invalid("body is not valid JSON: %v", err)
+		return nil, jsonError(err)
 	}
 	var fields map[string]json.RawMessage
 	json.Unmarshal(body, &fields)

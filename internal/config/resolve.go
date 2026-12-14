@@ -35,11 +35,25 @@ func (s *Snapshot) Chain(name string) []*Route {
 }
 
 func (s *Snapshot) dynamicRoute(name string) *Route {
+	m := s.dynamicModel(name)
+	if m == nil {
+		return nil
+	}
+	p := m.Provider
+	return &Route{Name: name, Targets: m.Deployments, Implicit: true, MaxAttempts: max(2, min(len(m.Deployments), 3)),
+		BackoffBase: 200 * time.Millisecond, BackoffMax: 2 * time.Second, Problem: noKeys(p), ProblemProviders: noKeysName(p),
+		FallbackOn: map[string]bool{"rate_limited": true, "unavailable": true}}
+}
+
+// dynamicModel makes the model a "provider/model" name stands for, or
+// returns nil when the provider is unknown. A built-in provider that is
+// off still resolves, with no deployments, so its Problem is reported.
+func (s *Snapshot) dynamicModel(name string) *Model {
 	pname, upstream, ok := strings.Cut(name, "/")
 	if !ok || upstream == "" {
 		return nil
 	}
-	p := s.Providers[pname]
+	p := s.Provider(pname)
 	if p == nil {
 		return nil
 	}
@@ -50,9 +64,7 @@ func (s *Snapshot) dynamicRoute(name string) *Route {
 		m.ReasoningBudgets, m.DefaultMaxTokens = known.ReasoningBudgets, known.DefaultMaxTokens
 	}
 	for _, k := range p.Keys {
-		m.Deployments = append(m.Deployments, &Deployment{ID: fmt.Sprintf("%s#%d", name, k.Index), Model: m, Key: k, Weight: k.Weight})
+		m.Deployments = append(m.Deployments, &Deployment{ID: fmt.Sprintf("%s#%d", name, k.Index), KeyID: keyID(p, k), Model: m, Key: k, Weight: k.Weight})
 	}
-	return &Route{Name: name, Targets: m.Deployments, Implicit: true, MaxAttempts: max(2, min(len(m.Deployments), 3)),
-		BackoffBase: 200 * time.Millisecond, BackoffMax: 2 * time.Second,
-		FallbackOn: map[string]bool{"rate_limited": true, "unavailable": true}}
+	return m
 }

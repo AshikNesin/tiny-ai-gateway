@@ -1,18 +1,17 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/edge"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/provider"
@@ -39,7 +38,7 @@ func (c *call) writeError(w http.ResponseWriter, status int, typ, msg string) {
 	if c.format == schema.FormatAnthropic {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
-		w.Write(edge.MessagesErrorBody(status, msg))
+		w.Write(edge.MessagesErrorBody(status, typ, msg, c.row.ID))
 		return
 	}
 	writeOpenAIError(w, status, typ, msg)
@@ -82,7 +81,7 @@ func unknownModel(s *config.Snapshot, name string) string {
 }
 
 func (c *call) writeRejection(w http.ResponseWriter, rj *rejection) {
-	setRetryAfter(w, rj.retryAfter)
+	rj.setHeaders(w)
 	c.fail(rj.typ, rj.message)
 	c.writeError(w, rj.status, rj.typ, rj.message)
 	c.finish(rj.status)
@@ -111,8 +110,8 @@ func (s *Server) unifiedChat(w http.ResponseWriter, r *http.Request, format stri
 		mode = "playground"
 	}
 	c := s.newCall(r, mode)
+	c.setRequestID(w)
 	c.format = format
-	w.Header().Set("X-Gateway-Request-Id", c.row.ID)
 	if as != nil {
 		c.row.Path = "/admin" + r.URL.Path // the admin side sees its paths without the prefix
 		c.useKey(as)
@@ -138,22 +137,14 @@ func (s *Server) unifiedChat(w http.ResponseWriter, r *http.Request, format stri
 		return
 	}
 	req.Beta = r.Header.Get("anthropic-beta")
-	name := req.Model
-	routes := c.snap.Chain(name)
-	if routes == nil && format == schema.FormatAnthropic && !strings.Contains(name, "/") {
-		// A bare name on the Anthropic route is an Anthropic model, so
-		// Claude Code's own model names work without any setting.
-		if rs := c.snap.Chain("anthropic/" + name); rs != nil {
-			name, routes = "anthropic/"+name, rs
-		}
-	}
+	name, routes := c.resolve(req.Model)
 	c.row.Route, c.row.Stream = name, req.Stream
 	if routes == nil {
 		c.writeRejection(w, reject(http.StatusNotFound, "model_not_found", unknownModel(c.snap, name)))
 		return
 	}
-	if !c.key.Allows(name) {
-		c.writeRejection(w, reject(http.StatusForbidden, "permission_error", "this key may not use "+name))
+	if !c.allows(name) {
+		c.writeRejection(w, c.notAllowed(name))
 		return
 	}
 	if rj := c.admit(len(body), req.MaxTokens); rj != nil {
@@ -170,6 +161,19 @@ func (s *Server) unifiedChat(w http.ResponseWriter, r *http.Request, format stri
 		return s.tryChat(ctx, w, c, req, d, h)
 	}
 	c.settle(w, s.run(r.Context(), c, routes, ok, try))
+}
+
+// resolve finds the routes for a model name. A bare name on the Anthropic
+// route that is not configured is an Anthropic model, so Claude Code's own
+// model names work without any setting.
+func (c *call) resolve(name string) (string, []*config.Route) {
+	routes := c.snap.Chain(name)
+	if routes == nil && c.format == schema.FormatAnthropic && !strings.Contains(name, "/") {
+		if rs := c.snap.Chain("anthropic/" + name); rs != nil {
+			return "anthropic/" + name, rs
+		}
+	}
+	return name, routes
 }
 
 // settle ends a unified request once the retry loop is done: it logs the
@@ -194,6 +198,12 @@ func (c *call) settle(w http.ResponseWriter, uerr *schema.UpstreamError) {
 			status = http.StatusBadGateway
 		}
 		setRetryAfter(w, uerr.RetryAfter)
+		if uerr.Final {
+			w.Header().Set("X-Should-Retry", "false")
+		}
+		if c.row.Provider != "" {
+			w.Header().Set("X-Gateway-Provider", c.row.Provider)
+		}
 		status, msg := c.clientError(status, uerr)
 		c.writeError(w, status, uerr.Class.String(), msg)
 		c.finish(status)
@@ -218,14 +228,14 @@ func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, re
 		}
 		return false, &schema.UpstreamError{Status: 500, Class: schema.ClassUnknown, Message: "build upstream request: " + err.Error()}
 	}
+	hdr := w.Header()
+	hdr.Set("X-Gateway-Provider", m.Provider.Name) // on errors too: it says who failed
+	hdr.Set("X-Gateway-Model", m.Upstream)
 	resp, _, ue := s.send(ctx, m.Provider.Client, upReq, m.Timeouts, ad, h)
 	if ue != nil {
 		return false, ue
 	}
 	defer resp.Body.Close()
-	hdr := w.Header()
-	hdr.Set("X-Gateway-Provider", m.Provider.Name)
-	hdr.Set("X-Gateway-Model", m.Upstream)
 	if len(dropped) > 0 {
 		hdr.Set("X-Gateway-Dropped-Params", strings.Join(dropped, ","))
 	}
@@ -249,7 +259,7 @@ func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, re
 		var body []byte
 		switch {
 		case out.Raw != nil && provider.Format(m.Provider.Kind) == req.Format:
-			body = out.Raw // the provider already speaks the client's format
+			body = edge.WithModel(out.Raw, req.Model) // the provider already speaks the client's format
 		case req.Format == schema.FormatAnthropic:
 			body = edge.EncodeMessagesResponse(out, req.Model)
 		default:
@@ -278,7 +288,9 @@ func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, re
 	rc := http.NewResponseController(w)
 	var enc streamEncoder = edge.NewStreamEncoder(req.Model, req.IncludeUsage, req.IncludeReasoning)
 	if req.Format == schema.FormatAnthropic {
-		enc = edge.NewMessagesStreamEncoder(req.Model)
+		me := edge.NewMessagesStreamEncoder(req.Model, c.estInput)
+		me.RequestID = c.row.ID
+		enc = me
 	}
 	buf := make([]byte, 0, 4096)
 	ev := first
@@ -347,6 +359,10 @@ func writeChunk(rc *http.ResponseController, w http.ResponseWriter, b []byte) er
 	return rc.Flush()
 }
 
+// midStream is what a client is told when the provider's stream stopped
+// without its proper end: clearer than Go's "unexpected EOF".
+const midStream = "provider closed the connection mid-stream"
+
 // streamError turns a decoder error or in-band error event into an
 // UpstreamError.
 func streamError(ctx context.Context, err error, ev schema.StreamEvent) *schema.UpstreamError {
@@ -354,6 +370,8 @@ func streamError(ctx context.Context, err error, ev schema.StreamEvent) *schema.
 	switch {
 	case err == nil && ev.Err != nil:
 		return ev.Err
+	case errors.Is(err, provider.ErrTruncated), errors.Is(err, io.ErrUnexpectedEOF) && ctx.Err() == nil:
+		return &schema.UpstreamError{Status: http.StatusBadGateway, Class: schema.ClassTruncated, Message: midStream}
 	case errors.As(err, &ue):
 		return ue
 	case ctx.Err() != nil && upstream.Classify(err) != schema.ClassTimeout:
@@ -372,7 +390,7 @@ func streamError(ctx context.Context, err error, ev schema.StreamEvent) *schema.
 
 func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 	c := s.newCall(r, "unified")
-	w.Header().Set("X-Gateway-Request-Id", c.row.ID)
+	c.setRequestID(w)
 	if rj := c.authenticate(r, false); rj != nil {
 		c.writeRejection(w, rj)
 		return
@@ -397,8 +415,8 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		c.writeRejection(w, reject(http.StatusNotFound, "model_not_found", unknownModel(c.snap, name)))
 		return
 	}
-	if !c.key.Allows(name) {
-		c.writeRejection(w, reject(http.StatusForbidden, "permission_error", "this key may not use "+name))
+	if !c.allows(name) {
+		c.writeRejection(w, c.notAllowed(name))
 		return
 	}
 	if rj := c.admit(len(body), nil); rj != nil {
@@ -409,6 +427,7 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		m := d.Model
 		c.row.Provider, c.row.UpstreamModel, c.model = m.Provider.Name, m.Upstream, m
 		ad := provider.For(m.Provider.Kind)
+		w.Header().Set("X-Gateway-Provider", m.Provider.Name)
 		upReq, err := ad.Embeddings(ctx, m, d.Key.Secret, body)
 		if err != nil {
 			h.Release()
@@ -432,49 +451,95 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		c.setUsage(u)
 		c.firstByte = s.now()
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("X-Gateway-Provider", m.Provider.Name)
 		w.Write(out)
 		return true, nil
 	}
 	c.settle(w, s.run(r.Context(), c, routes, nil, try))
 }
 
-// handleModels lists the routes and models this key may use.
-func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
-	snap := s.st.Load()
-	k, err := auth.Check(snap, auth.FromRequest(r, false), s.now())
-	if err != nil {
-		s.m.rejected.WithLabelValues("auth").Inc()
-		writeOpenAIError(w, auth.Status(err), "authentication_error", err.Error())
+// handleCountTokens is POST /v1/messages/count_tokens, which Claude Code
+// and the Anthropic SDKs call to size a prompt. For an Anthropic model it
+// asks Anthropic; for any other model it answers with an estimate, about
+// four bytes per token, which is all those providers offer. It costs
+// nothing, so it is not logged and no limits but the key's apply.
+func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request) {
+	c := &call{s: s, snap: s.st.Load(), start: s.now(), format: schema.FormatAnthropic}
+	c.row.ID = edge.NewID()
+	c.setRequestID(w)
+	defer c.release()
+	refuse := func(rj *rejection) {
+		rj.setHeaders(w)
+		c.writeError(w, rj.status, rj.typ, rj.message)
+	}
+	if rj := c.authenticate(r, false); rj != nil {
+		refuse(rj)
 		return
 	}
-	type model struct {
-		ID      string `json:"id"`
-		Object  string `json:"object"`
-		Created int64  `json:"created"`
-		OwnedBy string `json:"owned_by"`
+	body, rj := c.readBody(r)
+	if rj != nil {
+		refuse(rj)
+		return
 	}
-	data := []model{}
-	seen := map[string]bool{}
-	add := func(id, owner string) {
-		if !seen[id] && k.Allows(id) {
-			seen[id] = true
-			data = append(data, model{ID: id, Object: "model", Created: snap.BuiltAt.Unix(), OwnedBy: owner})
+	var in struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil || in.Model == "" {
+		refuse(reject(http.StatusBadRequest, "invalid_request_error", "body must be JSON with a model"))
+		return
+	}
+	name, routes := c.resolve(in.Model)
+	if routes == nil {
+		refuse(reject(http.StatusNotFound, "model_not_found", unknownModel(c.snap, name)))
+		return
+	}
+	if !c.allows(name) {
+		refuse(c.notAllowed(name))
+		return
+	}
+	if ts := routes[0].Targets; len(ts) > 0 && ts[0].Model.Provider.Kind == config.KindAnthropic {
+		w.Header().Set("X-Gateway-Provider", ts[0].Model.Provider.Name)
+		if s.forwardCountTokens(w, r, ts[0], body) {
+			return
 		}
 	}
-	for _, names := range [][]string{snap.RouteNames, snap.ModelNames} {
-		for _, n := range names {
-			add(n, "tiny-ai-gateway")
+	writeJSON(w, http.StatusOK, map[string]int{"input_tokens": c.estInput})
+}
+
+// forwardCountTokens asks Anthropic to count, with the model name swapped
+// for the upstream one. It returns false if Anthropic could not be reached,
+// and the caller then estimates.
+func (s *Server) forwardCountTokens(w http.ResponseWriter, r *http.Request, d *config.Deployment, body []byte) bool {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(body, &m) != nil {
+		return false
+	}
+	m["model"], _ = json.Marshal(d.Model.Upstream)
+	b, _ := json.Marshal(m)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	p := d.Model.Provider
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.BaseURL+"/v1/messages/count_tokens", bytes.NewReader(b))
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	for _, h := range []string{"Anthropic-Version", "Anthropic-Beta"} {
+		if v := r.Header.Get(h); v != "" {
+			req.Header.Set(h, v)
 		}
 	}
-	// Then provider/model for every model the pricing catalog knows on each
-	// enabled provider, so a client that picks from this list (OpenCode,
-	// Cline) sees something even when nothing is configured. Any other
-	// provider/model name works too; the list cannot hold them all.
-	for _, p := range slices.Sorted(maps.Keys(snap.Providers)) {
-		for _, m := range s.prices.Models(p) {
-			add(p+"/"+m, p)
-		}
+	provider.For(p.Kind).Authorize(req.Header, d.Key.Secret)
+	resp, err := p.Client.Do(req)
+	if err != nil {
+		return false
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
+	defer resp.Body.Close()
+	out, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
+	if err != nil {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(resp.StatusCode)
+	w.Write(out)
+	return true
 }

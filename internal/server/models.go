@@ -1,0 +1,178 @@
+package server
+
+import (
+	"context"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/provider"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/secret"
+)
+
+// How GET /v1/models uses providers' own model lists. A list is asked for
+// at most once per listTTL; a failure is remembered for failTTL so a
+// provider that is down does not slow every listing. The first listing
+// waits at most listTimeout; later ones answer from the cache at once and
+// refresh it in the background.
+const (
+	listTTL     = 10 * time.Minute
+	failTTL     = time.Minute
+	listTimeout = 3 * time.Second
+)
+
+// modelCache holds each provider's model list.
+type modelCache struct {
+	mu sync.Mutex
+	m  map[string]*modelList // by provider name and base URL
+}
+
+type modelList struct {
+	ids        []string
+	at         time.Time
+	ok         bool
+	refreshing bool
+}
+
+func (l *modelList) fresh(now time.Time) bool {
+	ttl := failTTL
+	if l.ok {
+		ttl = listTTL
+	}
+	return now.Sub(l.at) < ttl
+}
+
+// listedModels returns the models p says it serves, or nil if it would
+// not say in time.
+func (s *Server) listedModels(ctx context.Context, p *config.Provider) []string {
+	key := p.Name + " " + p.BaseURL
+	c := &s.models
+	c.mu.Lock()
+	if c.m == nil {
+		c.m = map[string]*modelList{}
+	}
+	l := c.m[key]
+	if l != nil {
+		ids := l.ids
+		if !l.fresh(s.now()) && !l.refreshing {
+			l.refreshing = true
+			go s.fetchModels(context.Background(), p, key)
+		}
+		c.mu.Unlock()
+		return ids
+	}
+	c.mu.Unlock()
+	return s.fetchModels(ctx, p, key)
+}
+
+func (s *Server) fetchModels(ctx context.Context, p *config.Provider, key string) []string {
+	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
+	var sec secret.Secret // a local server (Ollama, vLLM) may have no key
+	if len(p.Keys) > 0 {
+		sec = p.Keys[0].Secret
+	}
+	l := &modelList{at: s.now()}
+	l.ids, _ = provider.ListModels(ctx, p, sec)
+	l.ok = l.ids != nil
+	s.models.mu.Lock()
+	s.models.m[key] = l
+	s.models.mu.Unlock()
+	return l.ids
+}
+
+// handleModels is GET /v1/models: the names this key may use. Clients such
+// as OpenCode and Cline offer this list to pick from, so it holds:
+//
+//   - the configured routes and models;
+//   - the names on the key's allowlist;
+//   - provider/model for every model each provider serves, from the
+//     provider's own list and from the pricing catalog.
+//
+// Any other provider/model name works too; this is only what is known.
+func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
+	snap := s.st.Load()
+	c := &call{s: s, snap: snap}
+	k, err := auth.Check(snap, auth.FromRequest(r, false), s.now())
+	if err != nil {
+		s.m.rejected.WithLabelValues("auth").Inc()
+		w.Header().Set("X-Should-Retry", "false")
+		writeOpenAIError(w, auth.Status(err), "authentication_error", err.Error())
+		return
+	}
+	c.key = k
+	type model struct {
+		ID      string `json:"id"`
+		Object  string `json:"object"`
+		Created int64  `json:"created"`
+		OwnedBy string `json:"owned_by"`
+	}
+	data := []model{}
+	seen := map[string]bool{}
+	// A model whose provider is disabled (its key cannot be read) is left
+	// out: a client would only get a 503 for it.
+	disabled := func(id string) bool {
+		rs := snap.Chain(id)
+		return len(rs) > 0 && len(rs[0].Targets) == 0 && rs[0].Problem != ""
+	}
+	add := func(id, owner string) bool {
+		if seen[id] || !c.allows(id) || disabled(id) {
+			return false
+		}
+		seen[id] = true
+		data = append(data, model{ID: id, Object: "model", Created: snap.BuiltAt.Unix(), OwnedBy: owner})
+		return true
+	}
+	for _, names := range [][]string{snap.RouteNames, snap.ModelNames} {
+		for _, n := range names {
+			add(n, "tiny-ai-gateway")
+		}
+	}
+	// An allowlist entry that is a model name works, so it is listed, even
+	// when no list below knows it.
+	var bare []string
+	for _, n := range slices.Sorted(maps.Keys(k.Models)) {
+		p, _, hasSlash := strings.Cut(n, "/")
+		switch {
+		case n == "*" || strings.HasSuffix(n, "/*"):
+		case hasSlash && snap.Providers[p] != nil:
+			add(n, p)
+		case !hasSlash && snap.Chain(n) == nil:
+			bare = append(bare, n) // an upstream name: find its provider below
+		}
+	}
+
+	// Ask only the providers whose models the key may use, in parallel.
+	provs := slices.Sorted(maps.Keys(snap.Providers))
+	lists := make([][]string, len(provs))
+	var wg sync.WaitGroup
+	for i, p := range provs {
+		if k.Models != nil && !k.Models["*"] && !k.Models[p+"/*"] && len(bare) == 0 {
+			continue
+		}
+		if len(snap.Providers[p].Keys) == 0 { // disabled: no key to ask with
+			continue
+		}
+		wg.Go(func() { lists[i] = s.listedModels(r.Context(), snap.Providers[p]) })
+	}
+	wg.Wait()
+	for i, p := range provs {
+		for _, ids := range [][]string{lists[i], s.prices.Models(p)} {
+			for _, id := range ids {
+				if add(p+"/"+id, p) {
+					bare = slices.DeleteFunc(bare, func(b string) bool { return b == id })
+				}
+			}
+		}
+	}
+	for _, n := range bare { // no provider lists it, but the key names it
+		seen[n] = true
+		data = append(data, model{ID: n, Object: "model", Created: snap.BuiltAt.Unix(), OwnedBy: "tiny-ai-gateway"})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
+}

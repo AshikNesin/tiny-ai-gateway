@@ -1140,3 +1140,134 @@ stacked on the "pick models" branch (PR #21).
 
 **Next:** routes that can use any available model; test-all on Models.
 
+
+## 2026-12-14: first principles, and the friction found on the way
+
+**Asked:** Rethink the gateway from first principles and remove friction
+for everyone who touches it: the operator at the command line, the client
+SDKs, the person on the admin page, and the next reader of the code. ADRs
+were treated as non-binding for this session.
+
+**Done:** parallel audits of the CLI, the client API, the admin UI and the
+architecture, each followed by fixes, then an end-to-end run and this
+clean-up. By area:
+
+- **CLI** (`d185681`, `0395ebb`): `check` validates the YAML file and the
+  stored config without writing, prints every provider problem and fails
+  when a provider is disabled. Only `serve` creates a database; `-h`,
+  `--help`, `help COMMAND` and `-v` work before any database opens; flags
+  may follow arguments; `keys revoke` takes the full `tgw_` key. Startup
+  names the providers and where each came from, the absolute DB path, and
+  how to reach the admin page. `keys create` prints the base URL from
+  `-url`, `TINY_AIGW_URL` or `TINY_AIGW_ADDR`.
+- **Client API** (`ccc54c1`, `8f59315`, `c059a6f`): `/v1/models` merges each
+  provider's own model list (cached) with the pricing catalog and the key's
+  allowlist, and leaves out disabled providers. An alias, its
+  `provider/upstream` name and the bare upstream name are one model to an
+  allowlist. Refusals that retrying cannot fix send `x-should-retry: false`.
+  The "paused" 503 names the provider, its last error and when it is tried
+  again. `POST /v1/messages/count_tokens` works. A missing `/v1` gets a 404
+  that says so. Responses echo the model name the client sent. A key that
+  looks truncated is called that, not a provider key.
+- **Config and reliability** (`85d6663`, `8ff9c97`, `63149ad`): a provider
+  whose key cannot be read is disabled with a **provider problem** instead
+  of stopping the gateway, and import no longer needs provider secrets.
+  401/403 and 429 cool down the provider key (`anthropic#0`), shared by
+  unified and passthrough; the 5xx breaker stays per model and key.
+  Passthrough retries at least twice. Deleting an environment provider
+  records it in `disabled_providers`, and it can be turned back on. Route
+  names with `/` are refused. Spend rolls over by the clock and each row is
+  booked under its own month.
+- **Admin UI** (`3bababd`, `b2baa47`, `5d13072`, `91a086a`, `05e5a1a`): every
+  working page is in the top bar (old `/settings/*` URLs redirect); Settings
+  keeps only limits, backup and appearance. Providers shows the provider →
+  model → route → key chain, problems as warnings, and a "next: create a
+  key" step. Status says "degraded"; requests say how many attempts and
+  why. Overview has a copy-ready curl and counts only provider and gateway
+  failures as errors. The playground can run as any key and recovers
+  cleanly from an error.
+- **Today:** merged the docs-drift branch (DESIGN, PRD, example config) and
+  corrected it: cooldowns are per provider key, not per deployment. DESIGN
+  now covers provider problems, `disabled_providers`, `/v1/models`,
+  `count_tokens`, `x-should-retry` and the echoed model name. A request to
+  a disabled provider now gets `X-Gateway-Provider` and
+  `x-should-retry: false` with its 503 (`UpstreamError.Final`,
+  `Route.ProblemProviders`).
+
+**Decisions, and the ADRs that now lag:** no new ADRs were written this
+session. These changes contradict or extend accepted ADRs and need one
+each before the next release: the cooldown scope moved from deployment to
+provider key (one-way: the breaker did not move with it);
+`disabled_providers`; route names may not contain `/`; responses echo the
+client's model name; the admin navigation was restructured (top-level
+pages, Settings reduced).
+
+**Learned:** most friction was not a missing feature but a missing
+sentence: an error that did not say what would work, a 503 that did not
+say who failed or whether to retry. Failure state belongs to the thing
+that failed: a rate limit belongs to the key, an outage to the model.
+And a configuration error that only one provider can cause should disable
+that provider, never the gateway.
+
+**Checked:** `make test` (new cases in `TestProviderWithUnsetKeyIsDisabledNotFatal`),
+`pnpm --dir web typecheck`, `make build`.
+
+**Next:**
+- (a) Merge Models and Routes into one **Alias** concept: a name that
+  points at one or more deployments, with fallbacks.
+- (b) Make the database the only config source: environment variables
+  supply secrets only, YAML is only a backup format, and the first-start
+  import goes away.
+- (c) Settings that can still only be edited in YAML need a place on the
+  admin page: passthrough aliases, `reasoning_budgets`,
+  `default_max_tokens`, timeouts, `retry_budget_ratio`,
+  `max_inflight_body_bytes`, `quirks.no_stream_options`.
+- (d) Full-database backup via `VACUUM INTO`; a budget warning at 80%.
+- (e) `keys create` does not know the running server's address: it only
+  knows what `-url` or the environment tell it.
+- Write the lagging ADRs listed above.
+
+## 2026-12-14: one example file for any key, and "off" means off
+
+**Why:** a re-audit found that `gateway.example.yaml` only started with
+all three of Anthropic, OpenAI and Gemini keys set, and that a provider
+turned off on the admin page still received passthrough traffic through
+the "first provider of that kind" fallback.
+
+**Done:**
+- Built-in providers that are not on are now **off providers**
+  (`Snapshot.Off`, glossary): known by name, no keys, a problem that says
+  why ("openai is built in but OPENAI_API_KEY is not set", "openai is
+  turned off on the admin page"). Models, route targets, `provider/model`
+  names and `/openai/...` that name one get that reason as a 503. Only a
+  name the gateway does not know at all is a config error, and it lists
+  the providers that exist.
+- The same-kind passthrough fallback is gone: `/openai/...` reaches the
+  provider named `openai`, or the one `passthrough:` names. The tests now
+  say `passthrough: {openai: oai, ...}` explicitly.
+- Route deployments may be `provider/model`, as the unified API accepts.
+- `serve` removes a database it just created when the config file fails,
+  so the next start imports the fixed file.
+- `/v1/v1/...` (an SDK base URL ending in /v1) says to remove the /v1.
+- YAML errors name the real file and describe the expected shape instead
+  of Go types; `check` lists off providers that models use,
+  `disabled_providers` and unpriced models a budgeted key can reach;
+  `keys create -budget` warns that budgets count priced models only;
+  `keys list` shows budget, rpm and body storage; a second revoke says
+  "already revoked"; the admin 403 says to use localhost or set the token;
+  a model-list failure on the admin page reads "could not reach
+  api.openai.com: DNS lookup failed".
+- README: Claude Code uses `ANTHROPIC_AUTH_TOKEN` (what the Connect page
+  sets up; the gateway takes Bearer and x-api-key both), and the checklist
+  step is "send a request from an app". The website no longer says bodies
+  are never stored.
+
+**Learned:** a fallback that guesses ("the first provider of that kind")
+saves one line of config and costs a surprise in exactly the case that
+matters, when a provider was turned off on purpose. Explicit beats
+convenient when the payload is someone's prompt.
+
+**Checked:** `make test`.
+
+**Next:** the admin page cannot yet edit `passthrough:` aliases (journal
+item (c) above); with the fallback gone, that matters more.

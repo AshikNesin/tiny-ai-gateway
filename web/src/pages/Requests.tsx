@@ -36,9 +36,9 @@ import { describeError } from "@groot/shell/lib/feedback";
 import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { Choice } from "@/components/Choice";
 import { writeClipboard } from "@/components/copy";
-import { RequestSheet, StatusDot, Unit, outcome } from "@/components/RequestDetail";
+import { RequestSheet, StatusDot, Unit } from "@/components/RequestDetail";
 import { useKeys, useRequests } from "@/lib/api";
-import { compact, keyLabel, num, usd } from "@/lib/format";
+import { compact, costText, keyLabel, msNum, num, plural, usd, zone } from "@/lib/format";
 import { FIELDS, QUICK_QUERIES, addTerm, matches, parse, term } from "@/lib/logQuery";
 import type { RequestRow } from "@/lib/types";
 
@@ -57,11 +57,6 @@ const RANGES: [string, string][] = [
 ];
 const DEFAULT_RANGE = "24h";
 
-/** "GMT+5:30": the browser's offset, shown beside every time. */
-const zone =
-  new Intl.DateTimeFormat("en", { timeZoneName: "shortOffset" })
-    .formatToParts(new Date())
-    .find((p) => p.type === "timeZoneName")?.value ?? "";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** 2026-12-11 03:30:10, in the browser's time zone. */
@@ -255,7 +250,8 @@ function Summary({ rows, total, capped }: { rows: RequestRow[]; total: number; c
   const s = useMemo(() => {
     const ms = rows.map((r) => r.total_ms).sort((a, b) => a - b);
     return {
-      errors: rows.filter((r) => outcome(r) === "error" || outcome(r) === "cut").length,
+      // Same rule as Overview (db/requests.go): provider or gateway failures only.
+      errors: rows.filter((r) => r.status >= 500 || r.stream_truncated).length,
       inTok: rows.reduce((a, r) => a + r.input_tokens, 0),
       outTok: rows.reduce((a, r) => a + r.output_tokens, 0),
       cost: rows.reduce((a, r) => a + r.cost_usd, 0),
@@ -274,7 +270,7 @@ function Summary({ rows, total, capped }: { rows: RequestRow[]; total: number; c
         </p>
       </div>
       <div className={cell}>
-        <p className="text-xs text-muted-foreground">Errors</p>
+        <p className="text-xs text-muted-foreground" title="Provider or gateway failures; client errors excluded">Errors</p>
         <p className={cn("mt-0.5 text-xl font-semibold tabular-nums", s.errors > 0 && "text-destructive")}>{num(s.errors)}</p>
         <p className="text-xs text-muted-foreground">{((s.errors / rows.length) * 100).toFixed(1)}% of requests</p>
       </div>
@@ -289,15 +285,15 @@ function Summary({ rows, total, capped }: { rows: RequestRow[]; total: number; c
       </div>
       <div className={cell}>
         <p className="text-xs text-muted-foreground">Cost</p>
-        <p className="mt-0.5 text-xl font-semibold tabular-nums">{usd(s.cost)}</p>
+        <p className="mt-0.5 text-xl font-semibold tabular-nums">{costText(s.cost)}</p>
         <p className="text-xs text-muted-foreground">where a price is known</p>
       </div>
       <div className={cell}>
         <p className="text-xs text-muted-foreground">Duration</p>
         <p className="mt-0.5 text-xl font-semibold tabular-nums">
-          <Unit v={num(s.p50)} unit="ms" />
+          <Unit v={msNum(s.p50)} unit="ms" />
         </p>
-        <p className="text-xs text-muted-foreground tabular-nums">median · p95 {num(s.p95)} ms</p>
+        <p className="text-xs text-muted-foreground tabular-nums">median · p95 {msNum(s.p95)} ms</p>
       </div>
     </div>
   );
@@ -372,7 +368,7 @@ function LogTable({
 }) {
   const th = "px-3 py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground first:pl-4 last:pr-4";
   const td = "px-3 py-2 align-middle whitespace-nowrap first:pl-4 last:pr-4";
-  const cols = ["Time", "Status", "Model", "Provider", "Input tokens", "Output tokens", "Cost", "Duration", "Key"];
+  const cols = [zone ? `Time (${zone})` : "Time", "Status", "Model", "Provider", "Input tokens", "Output tokens", "Cost", "Duration", "Key"];
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -411,7 +407,6 @@ function LogTable({
                 >
                   <td className={td}>
                     <span className="font-medium tabular-nums">{stamp(r.ts)}</span>
-                    <span className="ml-1.5 font-mono text-[11px] text-muted-foreground">{zone}</span>
                   </td>
                   <td className={td}>
                     <StatusDot r={r} />
@@ -443,16 +438,20 @@ function LogTable({
                   </td>
                   <td className={cn(td, "tabular-nums")}>
                     {r.price_source === "none" || (!r.cost_usd && !r.price_source) ? (
-                      <span className="text-muted-foreground">$ –</span>
+                      <span className="text-muted-foreground" title="No price known">–</span>
                     ) : (
                       usd(r.cost_usd)
                     )}
                   </td>
                   <td className={td}>
                     <Quick field="ms" value={r.total_ms} numeric onFilter={onFilter}>
-                      <Unit v={num(r.total_ms)} unit="ms" />
+                      <Unit v={msNum(r.total_ms)} unit="ms" />
                     </Quick>
-                    {r.attempts > 1 && <span className="ml-1.5 text-xs text-warning">{r.attempts} tries</span>}
+                    {r.attempts > 1 && (
+                      <span className="ml-1.5 text-xs text-warning" title="The gateway retried after provider errors">
+                        {r.attempts} attempts
+                      </span>
+                    )}
                   </td>
                   <td className={cn(td, "text-muted-foreground")}>
                     <Quick field="key" value={names.get(r.key_id) ?? r.key_id} end onFilter={onFilter}>
@@ -671,7 +670,7 @@ function MoreMenu({
           Refresh
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!rows?.length} onSelect={() => void writeClipboard(json()).then(() => toast.success(`${num(rows?.length)} requests copied`))}>
+        <DropdownMenuItem disabled={!rows?.length} onSelect={() => void writeClipboard(json()).then(() => toast.success(`${plural(rows?.length ?? 0, "request")} copied`))}>
           <Copy />
           Copy as JSON
         </DropdownMenuItem>

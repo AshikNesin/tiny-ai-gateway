@@ -30,12 +30,46 @@ page. The gateway does not start without it, and stored keys cannot be read
 with a different one, so save it in a password manager.
 
 No config file is needed: each provider whose key is set in the environment
-is turned on. Then open the admin page at http://127.0.0.1:8080/admin/. A
-checklist walks through the rest: add a provider if none is on yet, create a
-key for your app, and pick your coding agent (Claude Code, Pi, OpenCode and
-more) on the Connect page to copy its ready-made setup.
+is turned on, and the startup log names them. Then open the admin page at
+http://127.0.0.1:8080/admin/. A checklist walks through the rest: add a
+provider if none is on yet, create a key for your app, and send a request
+from an app: run the curl command it shows, or pick your coding agent
+(Claude Code, Pi, OpenCode and more) on the Connect page to copy its
+ready-made setup.
 
-`./bin/tiny-ai-gateway help` lists every command. No API keys yet? `make lab`
+### Signing in to the admin page
+
+Without `TINY_AIGW_ADMIN_TOKEN` the admin page has no password and answers
+only requests from the same machine (localhost). That is fine on a laptop,
+but not in Docker or on a server: there your browser is not "localhost" to
+the gateway, and the page answers 403. Set the token to a long random value
+and sign in with it:
+
+```bash
+export TINY_AIGW_ADMIN_TOKEN=$(openssl rand -base64 24)
+```
+
+### In Docker
+
+```bash
+docker build -t tiny-ai-gateway .
+docker run -p 8080:8080 -v aigw:/data \
+  -e TINY_AIGW_SECRET_KEY="$(openssl rand -base64 32)" \
+  -e TINY_AIGW_ADMIN_TOKEN="$(openssl rand -base64 24)" \
+  -e ANTHROPIC_API_KEY=sk-ant-... \
+  tiny-ai-gateway
+```
+
+Keep both values: the secret key must stay the same across restarts, and
+you sign in to http://localhost:8080/admin/ with the admin token. Run CLI
+commands inside the container, e.g.
+`docker exec CONTAINER /tiny-ai-gateway keys create -name laptop`.
+
+### More
+
+`./bin/tiny-ai-gateway help` lists every command and environment variable;
+`help COMMAND` shows a command's flags. `./bin/tiny-ai-gateway check` tests
+a configuration without starting anything. No API keys yet? `make lab`
 runs the gateway against a built-in mock provider (see
 [CONTRIBUTING.md](CONTRIBUTING.md)).
 
@@ -51,8 +85,13 @@ key:
 
 | Client | Setting |
 | --- | --- |
-| Claude Code, Anthropic SDK | base URL `http://localhost:8080` (Claude Code: `ANTHROPIC_BASE_URL`, key in `ANTHROPIC_API_KEY`) |
+| Claude Code, Anthropic SDK | base URL `http://localhost:8080`, not `.../v1` (Claude Code: `ANTHROPIC_BASE_URL`, key in `ANTHROPIC_AUTH_TOKEN`) |
 | OpenAI SDK | base URL `http://localhost:8080/v1` |
+
+The gateway accepts its key as `Authorization: Bearer` or `x-api-key`.
+Claude Code sends `ANTHROPIC_AUTH_TOKEN` as a Bearer token, which is what
+the Connect page sets up; `ANTHROPIC_API_KEY` (sent as `x-api-key`) works
+too, but Claude Code then asks once whether to trust the key.
 
 Both reach every provider: name the model `provider/model`, for example
 `claude --model openai/<model>` or `"model": "anthropic/<model>"` in an
@@ -79,7 +118,13 @@ To move a config between machines or keep it in git:
 ```
 
 A `gateway.yaml` present on first start (see
-[gateway.example.yaml](gateway.example.yaml)) is imported once.
+[gateway.example.yaml](gateway.example.yaml)) is imported once. Check a
+file before you import it with `./bin/tiny-ai-gateway check -config FILE`.
+
+The commands other than `serve` work on an existing database and never
+create one, so a mistyped `-db` is an error rather than an empty database.
+`keys create` prints the base URL to use; set `-url` (or `TINY_AIGW_URL`)
+when clients reach the gateway at another address.
 
 ## Start here
 
