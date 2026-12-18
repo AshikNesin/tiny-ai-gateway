@@ -32,7 +32,29 @@ type File struct {
 	// DisabledProviders lists built-in providers that stay off even though
 	// their key variable is set: what deleting one on the admin page saves.
 	DisabledProviders []string `yaml:"disabled_providers,omitempty"`
+	// Tailnet lets machines in the gateway's tailnet call without a key
+	// (ADR-0043). Off unless Key is set.
+	Tailnet TailnetFile `yaml:"tailnet,omitempty"`
 }
+
+// TailnetFile is keyless access from the gateway's own tailnet. A request
+// that sends no key, comes straight from a machine in the tailnet (asked of
+// tailscaled, never taken from a header) and passes Allow and Deny is
+// served as the virtual key Key: that key's models, limits and budget
+// apply, and the request log names the machine.
+type TailnetFile struct {
+	Key string `yaml:"key,omitempty" json:"key,omitempty"` // virtual key id; empty = keyless access off
+	// Allow lists the addresses or CIDR ranges ("100.101.102.103",
+	// "100.64.0.0/10") that may call without a key. Empty = every machine
+	// in the tailnet.
+	Allow []string `yaml:"allow,omitempty" json:"allow,omitempty"`
+	// Deny lists addresses or ranges that may not, even if Allow lists
+	// them. Deny wins.
+	Deny []string `yaml:"deny,omitempty" json:"deny,omitempty"`
+}
+
+// IsZero lets yaml omit an empty tailnet section.
+func (t TailnetFile) IsZero() bool { return t.Key == "" && len(t.Allow) == 0 && len(t.Deny) == 0 }
 
 // ProviderFile is one upstream API.
 type ProviderFile struct {

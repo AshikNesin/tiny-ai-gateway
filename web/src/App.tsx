@@ -12,6 +12,7 @@ import {
   MessagesSquare,
   Network,
   Palette,
+  Waypoints,
   Plug,
   Server,
   Settings as SettingsIcon,
@@ -46,6 +47,7 @@ const settingsPage = (name: "LimitsPage" | "BackupPage" | "AppearancePage") =>
 const LimitsPage = settingsPage("LimitsPage");
 const BackupPage = settingsPage("BackupPage");
 const AppearancePage = settingsPage("AppearancePage");
+const TailnetPage = lazy(() => import("@/pages/settings/TailnetSettings").then((m) => ({ default: m.TailnetPage })));
 
 /**
  * Shown while a lazy page's code loads. It sits inside the layout, so the
@@ -74,6 +76,7 @@ const MAIN: Array<NavDestination & { element: ReactNode }> = [
 /** True settings live under the Settings button (`/settings/<id>`). */
 const SETTINGS: Array<SettingsPage & { element: ReactNode }> = [
   { id: "limits", label: "Limits and defaults", icon: Gauge, group: "Gateway", element: lazyPage(<LimitsPage />) },
+  { id: "tailnet", label: "Tailnet", icon: Waypoints, group: "Gateway", element: lazyPage(<TailnetPage />) },
   { id: "backup", label: "Backup", icon: Download, group: "Gateway", element: lazyPage(<BackupPage />) },
   { id: "appearance", label: "Appearance", icon: Palette, group: "Personal", element: lazyPage(<AppearancePage />) },
 ];

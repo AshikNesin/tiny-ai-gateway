@@ -33,6 +33,7 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/secret"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/server"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/tailnet"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/upstream"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
 )
@@ -64,6 +65,9 @@ Environment:
   TINY_AIGW_ADMIN_TOKEN  password for the admin page at /admin/. Without it the
                          admin page answers only on this machine (localhost), so
                          set it when the gateway runs in Docker or on a server.
+  TINY_AIGW_TAILSCALE_SOCKET
+                         tailscaled's socket, for keyless access from your
+                         tailnet (default /var/run/tailscale/tailscaled.sock)
   ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY
                          each one set turns that provider on
 
@@ -251,6 +255,8 @@ func serve(args []string) error {
 	pricesEvery := fl.Duration("pricing-refresh", envDuration("PRICING_REFRESH", 0),
 		"download fresh list prices this often, e.g. 24h; 0 = use the prices built into the binary (TINY_AIGW_PRICING_REFRESH)")
 	pricesURL := fl.String("pricing-url", env("PRICING_URL", pricing.DefaultURL), "where -pricing-refresh downloads prices from (TINY_AIGW_PRICING_URL)")
+	tsSocket := fl.String("tailscale-socket", env("TAILSCALE_SOCKET", tailnet.DefaultSocket),
+		"tailscaled's socket, asked who sent a keyless request when keyless tailnet access is on (TINY_AIGW_TAILSCALE_SOCKET)")
 	rest, err := parse(fl, args)
 	if err != nil {
 		return err
@@ -325,7 +331,7 @@ func serve(args []string) error {
 	srv := &http.Server{Addr: *addr, ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
 	s := server.New(server.Options{State: st, DB: d, Limits: lim, Health: &reliability.Registry{}, Recorder: rec,
-		Prices: prices, AdminToken: token, Version: version})
+		Prices: prices, AdminToken: token, Tailnet: tailnet.New(*tsSocket), Version: version})
 	srv.Handler = s.Handler()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
@@ -338,6 +344,7 @@ func serve(args []string) error {
 	} else {
 		slog.Warn("no providers yet: set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY, or add one on the admin page")
 	}
+	logTailnet(ctx, st.Load(), *tsSocket)
 	admin := localURL(ln.Addr()) + "admin/"
 	if token != "" {
 		slog.Info("admin page: " + admin + " (sign in with the value of TINY_AIGW_ADMIN_TOKEN)")
@@ -361,6 +368,28 @@ func serve(args []string) error {
 	rec.Wait()
 	slog.Info("stopped")
 	return nil
+}
+
+// logTailnet says at startup whether keyless tailnet access is on and
+// works (ADR-0043), so a missing socket shows up before the first request.
+func logTailnet(ctx context.Context, s *config.Snapshot, socket string) {
+	t := s.Tailnet
+	switch {
+	case t.KeyID == "":
+		return
+	case t.Problem != "":
+		slog.Warn(t.Problem)
+		return
+	}
+	c, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	suffix, err := tailnet.New(socket).Check(c)
+	if err != nil {
+		slog.Warn("keyless tailnet access is on, but tailscaled cannot be used (not running here, or not logged in), so keyless requests are refused: "+
+			"run the gateway on a machine in the tailnet, or mount tailscaled's socket into the container", "err", err)
+		return
+	}
+	slog.Info("keyless access on for machines in tailnet "+suffix, "key", t.KeyID, "allow", len(t.Allow), "deny", len(t.Deny))
 }
 
 // checkSecrets refuses a missing or blank master key, warns about short

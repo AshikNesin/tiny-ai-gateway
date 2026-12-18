@@ -1377,3 +1377,45 @@ and for a refresh that must not drop built-in prices.
 
 **Next:** nothing pressing. If `models.json` grows enough to matter, prune
 kept prices that no configuration has used in a long time.
+
+## 2026-12-19: keyless access from the tailnet, and app names in the log
+
+**Done:** a request without a key, sent straight from a machine in the
+gateway's own tailnet, can now act as a key the owner picks (Settings ›
+Tailnet, or `tailnet:` in the config). Allow and deny lists of addresses
+or CIDR ranges narrow it; deny wins. Every request may also name its app
+with `X-Title` or `X-OpenRouter-Title`, and the request log keeps the app
+and, for keyless calls, the machine (ADR-0043, learn/16).
+
+**Why:** the owner's own apps and agents run on machines that are already
+joined by Tailscale. A secret per script was busywork, and the log could
+not say which app or machine a request came from.
+
+**Changed:** `internal/tailnet` asks tailscaled's LocalAPI (`whois`,
+`status`) over its Unix socket with the standard library, and refuses
+machines shared in from another tailnet. `server.identify` replaces the
+direct `auth.Check` calls; `auth.Usable` holds the revoked/expired rule.
+Migration 006 adds `app` and `client` to `requests`. The admin page has a
+Tailnet settings page, an App column and `app:`/`machine:` filters on
+Requests, and app/machine groupings on the Overview.
+
+**Learned:** the source address of a connection is only proof when the
+network that delivered it checks it. Tailscale's address range alone is not
+enough (other networks use the CGNAT range, and shared machines connect
+too), but tailscaled has already matched each packet to a WireGuard key,
+so asking it turns an address into an identity. A proxy breaks that, which
+is why forwarded requests always need a key.
+
+**Checked:** `make test`, including a fake tailscaled
+(`internal/tailnet/tailnettest`) for: own machines in, the internet,
+unknown tailnet addresses, shared-in machines, sharee machines, other
+tailnets' names, denied and not-allowed addresses, and forwarded requests
+out; revoked tailnet key; tailscaled missing (503, retryable); settings
+saved without the field keep it. `pnpm typecheck` and `vite build` for the
+UI. The binary against a real tailscaled that was not logged in: startup
+warns, `/admin/api/tailnet` says why, keyless calls get 503. Not checked
+against a logged-in Linux tailscaled (the Mac app does not expose the
+socket).
+
+**Next:** if the owner wants per-machine limits, map Tailscale users or
+tags to keys instead of one key for the whole tailnet.

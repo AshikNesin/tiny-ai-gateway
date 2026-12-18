@@ -10,6 +10,7 @@ appears in a chapter.
 | ADR | Architecture decision record: one file per decision, with the alternatives rejected | docs/adr |
 | AES-GCM | A standard way to encrypt data with a key so that any change to the stored result is detected | 12 |
 | Alias | See route | 07 |
+| App name | What a client calls itself in the `X-Title` (or `X-OpenRouter-Title`) header, OpenRouter's convention; a label for the log, not a proof | 16 |
 | Authentication | Proving who a caller is | 06 |
 | Authorization | Deciding what an identified caller may do | 06 |
 | Backoff | Waiting between retries, longer each time | 07 |
@@ -25,6 +26,7 @@ appears in a chapter.
 | BYOK | "Bring your own key": a router such as OpenRouter calls the provider with the caller's own provider key and charges only its fee | 09 |
 | Canonical schema | The single internal shape all requests and responses are converted to and from | 04 |
 | Cardinality | The number of distinct time series a metric creates across its label values | 10 |
+| CGNAT range | 100.64.0.0/10, addresses set aside for carrier-grade NAT; Tailscale gives its machines addresses from it, and so do some ISPs | 16 |
 | Circuit breaker | A switch that stops sending traffic to a deployment that keeps failing | 07 |
 | Client format | The wire format a client speaks on the unified API: OpenAI Chat Completions or Anthropic Messages | 04 |
 | Client-side routing | The page's own program choosing what to show from the address bar, so the server answers every page path with the same HTML | 14 |
@@ -68,8 +70,11 @@ appears in a chapter.
 | HTTP/2 multiplexing | Many independent request streams over one connection | 01 |
 | Immutable | Never modified after it is built | 05 |
 | Jitter | Randomness added to retry delays so clients do not retry in step | 07 |
+| Keyless access | Serving a request that sent no key as a chosen key, because tailscaled proved it came from a machine in the gateway's tailnet | 16 |
 | List price | The price per token a provider publishes for everyone; the actual charge can differ (discounts, long-context rates) | 09 |
+| LocalAPI | tailscaled's HTTP API on a Unix socket, reachable only from the same machine; `whois` and `status` are the calls the gateway uses | 16 |
 | Log explorer | A page for narrowing a large list of events (time window, search) and opening one to read it in full; the Requests page is one | 14 |
+| MagicDNS suffix | The domain every machine name in one tailnet ends in, such as `tail1234.ts.net`; tells this tailnet's machines from others' | 16 |
 | Master key | The secret (`TINY_AIGW_SECRET_KEY`) that encrypts stored provider keys; required to start, never stored itself | 12 |
 | Model facts | What `GET /v1/models` says about a name besides its id: format, upstream, limits, reasoning, image input, price | 15 |
 | Model list endpoint | A provider's GET that lists the model ids a key may call (`/models`, `/v1/models`, `/v1beta/models`) | 14 |
@@ -103,12 +108,15 @@ appears in a chapter.
 | Reverse proxy | A server that accepts requests on behalf of another and forwards them | 00 |
 | Route | The model name a client asks for; maps to one or more deployments | 07 |
 | RSS | Resident set size: the memory the operating system charges to a process | 11 |
+| Shared machine | A Tailscale machine one tailnet lets another tailnet's users reach; it can connect, but it is not in your tailnet | 16 |
 | Single-page app (SPA) | A web UI that loads one HTML page and a program once, then asks the server only for data | 14 |
 | Slide-over | A panel that slides in from the edge of the screen over the page, here to show one request while the list stays usable | 14 |
 | Snapshot | The complete, immutable, compiled configuration requests read | 05 |
 | SSE | Server-Sent Events: a line-based text format for streaming over HTTP | 03 |
 | SSRF | Server-side request forgery: making a server send requests an attacker chooses | 12 |
 | StripPrefix | Go's `http.StripPrefix`: cuts a path prefix off a request before passing it to the inner handler | 14 |
+| Tailnet | A private network of machines joined by Tailscale, owned by one person or organization | 16 |
+| tailscaled | The Tailscale daemon on each machine: it runs the WireGuard tunnels and knows which machine sent each packet | 16 |
 | TAT | Theoretical arrival time: the single timestamp GCRA stores | 08 |
 | Term | One word of a query, read: a field, an operator, a value, and whether it is negated | 14 |
 | Thinking level | How hard a reasoning model thinks, as an agent names it (off, low, medium, high...); mapped to each API's own spelling (`reasoning_effort`, Anthropic's effort) | 15 |
@@ -119,10 +127,12 @@ appears in a chapter.
 | Truncation | An upstream stream ending without its final event | 03 |
 | TTFT | Time to first token | 10 |
 | Unified mode | Clients speak the OpenAI format; the gateway translates to any provider | 04 |
+| Unix socket | A file-system path two programs on one machine talk through, like a TCP port that the network cannot reach | 16 |
 | Upstream | The provider side of the gateway | 01 |
 | Usage tap | Code that reads token counts out of a response while copying it to the client, without changing it | 05 |
 | Virtual key | A gateway-issued key that maps to permissions and limits | 06 |
 | WAL | Write-ahead log: SQLite's mode where readers are not blocked by the writer | 09 |
 | Watchdog timeout | A timer that cancels a request when one phase (headers, an idle gap, the whole call) takes too long | 01 |
+| Whois | The LocalAPI call that names the machine and user behind an address and port of the tailnet | 16 |
 | Wrapper | A value that holds another of the same interface and adds behaviour to its methods (also called a decorator) | 10 |
 | x-should-retry | A response header OpenAI's and Anthropic's SDKs obey: `false` stops their automatic retries; the gateway sends it on refusals that cannot succeed until something changes | 07 |

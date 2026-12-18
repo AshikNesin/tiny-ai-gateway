@@ -368,7 +368,7 @@ function LogTable({
 }) {
   const th = "px-3 py-2.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground first:pl-4 last:pr-4";
   const td = "px-3 py-2 align-middle whitespace-nowrap first:pl-4 last:pr-4";
-  const cols = [zone ? `Time (${zone})` : "Time", "Status", "Model", "Provider", "Input tokens", "Output tokens", "Cost", "Duration", "Key"];
+  const cols = [zone ? `Time (${zone})` : "Time", "Status", "Model", "Provider", "Input tokens", "Output tokens", "Cost", "Duration", "App", "Key"];
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -452,6 +452,22 @@ function LogTable({
                         {r.attempts} attempts
                       </span>
                     )}
+                  </td>
+                  <td className={cn(td, "text-muted-foreground")}>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      {r.app && (
+                        <Quick field="app" value={r.app} onFilter={onFilter}>
+                          <span className="max-w-[10rem] truncate">{r.app}</span>
+                        </Quick>
+                      )}
+                      {r.client && (
+                        <Quick field="machine" value={r.client} onFilter={onFilter}>
+                          <span className="max-w-[10rem] truncate" title="Tailnet machine (no key sent)">
+                            {r.app ? `· ${r.client}` : r.client}
+                          </span>
+                        </Quick>
+                      )}
+                    </span>
                   </td>
                   <td className={cn(td, "text-muted-foreground")}>
                     <Quick field="key" value={names.get(r.key_id) ?? r.key_id} end onFilter={onFilter}>

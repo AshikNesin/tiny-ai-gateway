@@ -38,6 +38,7 @@ func (s *Server) adminConfigRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/config/routes/{name}", s.adminPutRoute)
 	mux.HandleFunc("DELETE /api/config/routes/{name}", s.adminDeleteRoute)
 	mux.HandleFunc("PUT /api/config/settings", s.adminPutSettings)
+	mux.HandleFunc("GET /api/tailnet", s.adminTailnet)
 	mux.HandleFunc("POST /api/config/models/{name}/test", s.adminTestModel)
 }
 
@@ -137,8 +138,7 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version": info.Version, "updated_at": info.UpdatedAt, "imported_from": info.ImportedFrom,
 		"providers": provs, "models": models, "routes": routes,
-		"settings": config.Settings{AutoProviders: f.AutoProviders, Passthrough: f.Passthrough, Defaults: f.Defaults,
-			DisabledProviders: f.DisabledProviders},
+		"settings":         config.SettingsOf(f),
 		"unpriced":         s.unpriced(snap, seen),
 		"used_models":      usedModels(snap, seen),
 		"provider_models":  s.providerModels(snap),
@@ -524,6 +524,12 @@ func (s *Server) adminPutSettings(w http.ResponseWriter, r *http.Request) {
 		if in.Settings.DisabledProviders != nil { // a page that does not know the field keeps it
 			f.DisabledProviders = in.Settings.DisabledProviders
 		}
+		if t := in.Settings.Tailnet; t != nil {
+			if k := s.st.Load().Keys[t.Key]; t.Key != "" && k == nil {
+				return fmt.Errorf("%w: tailnet key %q does not exist: pick a key from the Keys page", ErrInvalid, t.Key)
+			}
+			f.Tailnet = *t
+		}
 		return nil
 	})
 }
@@ -655,4 +661,29 @@ func (s *Server) adminTestModel(w http.ResponseWriter, r *http.Request) {
 	}
 	result["reply"] = reply
 	done(http.StatusOK, "")
+}
+
+// adminTailnet says whether keyless tailnet access can work: is tailscaled
+// answering on its socket, and in which tailnet (ADR-0043). The Settings
+// page shows it next to the switch.
+func (s *Server) adminTailnet(w http.ResponseWriter, r *http.Request) {
+	out := map[string]any{"available": false}
+	if s.tailnet == nil {
+		out["error"] = "this gateway was started without tailnet support"
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	out["socket"] = s.tailnet.Socket()
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	suffix, err := s.tailnet.Check(ctx)
+	if err != nil {
+		out["error"] = err.Error()
+	} else {
+		out["available"], out["tailnet"] = true, suffix
+	}
+	if p := s.st.Load().Tailnet.Problem; p != "" {
+		out["problem"] = p
+	}
+	writeJSON(w, http.StatusOK, out)
 }

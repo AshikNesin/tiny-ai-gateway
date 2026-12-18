@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/ashiknesin/tiny-ai-gateway/db"
-	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/edge"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
@@ -53,7 +52,7 @@ type call struct {
 
 func (s *Server) newCall(r *http.Request, mode string) *call {
 	c := &call{s: s, snap: s.st.Load(), start: s.now()}
-	c.row = db.RequestRow{ID: edge.NewID(), TS: c.start.UTC().Format(db.TimeFormat), Mode: mode, Path: r.URL.Path}
+	c.row = db.RequestRow{ID: edge.NewID(), TS: c.start.UTC().Format(db.TimeFormat), Mode: mode, Path: r.URL.Path, App: appName(r)}
 	s.m.inflight.Inc()
 	return c
 }
@@ -104,16 +103,19 @@ func (rj *rejection) setHeaders(w http.ResponseWriter) {
 	}
 }
 
-// authenticate finds and checks the virtual key.
+// authenticate finds and checks the virtual key, or the tailnet key for a
+// keyless request from the tailnet (ADR-0043).
 func (c *call) authenticate(r *http.Request, allowQuery bool) *rejection {
-	k, err := auth.Check(c.snap, auth.FromRequest(r, allowQuery), c.start)
+	k, client, err := c.s.identify(r, c.snap, c.start, allowQuery)
 	if err != nil {
 		c.s.m.rejected.WithLabelValues("auth").Inc()
-		rj := reject(auth.Status(err), "authentication_error", err.Error())
-		rj.final = true
+		status := identifyStatus(err)
+		rj := reject(status, "authentication_error", identifyMessage(err))
+		rj.final = status != http.StatusServiceUnavailable
 		return rj
 	}
 	c.useKey(k)
+	c.row.Client = client
 	return nil
 }
 

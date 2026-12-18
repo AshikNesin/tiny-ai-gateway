@@ -258,6 +258,22 @@ terminal (a running gateway picks up changes within about a second):
 Docker, run commands inside the container:
 `docker exec CONTAINER /tiny-ai-gateway keys create -name laptop`.
 
+### Your own machines, without a key (Tailscale)
+
+If the gateway runs on a machine in your tailnet, Settings › Tailnet lets
+your other machines call it with no key. Pick the key they act as (its
+models, limits and budget apply), and optionally list addresses or CIDR
+ranges to allow or deny. The gateway asks tailscaled which machine sent
+each request, so only machines in your own tailnet get in: not machines
+shared in from other tailnets, not requests a proxy forwarded. Call it on
+its tailnet address (`http://100.x.y.z:8080/v1`), not through a public
+proxy. In Docker, mount the host's socket:
+`-v /var/run/tailscale/tailscaled.sock:/var/run/tailscale/tailscaled.sock`.
+
+Name your app with an `X-Title` header (OpenRouter's; `X-OpenRouter-Title`
+works too), with or without a key. The Requests page shows the app and,
+for keyless calls, the machine. See [learn/16](learn/16-tailnet-access.md).
+
 ### Limits and budgets
 
 Each key can have a model allowlist (`-models`), requests per minute
@@ -274,8 +290,8 @@ with no price.
 ### Seeing usage
 
 - **Overview**: requests, errors, tokens and cost over a period, grouped
-  by model, key, provider, route or day.
-- **Requests**: one row per request, with its key, model, provider,
+  by model, key, app, tailnet machine, provider, route or day.
+- **Requests**: one row per request, with its key, app, model, provider,
   attempts, tokens, cost, time to first token and error. Open a row to see
   what happened to that request.
 - Each request is also one JSON line on stdout (`-log-requests`, on by

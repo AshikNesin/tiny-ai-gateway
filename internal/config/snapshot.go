@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -42,8 +43,61 @@ type Snapshot struct {
 	// names one gets that reason instead of "unknown provider".
 	Off        map[string]*Provider
 	Defaults   Defaults
+	Tailnet    Tailnet
 	byUpstream map[string]*Model // provider/upstream_model -> model, for passthrough pricing
 	BuiltAt    time.Time
+}
+
+// Tailnet is compiled keyless access from the tailnet (TailnetFile).
+type Tailnet struct {
+	KeyID string // as configured; empty = off
+	// Key is the virtual key keyless requests use. Nil while KeyID names
+	// no key, and then keyless access is off: Problem says why.
+	Key         *Key
+	Problem     string
+	Allow, Deny []netip.Prefix
+}
+
+// On reports whether keyless access is on.
+func (t *Tailnet) On() bool { return t.Key != nil }
+
+// Permits applies the address lists: a denied address is refused, and with
+// an allow list only a listed address gets in.
+func (t *Tailnet) Permits(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	for _, p := range t.Deny {
+		if p.Contains(ip) {
+			return false
+		}
+	}
+	if len(t.Allow) == 0 {
+		return true
+	}
+	for _, p := range t.Allow {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// ParsePrefix reads an address ("100.101.102.103", "fd7a:115c:a1e0::1")
+// or a CIDR range ("100.64.0.0/10") as a range.
+func ParsePrefix(v string) (netip.Prefix, error) {
+	v = strings.TrimSpace(v)
+	if strings.Contains(v, "/") {
+		p, err := netip.ParsePrefix(v)
+		if err != nil {
+			return p, fmt.Errorf("%q is not an address or a CIDR range like 100.64.0.0/10", v)
+		}
+		return p.Masked(), nil
+	}
+	a, err := netip.ParseAddr(v)
+	if err != nil {
+		return netip.Prefix{}, fmt.Errorf("%q is not an address or a CIDR range like 100.64.0.0/10", v)
+	}
+	a = a.Unmap()
+	return netip.PrefixFrom(a, a.BitLen()), nil
 }
 
 // Provider is a compiled upstream API.
@@ -469,6 +523,30 @@ func Build(f *File, keys []db.KeyRecord, clientFor ClientFunc) (*Snapshot, error
 			k.ExpiresAt = *kr.ExpiresAt
 		}
 		s.Keys[k.ID] = k
+	}
+
+	s.Tailnet.KeyID = f.Tailnet.Key
+	for _, l := range []struct {
+		name string
+		in   []string
+		out  *[]netip.Prefix
+	}{{"allow", f.Tailnet.Allow, &s.Tailnet.Allow}, {"deny", f.Tailnet.Deny, &s.Tailnet.Deny}} {
+		for _, v := range l.in {
+			p, err := ParsePrefix(v)
+			if err != nil {
+				bad("tailnet %s: %v", l.name, err)
+				continue
+			}
+			*l.out = append(*l.out, p)
+		}
+	}
+	// A key id that names no key turns keyless access off rather than
+	// failing the build: a configuration exported from one gateway still
+	// imports on another that has different keys.
+	if id := f.Tailnet.Key; id != "" {
+		if s.Tailnet.Key = s.Keys[id]; s.Tailnet.Key == nil {
+			s.Tailnet.Problem = fmt.Sprintf("tailnet key %q does not exist, so keyless access is off", id)
+		}
 	}
 
 	if len(errs) > 0 {

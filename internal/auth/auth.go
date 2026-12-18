@@ -95,13 +95,21 @@ func Check(s *config.Snapshot, full string, now time.Time) (*config.Key, error) 
 	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 || k == nil {
 		return nil, ErrInvalid
 	}
-	if k.Revoked {
-		return nil, ErrRevoked
-	}
-	if !k.ExpiresAt.IsZero() && now.After(k.ExpiresAt) {
-		return nil, ErrExpired
+	if err := Usable(k, now); err != nil {
+		return nil, err
 	}
 	return k, nil
+}
+
+// Usable reports whether a key may still be used: not revoked, not expired.
+func Usable(k *config.Key, now time.Time) error {
+	if k.Revoked {
+		return ErrRevoked
+	}
+	if !k.ExpiresAt.IsZero() && now.After(k.ExpiresAt) {
+		return ErrExpired
+	}
+	return nil
 }
 
 // FromRequest finds the presented key. Clients put it in different places:

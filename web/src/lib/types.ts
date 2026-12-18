@@ -64,6 +64,10 @@ export interface RequestRow {
   stream_truncated: boolean;
   /** Bodies are stored for this request: GET /api/requests/{id}/body. */
   has_body?: boolean;
+  /** The name the app sent in X-Title or X-OpenRouter-Title; empty when it sent none. */
+  app: string;
+  /** The tailnet machine a keyless request came from (ADR-0043); empty when a key was sent. */
+  client: string;
 }
 
 /** GET /api/requests/{id}/body (ADR-0028). */
@@ -168,12 +172,34 @@ export interface Settings {
   /** Built-in providers the operator turned off: they stay off even with their key variable set. */
   disabled_providers?: string[];
   passthrough?: Record<string, string>;
+  /** Keyless access from the gateway's tailnet (ADR-0043). Off without a key id. */
+  tailnet?: TailnetSettings;
   defaults: {
     key_limits: { rpm?: number; tpm?: number; concurrency?: number; max_body_bytes?: number };
     request_retention_days?: number;
     body_retention_days?: number;
     [extra: string]: unknown;
   };
+}
+
+export interface TailnetSettings {
+  /** The virtual key keyless requests act as; empty = keyless access off. */
+  key?: string;
+  /** Addresses or CIDR ranges that may call without a key; empty = the whole tailnet. */
+  allow?: string[];
+  /** Addresses or ranges that may not, even if allowed. */
+  deny?: string[];
+}
+
+/** GET /api/tailnet: can the gateway ask tailscaled who is calling? */
+export interface TailnetStatus {
+  available: boolean;
+  socket?: string;
+  /** The tailnet's MagicDNS suffix, such as tail1234.ts.net. */
+  tailnet?: string;
+  error?: string;
+  /** Why keyless access is off although a key is set (the key is gone). */
+  problem?: string;
 }
 
 export interface CatalogEntry {

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"strings"
 	"testing"
@@ -390,5 +391,28 @@ func TestParseErrorsInPlainWords(t *testing.T) {
 	_, err := Parse([]byte("routes:\n  - smart\n"))
 	if err == nil || !strings.Contains(err.Error(), "line 2: routes must be a map of name") || strings.Contains(err.Error(), "config.") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestTailnetLists(t *testing.T) {
+	f := &File{Tailnet: TailnetFile{Key: "nosuchid", Allow: []string{"100.64.0.0/10", "fd7a:115c:a1e0::/48"}, Deny: []string{"100.64.0.7"}}}
+	s, err := Build(f, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Tailnet.On() || !strings.Contains(s.Tailnet.Problem, "nosuchid") {
+		t.Fatalf("a missing key must turn keyless access off: %+v", s.Tailnet)
+	}
+	for ip, want := range map[string]bool{
+		"100.64.0.1": true, "::ffff:100.64.0.1": true, "fd7a:115c:a1e0::1": true,
+		"100.64.0.7": false, "192.168.1.5": false, "203.0.113.5": false,
+	} {
+		if got := s.Tailnet.Permits(netip.MustParseAddr(ip)); got != want {
+			t.Errorf("%s: %v, want %v", ip, got, want)
+		}
+	}
+	if _, err := Build(&File{Tailnet: TailnetFile{Deny: []string{"100.64.0.300"}}}, nil, nil); err == nil ||
+		!strings.Contains(err.Error(), "tailnet deny") {
+		t.Fatalf("bad address: %v", err)
 	}
 }

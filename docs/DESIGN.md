@@ -592,7 +592,9 @@ CREATE TABLE requests (
   usage_estimated  INTEGER NOT NULL DEFAULT 0,
   error_type       TEXT,
   client_cancelled INTEGER NOT NULL DEFAULT 0,
-  stream_truncated INTEGER NOT NULL DEFAULT 0
+  stream_truncated INTEGER NOT NULL DEFAULT 0,
+  app              TEXT NOT NULL DEFAULT '',  -- 006: X-Title / X-OpenRouter-Title (ADR-0043)
+  client           TEXT NOT NULL DEFAULT ''   -- 006: tailnet machine of a keyless request
 );
 CREATE INDEX requests_ts ON requests(ts);
 CREATE INDEX requests_key_ts ON requests(key_id, ts);
@@ -675,12 +677,40 @@ connects from loopback. Only `/admin/api/`, `/admin/metrics` and
 with `GET /admin/api/keys`, asks for it only when that answers 401, and keeps it in
 the browser's local storage.
 
+**Keyless access from the tailnet** (ADR-0043, learn 16). The setting
+`tailnet` (`key`, `allow`, `deny`; Settings › Tailnet) lets a request that
+sends no key act as the virtual key `key`, when it came straight from a
+machine in the gateway's own tailnet. `server.identify` decides: a request
+that sends any key is checked as a key. Otherwise, with keyless access on,
+`fromTailnet` refuses a forwarded request (the admin page's header rule),
+applies the deny then the allow list to `RemoteAddr`, and asks tailscaled
+over its LocalAPI socket (`internal/tailnet`, standard library only) whose
+address it is. The peer must not be shared in (`Sharer`), not a sharee's
+machine (`ShareeNode`), and its name must end in this tailnet's MagicDNS
+suffix. Addresses outside Tailscale's ranges (100.64.0.0/10,
+fd7a:115c:a1e0::/48) are refused without asking; answers are cached 30
+seconds per address. tailscaled not answering
+gives 503; every other failure gives the usual 401 "missing API key", so
+outsiders learn nothing. The key's revocation, expiry, allowlist, limits
+and budget apply, and the request log's `client` names the machine. A
+`tailnet.key` that names no key turns keyless access off rather than
+failing the build, so a configuration imports on a gateway with other
+keys; saving it on the admin page is refused. The socket is
+`-tailscale-socket` / `TINY_AIGW_TAILSCALE_SOCKET`
+(default `/var/run/tailscale/tailscaled.sock`).
+
+**App names.** Every request may name its app in `X-OpenRouter-Title` or
+`X-Title` (OpenRouter's headers). `appName` drops control characters, cuts
+the name to 100 characters, and it goes in the request log's `app` column.
+Usage groups by `app` and by `client`; the Requests page shows and filters
+both (`app:`, `machine:`).
+
 **The admin page** (`web/`, ADR-0024) is the main way to set the gateway up.
 It is a React app built like release-hub's (the groot UI kit, React Query),
 compiled by `make web` into `web/dist`, embedded by `web/embed.go` and served
 by `internal/server/spa.go`. A top bar (ADR-0036) links Overview and
 Requests; every other page (Keys, Connect, Playground, Providers, Models,
-Routes, Status, Limits, Backup, Appearance) lives under Settings at
+Routes, Status, Limits, Tailnet, Backup, Appearance) lives under Settings at
 `/settings/<id>`, and the old paths (`/keys`) redirect there. Until a provider, a key and a first request
 exist, its Overview page shows a three-step checklist. "Add provider" offers presets (the
 built-in providers need only a key; Ollama and LM Studio fill in their local
@@ -941,11 +971,13 @@ tiny-ai-gateway/
     server/            both route tables (data, and admin under /admin/), request lifecycle (call.go), retry loop (run.go),
                        one upstream attempt (send.go: send, transportError; health is told here),
                        unified.go, passthrough.go, admin.go, adminconfig.go (config editing API), spa.go (serves the UI),
+                       origin.go (key or keyless tailnet access, app names),
                        metrics.go, state.go (the live snapshot, Change, reload)
     config/            File structs, validate and compile to Snapshot; rows.go (rows, YAML export);
                        stored.go (Load, Compile, Import: the one way in to the stored config);
                        built-in catalog; provider/model resolution
     auth/              virtual key generation, parsing, constant-time check; create.go (Create, for the API and CLI)
+    tailnet/           asks tailscaled's LocalAPI who sent a keyless request (whois, cached); tailnettest/ fakes it
     schema/            canonical types; imports nothing else in this module
     edge/              client formats: OpenAI and Anthropic Messages parsing and encoding;
                        errors.go (the gateway's own errors in OpenAI, Anthropic and Gemini shape)

@@ -34,6 +34,10 @@ type RequestRow struct {
 	ErrorMessage     string  `json:"error_message"`
 	ClientCancelled  bool    `json:"client_cancelled"`
 	StreamTruncated  bool    `json:"stream_truncated"`
+	// App is what the client called itself (X-Title); Client is the
+	// tailnet machine of a keyless request (ADR-0043).
+	App    string `json:"app"`
+	Client string `json:"client"`
 	// HasBody is set when reading: a request_bodies row exists for it.
 	HasBody bool `json:"has_body,omitempty"`
 }
@@ -55,7 +59,7 @@ type BodyRow struct {
 
 const requestCols = `id, ts, key_id, mode, route, provider, upstream_model, path, stream, status, attempts,
 	ttft_ms, total_ms, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens,
-	cost_usd, usage_estimated, error_type, error_message, client_cancelled, stream_truncated, price_source`
+	cost_usd, usage_estimated, error_type, error_message, client_cancelled, stream_truncated, price_source, app, client`
 
 // SpendRow is one key's total for one month.
 type SpendRow struct {
@@ -78,7 +82,7 @@ func (d *DB) WriteBatch(reqs []RequestRow, bodies []BodyRow, spend []SpendRow) e
 	defer tx.Rollback()
 	if len(reqs) > 0 {
 		stmt, err := tx.Prepare(`INSERT OR IGNORE INTO requests (` + requestCols + `)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 		if err != nil {
 			return err
 		}
@@ -86,7 +90,7 @@ func (d *DB) WriteBatch(reqs []RequestRow, bodies []BodyRow, spend []SpendRow) e
 			if _, err := stmt.Exec(r.ID, r.TS, r.KeyID, r.Mode, r.Route, r.Provider, r.UpstreamModel, r.Path,
 				r.Stream, r.Status, r.Attempts, r.TTFTms, r.TotalMs, r.InputTokens, r.OutputTokens,
 				r.CachedTokens, r.CacheWriteTokens, r.ReasoningTokens, r.CostUSD, r.UsageEstimated,
-				r.ErrorType, r.ErrorMessage, r.ClientCancelled, r.StreamTruncated, r.PriceSource); err != nil {
+				r.ErrorType, r.ErrorMessage, r.ClientCancelled, r.StreamTruncated, r.PriceSource, r.App, r.Client); err != nil {
 				stmt.Close()
 				return err
 			}
@@ -165,7 +169,7 @@ func (d *DB) RecentRequests(limit int, keyID string, since time.Time) ([]Request
 		if err := rows.Scan(&r.ID, &r.TS, &r.KeyID, &r.Mode, &r.Route, &r.Provider, &r.UpstreamModel, &r.Path,
 			&r.Stream, &r.Status, &r.Attempts, &ttft, &r.TotalMs, &r.InputTokens, &r.OutputTokens,
 			&r.CachedTokens, &r.CacheWriteTokens, &r.ReasoningTokens, &r.CostUSD, &r.UsageEstimated,
-			&r.ErrorType, &r.ErrorMessage, &r.ClientCancelled, &r.StreamTruncated, &r.PriceSource, &r.HasBody); err != nil {
+			&r.ErrorType, &r.ErrorMessage, &r.ClientCancelled, &r.StreamTruncated, &r.PriceSource, &r.App, &r.Client, &r.HasBody); err != nil {
 			return nil, err
 		}
 		if ttft.Valid {
@@ -187,9 +191,11 @@ type UsageGroup struct {
 	AvgTTFTms    float64 `json:"avg_ttft_ms"`
 }
 
-// UsageSummary groups requests since a time by key, model or provider.
+// UsageSummary groups requests since a time by key, model, provider, route,
+// day, app or tailnet machine (client).
 func (d *DB) UsageSummary(since time.Time, groupBy string) ([]UsageGroup, error) {
-	col := map[string]string{"key": "key_id", "model": "upstream_model", "provider": "provider", "route": "route", "day": "substr(ts,1,10)"}[strings.ToLower(groupBy)]
+	col := map[string]string{"key": "key_id", "model": "upstream_model", "provider": "provider", "route": "route", "day": "substr(ts,1,10)",
+		"app": "app", "client": "client"}[strings.ToLower(groupBy)]
 	if col == "" {
 		col = "key_id"
 	}

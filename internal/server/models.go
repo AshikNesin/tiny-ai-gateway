@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/provider"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/schema"
@@ -103,11 +102,14 @@ func (s *Server) fetchModels(ctx context.Context, p *config.Provider, key string
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	snap := s.st.Load()
 	c := &call{s: s, snap: snap}
-	k, err := auth.Check(snap, auth.FromRequest(r, false), s.now())
+	k, _, err := s.identify(r, snap, s.now(), false)
 	if err != nil {
 		s.m.rejected.WithLabelValues("auth").Inc()
-		w.Header().Set("X-Should-Retry", "false")
-		writeOpenAIError(w, auth.Status(err), "authentication_error", err.Error())
+		status := identifyStatus(err)
+		if status != http.StatusServiceUnavailable {
+			w.Header().Set("X-Should-Retry", "false")
+		}
+		writeOpenAIError(w, status, "authentication_error", identifyMessage(err))
 		return
 	}
 	c.key = k

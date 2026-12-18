@@ -72,6 +72,15 @@ defaults:
 # above. Set false to have exactly the providers listed. Default true.
 # auto_providers: false
 
+# Keyless access from your own tailnet (ADR-0043): a request without a key,
+# straight from a machine in this gateway's tailnet, acts as the key below.
+# tailscaled is asked who sent it; deny wins over allow; an empty allow list
+# means every machine in the tailnet.
+# tailnet:
+#   key: Ab3dE5fG          # a key id from `keys list`
+#   allow: ["100.64.0.0/10"]
+#   deny: ["100.90.1.7"]
+
 # Which provider a passthrough path such as /openai/... reaches. Without an
 # entry, /openai/... reaches the provider named openai and nothing else. Here,
 # OpenAI-style native calls go to Ollama instead:

@@ -34,6 +34,17 @@ type Settings struct {
 	Defaults      DefaultsFile      `json:"defaults"`
 	// DisabledProviders are built-in providers kept off (File.DisabledProviders).
 	DisabledProviders []string `json:"disabled_providers,omitempty"`
+	// Tailnet is keyless access from the tailnet (File.Tailnet). On a
+	// save, nil keeps the stored value, so a page that does not know the
+	// field cannot clear it.
+	Tailnet *TailnetFile `json:"tailnet,omitempty"`
+}
+
+// SettingsOf returns the gateway-wide settings of f.
+func SettingsOf(f *File) Settings {
+	t := f.Tailnet
+	return Settings{AutoProviders: f.AutoProviders, Passthrough: f.Passthrough, Defaults: f.Defaults,
+		DisabledProviders: f.DisabledProviders, Tailnet: &t}
 }
 
 // RouteEntry is a route with its name, the form the admin API uses.
@@ -67,6 +78,9 @@ func FromRows(rows []db.ConfigRow) (*File, error) {
 			var s Settings
 			err = json.Unmarshal(r.Body, &s)
 			f.AutoProviders, f.Passthrough, f.Defaults, f.DisabledProviders = s.AutoProviders, s.Passthrough, s.Defaults, s.DisabledProviders
+			if s.Tailnet != nil {
+				f.Tailnet = *s.Tailnet
+			}
 		default:
 			err = fmt.Errorf("unknown kind")
 		}
@@ -101,8 +115,7 @@ func ToRows(f *File) ([]db.ConfigRow, error) {
 			return nil, err
 		}
 	}
-	err := add(RowSettings, "gateway", Settings{AutoProviders: f.AutoProviders, Passthrough: f.Passthrough, Defaults: f.Defaults,
-		DisabledProviders: f.DisabledProviders})
+	err := add(RowSettings, "gateway", SettingsOf(f))
 	return rows, err
 }
 

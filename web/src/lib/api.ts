@@ -14,6 +14,7 @@ import type {
   Status,
   TestResult,
   UsageRow,
+  TailnetStatus,
 } from "./types";
 
 /** Where the admin API lives on the gateway (ADR-0026). Paths below start at /api. */
@@ -125,6 +126,10 @@ export const useProviderModels = (name: string) =>
     enabled: name !== "",
     staleTime: 5 * 60_000,
   });
+
+/** Whether tailscaled answers, for keyless tailnet access (ADR-0043). */
+export const useTailnetStatus = () =>
+  useQuery({ queryKey: ["tailnet"] as const, queryFn: () => api<TailnetStatus>("GET", "/api/tailnet") });
 
 export const useStatus = () =>
   useQuery({ queryKey: keys.status, queryFn: () => api<Status>("GET", "/api/config"), ...LIVE });

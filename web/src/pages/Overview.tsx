@@ -26,12 +26,13 @@ import { useConfig, useKeys, useRequests, useUsage } from "@/lib/api";
 import { costText, keyLabel, msNum, num } from "@/lib/format";
 import type { UsageRow } from "@/lib/types";
 
-const GROUPS = ["model", "key", "provider", "route", "day"];
+const GROUPS = ["model", "key", "app", "machine", "provider", "route", "day"];
 
 export function Overview() {
   const [since, setSince] = useState("24h");
   const [group, setGroup] = useState("model");
-  const usage = useUsage(since, group);
+  // The server calls the tailnet machine "client".
+  const usage = useUsage(since, group === "machine" ? "client" : group);
   const { data: gatewayKeys } = useKeys(true);
   const names = new Map(gatewayKeys?.map((k) => [k.id, k.name]));
   const rows = usage.data?.rows;
@@ -61,6 +62,8 @@ export function Overview() {
   const groupLabel = (r: UsageRow) => {
     if (group === "key") return keyLabel(r.group, names);
     if (r.group) return r.group;
+    if (group === "app") return "(no app name sent)";
+    if (group === "machine") return "(sent a key)";
     return group === "model" || group === "provider" ? "(refused before a provider)" : "—";
   };
 

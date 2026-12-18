@@ -21,6 +21,7 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/pricing"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/tailnet"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
 	"github.com/ashiknesin/tiny-ai-gateway/web"
 )
@@ -34,9 +35,12 @@ type Options struct {
 	Recorder   *usage.Recorder
 	Prices     *pricing.Catalog // list prices for unconfigured models; nil = the built-in table
 	AdminToken string           // empty = admin API only from loopback
-	Version    string
-	UI         fs.FS // the built admin UI; nil = the one embedded from web/dist
-	Now        func() time.Time
+	// Tailnet asks tailscaled who sent a keyless request (ADR-0043). Nil
+	// = keyless access stays off whatever the settings say.
+	Tailnet *tailnet.Client
+	Version string
+	UI      fs.FS // the built admin UI; nil = the one embedded from web/dist
+	Now     func() time.Time
 }
 
 // Server handles every route.
@@ -50,6 +54,7 @@ type Server struct {
 	budget  *reliability.Budget
 	m       *metrics
 	token   string
+	tailnet *tailnet.Client
 	version string
 	ui      fs.FS
 	now     func() time.Time
@@ -62,7 +67,7 @@ type Server struct {
 // New builds a Server.
 func New(o Options) *Server {
 	s := &Server{st: o.State, db: o.DB, lim: o.Limits, health: o.Health, rec: o.Recorder, prices: o.Prices,
-		budget: reliability.NewBudget(), token: o.AdminToken, version: o.Version, ui: o.UI, now: o.Now}
+		budget: reliability.NewBudget(), token: o.AdminToken, tailnet: o.Tailnet, version: o.Version, ui: o.UI, now: o.Now}
 	if s.ui == nil {
 		s.ui = web.Dist()
 	}
