@@ -107,6 +107,17 @@ downloads the catalog and swaps it in with an atomic pointer, so no request
 ever waits for the download. Refresh is off by default, so the gateway makes
 no outbound calls you did not ask for.
 
+**A refresh never forgets a price.** models.dev removes a model once its
+provider retires it, but providers keep serving it for months and your
+configuration still names it. If a refresh simply replaced the table, that
+model would suddenly have no price: its requests would be recorded as free
+and a budget could not stop them. So both refreshes merge instead of
+replace: `make prices` keeps every model the old `models.json` priced that
+the download no longer lists, and the background refresh keeps every model
+the running table priced (`Table.Keep`, ADR-0042). The December 2026
+refresh kept 196 such models, among them `openai/gpt-5` and `openai/o3`. A
+model both lists takes the new price.
+
 A retried request may be billed more than once (chapter 07). Each attempt that
 reports usage is counted.
 
@@ -172,8 +183,9 @@ than 30 days. The `spend` table has one row per key per month and is kept.
 - `internal/server/call.go`: `Server.cost` picks the price source in the order
   above when a request finishes.
 - `internal/pricing/pricing.go`: the models.dev catalog: `Parse`, `Lookup`,
-  `Catalog` (atomic pointer, optional `Refresh`). `models.json` is the
-  built-in copy; `cmd/pricegen` (`make prices`) rebuilds it.
+  `Catalog` (atomic pointer, optional `Refresh`), `Table.Keep` (a refresh
+  keeps retired models' prices). `models.json` is the built-in copy;
+  `cmd/pricegen` (`make prices`) rebuilds it.
 - `internal/provider/openai.go`: `reportedCost`, the provider's own cost
   (OpenRouter), read in unified mode and by the tap.
 - `db/requests.go`, `db/migrations/001-base.sql`: the `requests` and `spend`
@@ -216,6 +228,12 @@ grep -n '"claude-haiku-4-5"' internal/pricing/models.json   # every provider tha
 make prices && git diff --stat internal/pricing/models.json # what changed since the last build
 ```
 
+`make prices` ends by saying how many models it kept because models.dev no
+longer lists them. To see the replace-everything behaviour it avoids, move
+`models.json` away first (`mv internal/pricing/models.json /tmp/`), run
+`make prices`, and look for `gpt-5"` in the new file: it is gone, and a
+request to `openai/gpt-5` would cost $0. Put the old file back afterwards.
+
 ## Check yourself
 
 1. Why use the provider's token count instead of counting tokens ourselves?
@@ -227,6 +245,9 @@ make prices && git diff --stat internal/pricing/models.json # what changed since
    achieved?
 6. A model has a configured price, and OpenRouter also reports a cost.
    Which one is recorded, and why? When would a models.dev price be wrong?
+7. models.dev stops listing a model you still use. What would go wrong if a
+   refresh replaced the whole price table, and what does the gateway do
+   instead?
 
 ## Go deeper
 

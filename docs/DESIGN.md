@@ -828,7 +828,8 @@ stored in `requests.price_source` (ADR-0027):
    is retried without it). The table is built into the binary
    (`models.json`, rebuilt by `make prices`); `-pricing-refresh`
    (`TINY_AIGW_PRICING_REFRESH`, default off) re-downloads it in the
-   background and swaps an atomic pointer.
+   background and swaps an atomic pointer. Neither drops a model: one the
+   download no longer lists keeps its last price (`Table.Keep`, ADR-0042).
 4. `none`: $0, listed on the Models page as having no price.
 
 **Pipeline.**

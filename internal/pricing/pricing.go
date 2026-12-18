@@ -1,7 +1,8 @@
 // Package pricing knows the list prices of models, taken from models.dev,
 // so the gateway can price a request to a model nobody configured a price
 // for. A copy of the list is built into the binary (models.json); an
-// optional background refresh replaces it with a fresh download.
+// optional background refresh replaces it with a fresh download. A model
+// models.dev stops listing keeps its last known price (ADR-0042).
 //
 // Prices here are the fallback. The cost a provider reports itself comes
 // first, then a price in the configuration. See
@@ -115,6 +116,27 @@ func Parse(data []byte) (*Table, error) {
 
 // Len returns how many models have a price.
 func (t *Table) Len() int { return len(t.prices) }
+
+// Keep copies into t every model that old prices and t does not, and
+// returns how many it copied. models.dev drops a model once its provider
+// retires it, but gateways keep calling it for months; without its last
+// known price such a request would be recorded as free and slip past
+// every budget (ADR-0042). Call Keep on a fresh table before anything
+// else reads it.
+func (t *Table) Keep(old *Table) int {
+	n := 0
+	for k, p := range old.prices {
+		if _, ok := t.prices[k]; ok {
+			continue
+		}
+		t.prices[k] = p
+		if i, ok := old.info[k]; ok {
+			t.info[k] = i
+		}
+		n++
+	}
+	return n
+}
 
 // aliases maps a gateway provider name to its models.dev id where the
 // two differ. Every other provider is looked up by its own name, so a
@@ -319,7 +341,8 @@ func (c *Catalog) Len() int { return c.t.Load().Len() }
 func (c *Catalog) Set(t *Table) { c.t.Store(t) }
 
 // Refresh downloads the catalog now and then every interval until ctx is
-// done. A failed download is logged and the current table is kept. Prices
+// done. A failed download is logged and the current table is kept. A
+// model the download no longer lists keeps its current price (Keep). Prices
 // change rarely, so the interval is at least an hour: a typo like "1s"
 // must not hammer models.dev.
 func (c *Catalog) Refresh(ctx context.Context, url string, every time.Duration) {
@@ -332,8 +355,9 @@ func (c *Catalog) Refresh(ctx context.Context, url string, every time.Duration) 
 		if err != nil {
 			slog.Warn("pricing: refresh failed; keeping the current prices", "err", err)
 		} else {
+			kept := t.Keep(c.t.Load())
 			c.Set(t)
-			slog.Info("pricing: refreshed", "models", t.Len())
+			slog.Info("pricing: refreshed", "models", t.Len(), "kept", kept)
 		}
 		select {
 		case <-ctx.Done():
