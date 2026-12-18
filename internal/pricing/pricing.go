@@ -6,6 +6,11 @@
 // Prices here are the fallback. The cost a provider reports itself comes
 // first, then a price in the configuration. See
 // learn/09-usage-and-cost.md and ADR-0027.
+//
+// The same catalog also says what each model can take: its context window,
+// its output limit, and whether it reasons and reads images (Info). GET
+// /v1/models passes these on to clients that pick models from the list,
+// such as pi (ADR-0041).
 package pricing
 
 import (
@@ -41,11 +46,21 @@ var builtin []byte
 // Parse returns, so many goroutines can read it without locks.
 type Table struct {
 	prices map[string]config.Price // "provider/model"
+	info   map[string]Info         // same keys; only models with a price
+}
+
+// Info is what the catalog says a model can take. A zero field means the
+// catalog does not say.
+type Info struct {
+	Context   int  // tokens in the context window, input and output together
+	Output    int  // most tokens in one answer
+	Reasoning bool // it can think before answering
+	Image     bool // it reads images
 }
 
 // file is the part of models.dev's api.json the gateway reads. The
-// built-in models.json has the same shape, with everything but prices
-// left out.
+// built-in models.json has the same shape, with everything but prices,
+// limits, reasoning and image input left out.
 type file map[string]struct {
 	Models map[string]struct {
 		Cost *struct {
@@ -54,6 +69,14 @@ type file map[string]struct {
 			CacheRead  *float64 `json:"cache_read"`
 			CacheWrite *float64 `json:"cache_write"`
 		} `json:"cost"`
+		Reasoning  bool `json:"reasoning"`
+		Modalities struct {
+			Input []string `json:"input"`
+		} `json:"modalities"`
+		Limit struct {
+			Context int `json:"context"`
+			Output  int `json:"output"`
+		} `json:"limit"`
 	} `json:"models"`
 }
 
@@ -65,7 +88,7 @@ func Parse(data []byte) (*Table, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("pricing: %w", err)
 	}
-	t := &Table{prices: map[string]config.Price{}}
+	t := &Table{prices: map[string]config.Price{}, info: map[string]Info{}}
 	for pid, p := range f {
 		for mid, m := range p.Models {
 			c := m.Cost
@@ -80,6 +103,8 @@ func Parse(data []byte) (*Table, error) {
 				pr.CacheWrite = *c.CacheWrite
 			}
 			t.prices[pid+"/"+mid] = pr
+			t.info[pid+"/"+mid] = Info{Context: m.Limit.Context, Output: m.Limit.Output,
+				Reasoning: m.Reasoning, Image: slices.Contains(m.Modalities.Input, "image")}
 		}
 	}
 	if len(t.prices) == 0 {
@@ -100,18 +125,32 @@ var aliases = map[string]string{"gemini": "google"}
 // name as given, then without a "models/" prefix (Gemini) and without a
 // trailing date ("claude-haiku-4-5-20251001" -> "claude-haiku-4-5").
 func (t *Table) Lookup(provider, model string) (config.Price, bool) {
+	k, ok := t.key(provider, model)
+	return t.prices[k], ok
+}
+
+// Info returns what the catalog says a model can take, found the same way
+// as Lookup finds its price.
+func (t *Table) Info(provider, model string) (Info, bool) {
+	k, ok := t.key(provider, model)
+	return t.info[k], ok
+}
+
+// key finds the catalog's "provider/model" key for a model, trying the
+// names Lookup describes.
+func (t *Table) key(provider, model string) (string, bool) {
 	if id, ok := aliases[provider]; ok {
 		provider = id
 	}
 	model = strings.TrimPrefix(model, "models/")
-	if p, ok := t.prices[provider+"/"+model]; ok {
-		return p, true
+	if _, ok := t.prices[provider+"/"+model]; ok {
+		return provider + "/" + model, true
 	}
 	if base, ok := stripDate(model); ok {
-		p, ok := t.prices[provider+"/"+base]
-		return p, ok
+		_, ok := t.prices[provider+"/"+base]
+		return provider + "/" + base, ok
 	}
-	return config.Price{}, false
+	return "", false
 }
 
 // Models lists the priced models of one provider, sorted by name. The
@@ -165,6 +204,21 @@ func (t *Table) Encode() []byte {
 		CacheRead  float64 `json:"cache_read"`
 		CacheWrite float64 `json:"cache_write"`
 	}
+	type limit struct {
+		Context int `json:"context"`
+		Output  int `json:"output"`
+	}
+	type modalities struct {
+		Input []string `json:"input"`
+	}
+	// The fields a model does not have are left out, to keep the file
+	// small: most models have no image input, some do not reason.
+	type model struct {
+		Cost       cost        `json:"cost"`
+		Limit      *limit      `json:"limit,omitempty"`
+		Reasoning  bool        `json:"reasoning,omitempty"`
+		Modalities *modalities `json:"modalities,omitempty"`
+	}
 	var b bytes.Buffer
 	b.WriteString("{")
 	last := ""
@@ -180,9 +234,16 @@ func (t *Table) Encode() []byte {
 		} else if i > 0 {
 			b.WriteString(",")
 		}
-		p := t.prices[k]
+		p, in := t.prices[k], t.info[k]
+		m := model{Cost: cost{p.Input, p.Output, p.CachedInput, p.CacheWrite}, Reasoning: in.Reasoning}
+		if in.Context > 0 || in.Output > 0 {
+			m.Limit = &limit{in.Context, in.Output}
+		}
+		if in.Image {
+			m.Modalities = &modalities{[]string{"text", "image"}}
+		}
 		name, _ := json.Marshal(mid)
-		c, _ := json.Marshal(map[string]cost{"cost": {p.Input, p.Output, p.CachedInput, p.CacheWrite}})
+		c, _ := json.Marshal(m)
 		fmt.Fprintf(&b, "\n%s:%s", name, c)
 	}
 	if last != "" {
@@ -241,6 +302,11 @@ func NewCatalog() *Catalog {
 // Lookup returns the list price of a model on a provider.
 func (c *Catalog) Lookup(provider, model string) (config.Price, bool) {
 	return c.t.Load().Lookup(provider, model)
+}
+
+// Info returns what the catalog says a model on a provider can take.
+func (c *Catalog) Info(provider, model string) (Info, bool) {
+	return c.t.Load().Info(provider, model)
 }
 
 // Models lists the priced models of one provider, sorted by name.

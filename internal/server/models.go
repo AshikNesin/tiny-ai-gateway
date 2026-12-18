@@ -12,6 +12,7 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/provider"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/schema"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/secret"
 )
 
@@ -95,6 +96,10 @@ func (s *Server) fetchModels(ctx context.Context, p *config.Provider, key string
 //     provider's own list and from the pricing catalog.
 //
 // Any other provider/model name works too; this is only what is known.
+//
+// Each entry also carries what the gateway knows about the model (facts),
+// so a client such as pi can fill in its model picker without a catalog of
+// its own (ADR-0041).
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	snap := s.st.Load()
 	c := &call{s: s, snap: snap}
@@ -111,6 +116,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		Object  string `json:"object"`
 		Created int64  `json:"created"`
 		OwnedBy string `json:"owned_by"`
+		facts
 	}
 	data := []model{}
 	seen := map[string]bool{}
@@ -125,7 +131,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 			return false
 		}
 		seen[id] = true
-		data = append(data, model{ID: id, Object: "model", Created: snap.BuiltAt.Unix(), OwnedBy: owner})
+		data = append(data, model{ID: id, Object: "model", Created: snap.BuiltAt.Unix(), OwnedBy: owner, facts: s.facts(snap, id)})
 		return true
 	}
 	for _, names := range [][]string{snap.RouteNames, snap.ModelNames} {
@@ -175,4 +181,97 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		data = append(data, model{ID: n, Object: "model", Created: snap.BuiltAt.Unix(), OwnedBy: "tiny-ai-gateway"})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
+}
+
+// facts is what the gateway knows about a model name, for clients that
+// fill in a model picker from GET /v1/models (ADR-0041). A field is left
+// out when nothing is known.
+type facts struct {
+	// Format is the wire format of the provider behind the name: "openai",
+	// "anthropic" or "gemini". The endpoint in the same format forwards
+	// the request unchanged; the other one translates it.
+	Format string `json:"format,omitempty"`
+	// Upstream is the provider/model the first target sends to.
+	Upstream string `json:"upstream,omitempty"`
+	// ContextLength and MaxOutputTokens are in tokens.
+	ContextLength   int      `json:"context_length,omitempty"`
+	MaxOutputTokens int      `json:"max_output_tokens,omitempty"`
+	Reasoning       *bool    `json:"reasoning,omitempty"`
+	InputModalities []string `json:"input_modalities,omitempty"`
+	// Pricing is what the gateway charges in its usage records when the
+	// provider reports no cost: the configured price, else the list price.
+	Pricing *factsPrice `json:"pricing,omitempty"`
+}
+
+// factsPrice is USD per million tokens.
+type factsPrice struct {
+	Input      float64 `json:"input"`
+	Output     float64 `json:"output"`
+	CacheRead  float64 `json:"cache_read"`
+	CacheWrite float64 `json:"cache_write"`
+}
+
+// formats maps a provider kind to the client format it speaks.
+var formats = map[string]string{
+	config.KindOpenAI:    schema.FormatOpenAI,
+	config.KindAnthropic: schema.FormatAnthropic,
+	config.KindGemini:    "gemini",
+}
+
+// facts describes a name from the first target of its route. A route may
+// fall back to other models, so limits are the smallest any target has,
+// and reasoning or images count only when every target known to the
+// catalog has them: a long conversation must still fit after a fallback.
+func (s *Server) facts(snap *config.Snapshot, name string) facts {
+	chain := snap.Chain(name)
+	if len(chain) == 0 || len(chain[0].Targets) == 0 {
+		return facts{}
+	}
+	first := chain[0].Targets[0].Model
+	f := facts{Format: formats[first.Provider.Kind], Upstream: first.Provider.Name + "/" + first.Upstream}
+	if p, ok := s.price(first); ok {
+		f.Pricing = &factsPrice{p.Input, p.Output, p.CachedInput, p.CacheWrite}
+	}
+	known, reasoning, image := false, true, true
+	for _, r := range chain {
+		for _, t := range r.Targets {
+			m := t.Model
+			in, ok := s.prices.Info(m.Provider.Name, m.Upstream)
+			if !ok {
+				continue
+			}
+			known = true
+			f.ContextLength = minKnown(f.ContextLength, in.Context)
+			f.MaxOutputTokens = minKnown(f.MaxOutputTokens, in.Output)
+			// A capability the configuration turned off is off.
+			reasoning = reasoning && in.Reasoning && m.Caps.Reasoning
+			image = image && in.Image && m.Caps.Vision
+		}
+	}
+	if known {
+		f.Reasoning = &reasoning
+		f.InputModalities = []string{"text"}
+		if image {
+			f.InputModalities = append(f.InputModalities, "image")
+		}
+	}
+	return f
+}
+
+// price is the price the gateway uses for a model when the provider
+// reports no cost: the configured one, else the list price (see cost).
+func (s *Server) price(m *config.Model) (config.Price, bool) {
+	list, ok := s.prices.Lookup(m.Provider.Name, m.Upstream)
+	if m.Price.IsSet() {
+		return m.Price.Fill(list, ok), true
+	}
+	return list, ok
+}
+
+// minKnown is the smaller of two token counts, where 0 means unknown.
+func minKnown(a, b int) int {
+	if a == 0 || b == 0 {
+		return max(a, b)
+	}
+	return min(a, b)
 }

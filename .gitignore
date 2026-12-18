@@ -14,3 +14,6 @@ data/
 web/node_modules/
 web/dist/*
 !web/dist/.gitkeep
+
+# pi extension: dev dependencies for its tests and typecheck
+integrations/pi/node_modules/

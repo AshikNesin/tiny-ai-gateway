@@ -112,34 +112,26 @@ export const AGENTS: Agent[] = [
     icon: PiLogo,
     steps: (c) => [
       {
-        title: "Open models.json",
-        body: "Pi's custom providers live in ~/.pi/agent/models.json. Create it if it is not there yet.",
+        title: "Install the extension",
+        body: "It adds the gateway as a provider in Pi and lists every model your key may use, with its context window, thinking and price.",
+        snippet: { label: "Terminal", text: "pi install git:github.com/AshikNesin/tiny-ai-gateway" },
         link: {
-          label: "Pi models docs",
-          href: "https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/models.md",
+          label: "Extension README",
+          href: "https://github.com/AshikNesin/tiny-ai-gateway/tree/main/integrations/pi",
         },
       },
       {
-        title: "Add the gateway as a provider",
-        body: "If the file already has providers, add this one next to them. Add more entries to models for each route or model you want to pick in Pi.",
+        title: "Point it at the gateway",
+        body: "Set these before starting Pi, or run /login tiny-ai-gateway inside Pi and paste the same two values.",
         snippet: {
-          label: "models.json",
-          text: json({
-            providers: {
-              [ID]: {
-                baseUrl: `${c.base}/v1`,
-                api: "openai-completions",
-                apiKey: c.key,
-                models: [{ id: c.model }],
-              },
-            },
-          }),
+          label: "Terminal",
+          text: `export TINY_AIGW_BASE_URL=${c.base}\nexport TINY_AIGW_API_KEY=${c.key}`,
         },
       },
       {
         title: "Pick the model",
-        body: "Run /model inside Pi, or start it with the flags below. To make it the default, set defaultProvider and defaultModel in ~/.pi/agent/settings.json.",
-        snippet: { label: "Terminal", text: `pi --provider ${ID} --model ${c.model}` },
+        body: "Run /model inside Pi and type tiny-ai-gateway, or start it with the flag below. To make it the default, set defaultProvider and defaultModel in ~/.pi/agent/settings.json.",
+        snippet: { label: "Terminal", text: `pi --model tiny-ai-gateway/${c.model}` },
       },
     ],
   },

@@ -165,7 +165,7 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `POST /v1/messages` | data | Unified mode in Anthropic's format (ADR-0019), for Claude Code and the Anthropic SDKs. Any provider; Anthropic models get the body forwarded unchanged. Errors use Anthropic's error shape. |
 | `POST /v1/embeddings` | data | Unified embeddings for OpenAI-compatible upstreams. |
 | `POST /v1/messages/count_tokens` | data | Token count for Claude Code and the Anthropic SDKs: forwarded to Anthropic for an Anthropic model, otherwise an estimate (about four bytes per token). Not logged or billed. |
-| `GET /v1/models` | data | Routes and models the calling key may use, the names on its allowlist, then `provider/model` for every model each enabled provider serves: the provider's own model list (cached 10 minutes, 3 s timeout, a failure remembered for a minute) merged with the pricing catalog. Other `provider/model` names work too. Models of a disabled provider (one with a `problem`, section 8) are left out. |
+| `GET /v1/models` | data | Routes and models the calling key may use, the names on its allowlist, then `provider/model` for every model each enabled provider serves: the provider's own model list (cached 10 minutes, 3 s timeout, a failure remembered for a minute) merged with the pricing catalog. Other `provider/model` names work too. Models of a disabled provider (one with a `problem`, section 8) are left out. Each entry carries what the gateway knows, each field left out when unknown (ADR-0041): `format` (the provider's wire format: `openai`, `anthropic`, `gemini`), `upstream` (first target's `provider/model`), `context_length` and `max_output_tokens` (the smallest across a route's targets and fallbacks), `reasoning` and `input_modalities` (only if every target has them and the config did not turn them off), `pricing` (USD per million tokens: configured, else list price). |
 | `/v1/*` (anything else) | data | 405 for a known path with the wrong method, otherwise 404 naming the four unified routes and the passthrough prefix. Without it, `/v1/responses` would be read as a provider named `v1`. |
 | `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). A path name can also be an alias that `passthrough:` points at another provider (section 8.3). |
 | `GET /health` | data, admin | Liveness check (`/health` and `/admin/health`). |
@@ -954,7 +954,8 @@ tiny-ai-gateway/
     reliability/       breaker per deployment, cooldown per provider key, weighted pick, backoff, retry budget
     limits/            GCRA buckets, concurrency, spend per key
     usage/             cost, the async request log and SQLite writer
-    pricing/           models.dev list prices: built-in models.json, lookup, optional refresh
+    pricing/           models.dev list prices and model facts (limits, reasoning, image input): built-in models.json,
+                       lookup, optional refresh
     secret/            Secret type, env:/file:/value:/enc: references; sealed.go (AES-GCM)
     mockllm/           the mock provider (OpenAI, Anthropic, Gemini formats)
   db/
@@ -968,6 +969,8 @@ tiny-ai-gateway/
   docs/                PRD.md, DESIGN.md, adr/
   learn/               the course, the journal, the research
   website/             the project website: a static Astro site, its own npm package (ADR-0020)
+  integrations/pi/     the pi coding agent extension, TypeScript, its own npm package (ADR-0041); the root
+                       package.json only points `pi install git:...` at it
   gateway.example.yaml  an example to import with `config import`
   examples/lab.yaml  the mock-provider lab that `make lab` runs (learn/00)
   Dockerfile  Makefile  AGENTS.md  CONTRIBUTING.md

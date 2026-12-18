@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/pricing"
 )
 
 // Tests for what an app developer sees through an SDK: names, headers and
@@ -363,5 +365,66 @@ func TestClientErrorsSpeakTheClientsTerms(t *testing.T) {
 	resp, b := g.do(t, "POST", "/v1/chat/completions", k, chatBody(strings.Repeat("x", 2000), false))
 	if resp.StatusCode != 413 || !strings.Contains(b, "the limit for this key is 1 KiB") {
 		t.Errorf("413: %d %s", resp.StatusCode, b)
+	}
+}
+
+// GET /v1/models describes each name from its route and the pricing
+// catalog, so clients such as pi can fill in a model picker (ADR-0041).
+func TestModelsCarryFacts(t *testing.T) {
+	g := newGateway(t)
+	tb, err := pricing.Parse([]byte(`{
+	  "oai": {"models": {
+	    "mock_tokens5":  {"cost": {"input": 9, "output": 9, "cache_read": 0.5}, "limit": {"context": 200000, "output": 64000},
+	                      "reasoning": true, "modalities": {"input": ["text", "image"]}},
+	    "mock_fail503":  {"cost": {"input": 1, "output": 1}, "limit": {"context": 100000, "output": 8000}, "reasoning": true},
+	    "mock_tokens1":  {"cost": {"input": 1, "output": 1}, "modalities": {"input": ["text", "image"]}}
+	  }},
+	  "ant": {"models": {"mock_tokens4": {"cost": {"input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75},
+	                     "limit": {"context": 1000000, "output": 128000}, "reasoning": true}}}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.s.prices = pricing.NewCatalog()
+	g.s.prices.Set(tb)
+	_, b := g.do(t, "GET", "/v1/models", g.key, "")
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+			facts
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(b), &out); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]facts{}
+	for _, d := range out.Data {
+		got[d.ID] = d.facts
+	}
+	yes, no := true, false
+	want := map[string]facts{
+		// The configured price wins; the cache prices it left out come
+		// from the catalog (whose cache write defaults to its input price).
+		"fast": {Format: "openai", Upstream: "oai/mock_tokens5", ContextLength: 200000, MaxOutputTokens: 64000,
+			Reasoning: &yes, InputModalities: []string{"text", "image"}, Pricing: &factsPrice{1, 2, 0.5, 9}},
+		"claude": {Format: "anthropic", Upstream: "ant/mock_tokens4", ContextLength: 1000000, MaxOutputTokens: 128000,
+			Reasoning: &yes, InputModalities: []string{"text"}, Pricing: &factsPrice{3, 15, 0.3, 3.75}},
+		// A route takes the smallest limits of every model it may use,
+		// and images only if all of them read images.
+		"resilient": {Format: "openai", Upstream: "oai/mock_fail503", ContextLength: 100000, MaxOutputTokens: 8000,
+			Reasoning: &yes, InputModalities: []string{"text"}, Pricing: &factsPrice{1, 1, 1, 1}},
+		// The configuration said no images, so there are none.
+		"textonly": {Format: "openai", Upstream: "oai/mock_tokens1", Reasoning: &no, InputModalities: []string{"text"},
+			Pricing: &factsPrice{1, 1, 1, 1}},
+		// Not in the catalog: only where it goes is known.
+		"oai/mock": {Format: "openai", Upstream: "oai/mock"},
+		"ant/mock": {Format: "anthropic", Upstream: "ant/mock"},
+	}
+	for id, w := range want {
+		if !reflect.DeepEqual(got[id], w) {
+			gj, _ := json.Marshal(got[id])
+			wj, _ := json.Marshal(w)
+			t.Errorf("%s:\n got %s\nwant %s", id, gj, wj)
+		}
 	}
 }

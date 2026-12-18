@@ -1,0 +1,9 @@
+{
+  "name": "tiny-ai-gateway",
+  "private": true,
+  "description": "Lets `pi install git:github.com/AshikNesin/tiny-ai-gateway` find the pi extension in integrations/pi. The gateway itself is Go; see README.md.",
+  "keywords": ["pi-package"],
+  "pi": {
+    "extensions": ["./integrations/pi/index.ts"]
+  }
+}

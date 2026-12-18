@@ -195,6 +195,26 @@ curl -s http://localhost:8080/v1/chat/completions \
   -d '{"model":"anthropic/claude-sonnet-4-5","messages":[{"role":"user","content":"Say hi"}]}'
 ```
 
+### pi
+
+The [pi](https://pi.dev) coding agent gets an extension that registers the
+gateway as a provider. Every model your key may use shows up in pi's
+`/model` picker, with its context window, output limit, thinking levels,
+image input and price taken from the gateway, so pi's session cost matches
+the gateway's request log.
+
+```bash
+pi install git:github.com/AshikNesin/tiny-ai-gateway
+export TINY_AIGW_BASE_URL=http://localhost:8080
+export TINY_AIGW_API_KEY=tgw_...
+pi --model tiny-ai-gateway/anthropic/claude-sonnet-4-5
+```
+
+Instead of the two variables, you can run `/login tiny-ai-gateway` inside
+pi. Claude models go through `/v1/messages` (prompt caching and thinking as
+with pi's own Anthropic provider); the rest through `/v1/chat/completions`.
+See [integrations/pi/README.md](integrations/pi/README.md).
+
 ### Other agents
 
 The Connect page on the admin site has step-by-step setups, filled in with

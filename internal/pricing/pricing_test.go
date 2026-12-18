@@ -10,7 +10,8 @@ import (
 
 const sample = `{
   "anthropic": {"id": "anthropic", "models": {
-    "claude-haiku-4-5": {"name": "Haiku", "cost": {"input": 1, "output": 5, "cache_read": 0.1, "cache_write": 1.25}},
+    "claude-haiku-4-5": {"name": "Haiku", "cost": {"input": 1, "output": 5, "cache_read": 0.1, "cache_write": 1.25},
+      "reasoning": true, "modalities": {"input": ["text", "image", "pdf"]}, "limit": {"context": 200000, "output": 64000}},
     "no-price": {"name": "x"}
   }},
   "google": {"models": {"gemini-x": {"cost": {"input": 0.3, "output": 2.5}}}},
@@ -54,6 +55,23 @@ func TestLookup(t *testing.T) {
 	}
 }
 
+func TestInfo(t *testing.T) {
+	tb, _ := Parse([]byte(sample))
+	want := Info{Context: 200000, Output: 64000, Reasoning: true, Image: true}
+	for _, m := range []string{"claude-haiku-4-5", "claude-haiku-4-5-20251001"} {
+		if in, ok := tb.Info("anthropic", m); !ok || in != want {
+			t.Errorf("%s: %+v %v", m, in, ok)
+		}
+	}
+	// Known but without facts: every field unknown.
+	if in, ok := tb.Info("gemini", "gemini-x"); !ok || in != (Info{}) {
+		t.Errorf("gemini-x: %+v %v", in, ok)
+	}
+	if _, ok := tb.Info("anthropic", "no-price"); ok {
+		t.Error("a model with no price has no info either")
+	}
+}
+
 func TestEncodeRoundTrip(t *testing.T) {
 	tb, _ := Parse([]byte(sample))
 	again, err := Parse(tb.Encode())
@@ -61,8 +79,8 @@ func TestEncodeRoundTrip(t *testing.T) {
 		t.Fatalf("%v\n%s", err, tb.Encode())
 	}
 	for k, p := range tb.prices {
-		if again.prices[k] != p {
-			t.Fatalf("%s: %+v != %+v", k, again.prices[k], p)
+		if again.prices[k] != p || again.info[k] != tb.info[k] {
+			t.Fatalf("%s: %+v %+v != %+v %+v", k, again.prices[k], again.info[k], p, tb.info[k])
 		}
 	}
 }
