@@ -1322,6 +1322,11 @@ accept the repository's older `TINY_AIGW_KEY`/`TINY_AIGW_URL`.
   gateway needs two (the root for Anthropic's client, `/v1` for OpenAI's),
   so the URL travels in the credential's `env` and each request sets its
   model's URL from it.
+- pi gives extensions only five pi-ai entry points (the root, `/compat`,
+  `/models`, `/oauth`, `/providers/all`). The first version imported
+  `@earendil-works/pi-ai/api/*.lazy`, which loaded from the checkout (its
+  dev `node_modules` had them) and failed once installed from git. The
+  end-to-end runs now use a checkout with `node_modules` moved away.
 - `pi auth login` does not load extensions; only `/login` inside pi reaches
   an extension provider. And pi's "default model after login" is a fixed
   table, so an extension provider always gets "no default model is
@@ -1335,7 +1340,10 @@ adaptive` + `output_config.effort` on `/v1/messages`; `reasoning_effort` +
 `include_reasoning` on chat), and a scripted upstream that streams thinking
 and a `read` tool call: the tool ran, the signed thinking block went back
 on the next turn, and pi's cost equalled the gateway's recorded cost on
-both paths. Not checked against real providers (no keys used).
+both paths. `pi install` from a checkout and from GitHub over SSH (the
+repository is private, so the HTTPS `git:github.com/...` form needs git
+credentials for github.com). Not checked against real providers (no keys
+used).
 
 **Next:** if the gateway grows OpenAI's Responses API, send OpenAI models
 through it, as pi does natively.
