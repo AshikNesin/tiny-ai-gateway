@@ -1271,3 +1271,71 @@ convenient when the payload is someone's prompt.
 
 **Next:** the admin page cannot yet edit `passthrough:` aliases (journal
 item (c) above); with the fallback gone, that matters more.
+
+## 2026-12-18: a pi extension, and model facts on /v1/models
+
+**Asked:** a first-class extension for the pi coding agent that registers the
+gateway as a provider: every model in pi's picker, with streaming, tool
+calls, thinking and usage/cost working as with a built-in provider; config
+by pi's own mechanisms; metadata from the gateway, adding a field to the
+gateway where it lacked one; installable from this repository; tests and an
+end-to-end check with pi.
+
+**Done:**
+- `GET /v1/models` entries carry **model facts** (glossary): `format`,
+  `upstream`, `context_length`, `max_output_tokens`, `reasoning`,
+  `input_modalities`, `pricing`, each left out when unknown
+  (`internal/server/models.go`, `facts`). A route takes the smallest limits
+  of every target and fallback.
+- `internal/pricing` keeps `Info` (limits, reasoning, image input) next to
+  each price. `models.json` gained those fields from today's models.dev
+  for 9442 of its 9667 models (0.95 MB to 1.75 MB); its prices are exactly
+  the ones committed on 2026-12-13. A plain `make prices` would also have
+  dropped 196 models models.dev no longer lists (`openai/gpt-5` among
+  them, still callable and now unpriced) and repriced 297: that refresh
+  is its own decision, not part of this change.
+- `integrations/pi/`: the extension. `gateway.ts` (config, list, mapping;
+  no pi code, tested with `node --test`), `index.ts` (a native pi provider:
+  `/login`, `refreshModels`, streams through pi's Anthropic and OpenAI
+  clients), README. A root `package.json` lets
+  `pi install git:github.com/AshikNesin/tiny-ai-gateway` find it.
+- The Connect page's Pi recipe now installs the extension instead of a
+  hand-written `models.json`.
+- learn/15-coding-agents.md, five glossary terms, DESIGN.md (API surface,
+  code layout), README section.
+
+**Decisions:** ADR-0041. Facts go on the existing list (extra JSON fields
+break no OpenAI client) rather than a new endpoint; Anthropic-format models
+use `/v1/messages` so caching and thinking signatures survive; pi's own
+catalog fills protocol details (adaptive thinking, thinking levels) while
+the gateway's facts win on limits and price; env names follow pi's
+`<PROVIDER>_API_KEY` shape (`TINY_AIGW_API_KEY`, `TINY_AIGW_BASE_URL`) and
+accept the repository's older `TINY_AIGW_KEY`/`TINY_AIGW_URL`.
+
+**Learned:**
+- pi refreshes provider catalogs from the network only in interactive and
+  RPC mode; `pi -p` and `--list-models` read the stored copy. A dynamic
+  provider that relies only on pi's refresh shows a stale list forever in
+  scripts, so the extension refreshes at startup when its copy is missing,
+  old or from another URL.
+- An auth result's `baseUrl` replaces every model's own base URL in pi. The
+  gateway needs two (the root for Anthropic's client, `/v1` for OpenAI's),
+  so the URL travels in the credential's `env` and each request sets its
+  model's URL from it.
+- `pi auth login` does not load extensions; only `/login` inside pi reaches
+  an extension provider. And pi's "default model after login" is a fixed
+  table, so an extension provider always gets "no default model is
+  configured" after `/login`.
+
+**Checked:** `make test`; `npm test` and `npm run typecheck` in
+`integrations/pi`; `pnpm --dir web typecheck` and `make web`. End to end
+with pi 1.10.0 against a local gateway: `pi --list-models`, `pi -p` on both
+paths, `/login` driven in the real TUI, thinking requests (`thinking:
+adaptive` + `output_config.effort` on `/v1/messages`; `reasoning_effort` +
+`include_reasoning` on chat), and a scripted upstream that streams thinking
+and a `read` tool call: the tool ran, the signed thinking block went back
+on the next turn, and pi's cost equalled the gateway's recorded cost on
+both paths. Not checked against real providers (no keys used).
+
+**Next:** if the gateway grows OpenAI's Responses API, send OpenAI models
+through it, as pi does natively.

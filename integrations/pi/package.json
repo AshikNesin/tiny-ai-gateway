@@ -1,0 +1,30 @@
+{
+  "name": "pi-tiny-ai-gateway",
+  "version": "0.1.0",
+  "description": "Use tiny-ai-gateway as a provider in the pi coding agent: every model your virtual key may use, in pi's model picker.",
+  "type": "module",
+  "keywords": ["pi-package", "pi-extension", "tiny-ai-gateway", "llm-gateway"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AshikNesin/tiny-ai-gateway.git",
+    "directory": "integrations/pi"
+  },
+  "files": ["index.ts", "gateway.ts", "README.md"],
+  "pi": {
+    "extensions": ["./index.ts"]
+  },
+  "scripts": {
+    "test": "node --test",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

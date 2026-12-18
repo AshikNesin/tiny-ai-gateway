@@ -28,6 +28,7 @@ appears in a chapter.
 | Circuit breaker | A switch that stops sending traffic to a deployment that keeps failing | 07 |
 | Client format | The wire format a client speaks on the unified API: OpenAI Chat Completions or Anthropic Messages | 04 |
 | Client-side routing | The page's own program choosing what to show from the address bar, so the server answers every page path with the same HTML | 14 |
+| Coding agent | A program that calls a model in a loop, running the tools the model asks for (read a file, run a command) until it answers; pi, Claude Code, OpenCode | 15 |
 | Commit point | The moment the first response byte goes to the client; no retries after it | 07 |
 | Compare-and-swap | Store a new value only if the old one is unchanged since you read it | 08 |
 | Component | In React, a function that takes values and returns what to show; pages are built from them | 14 |
@@ -47,6 +48,7 @@ appears in a chapter.
 | Deployment | One concrete target: provider, upstream model and key | 07 |
 | Deployment id | A deployment's stable name, model plus key index (`sonnet#0`); breakers are kept by it, cooldowns by the key's id (`anthropic#0`) | 07 |
 | DNS rebinding | A hostname that resolves to a safe address when checked and an internal one when used | 12 |
+| Dynamic catalog | A model list an agent fetches from a service at run time and caches, instead of one shipped inside the agent | 15 |
 | Edge | The client-facing side of the gateway; an edge encoder writes one client format | 04 |
 | Fail open | Keep doing the main job when a supporting system breaks | 10 |
 | Fallback | Moving a request to a different route after its route is exhausted | 07 |
@@ -69,6 +71,7 @@ appears in a chapter.
 | List price | The price per token a provider publishes for everyone; the actual charge can differ (discounts, long-context rates) | 09 |
 | Log explorer | A page for narrowing a large list of events (time window, search) and opening one to read it in full; the Requests page is one | 14 |
 | Master key | The secret (`TINY_AIGW_SECRET_KEY`) that encrypts stored provider keys; required to start, never stored itself | 12 |
+| Model facts | What `GET /v1/models` says about a name besides its id: format, upstream, limits, reasoning, image input, price | 15 |
 | Model list endpoint | A provider's GET that lists the model ids a key may call (`/models`, `/v1/models`, `/v1beta/models`) | 14 |
 | Mock (`mockllm`) | A fake provider with controllable timing and failures | 11 |
 | models.dev | An open catalog of AI providers and models with their list prices; the gateway's fallback price source | 09 |
@@ -82,6 +85,7 @@ appears in a chapter.
 | Passthrough | Forwarding a provider-native request with only auth replaced | 04 |
 | Passthrough alias | A path name in `/{name}/...` that `passthrough:` points at another provider, such as `openai: ollama`; without one, a path name means only the provider with that name | 04 |
 | Off provider | A built-in provider that is not on (key variable not set, or turned off on the admin page); names that use it get the reason instead of "unknown provider" (`Snapshot.Off`) | 05 |
+| pi | An open-source coding agent whose providers are extensions; `integrations/pi/` makes the gateway one | 15 |
 | Playground | The admin page that sends a hand-written conversation to a model and shows the answer as it streams | 14 |
 | Percentile | The value below which a share of the measurements fall: half are below the median (p50), 95 in 100 below p95 | 14 |
 | Price source | Where a request's cost came from: `config`, `provider`, `models.dev` or `none` | 09 |
@@ -106,6 +110,7 @@ appears in a chapter.
 | StripPrefix | Go's `http.StripPrefix`: cuts a path prefix off a request before passing it to the inner handler | 14 |
 | TAT | Theoretical arrival time: the single timestamp GCRA stores | 08 |
 | Term | One word of a query, read: a field, an operator, a value, and whether it is negated | 14 |
+| Thinking level | How hard a reasoning model thinks, as an agent names it (off, low, medium, high...); mapped to each API's own spelling (`reasoning_effort`, Anthropic's effort) | 15 |
 | Token bucket | A rate limiter: tokens drip in at a steady rate; requests take them out | 08 |
 | Token | A piece of text as a model counts it; the unit of billing | 09 |
 | TPM, RPM | Tokens per minute, requests per minute | 08 |
