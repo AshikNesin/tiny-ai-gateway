@@ -1,6 +1,7 @@
 // Command pricegen rebuilds the price list built into the gateway
 // (internal/pricing/models.json) from models.dev. Run it with
-// `make prices` and commit the result.
+// `make prices` and commit the result. A model models.dev no longer
+// lists keeps the price it had in the file being replaced (ADR-0042).
 //
 //	pricegen                      download from models.dev
 //	pricegen -in api.json         read a file downloaded before
@@ -45,9 +46,19 @@ func run(url, in, out string) error {
 	if err != nil {
 		return err
 	}
+	kept := 0
+	if data, err := os.ReadFile(out); err == nil {
+		old, err := pricing.Parse(data)
+		if err != nil {
+			return fmt.Errorf("%s: %w", out, err)
+		}
+		kept = t.Keep(old)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	if err := os.WriteFile(out, t.Encode(), 0o644); err != nil {
 		return err
 	}
-	fmt.Printf("wrote %d prices to %s\n", t.Len(), out)
+	fmt.Printf("wrote %d prices to %s (%d kept from the old file: models.dev no longer lists them)\n", t.Len(), out, kept)
 	return nil
 }

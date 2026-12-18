@@ -1347,3 +1347,33 @@ used).
 
 **Next:** if the gateway grows OpenAI's Responses API, send OpenAI models
 through it, as pi does natively.
+
+## 2026-12-18: refresh the built-in prices, and keep retired models' prices
+
+**Done:** ran `make prices` against today's models.dev catalog. It adds 332
+models and changes 297 prices; most of the changes are on aggregators
+(OpenRouter, nano-gpt and the like), and none are on `openai`, `anthropic`
+or `google`. It also dropped 196 models, among them OpenAI's `gpt-5`,
+`gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3` and `o3-pro`. `TestCheckNotes`
+caught it: its `gpt` model (`openai/gpt-5`) had become unpriced.
+
+**Why it matters:** a model with no price is recorded as $0, and a budget
+cannot stop it. Providers keep serving retired models for months, so a
+refresh that drops them makes costs wrong for exactly the models people
+still use. The background `-pricing-refresh` had the same flaw.
+
+**Changed:** `Table.Keep(old)` copies the models a new table lacks from the
+old one. `cmd/pricegen` keeps what the `models.json` it replaces priced;
+`Catalog.Refresh` keeps what the running table priced (ADR-0042). The
+refresh now has 9999 models: 196 of them kept.
+
+**Learned:** an outside catalog describes what is on sale today, not what
+is still running. Anything built from it that has to stay correct for
+existing traffic should merge new data in, not replace the old.
+
+**Checked:** `make test` (with the refreshed `models.json`, `TestCheckNotes`
+passes unchanged), `go test -race ./internal/pricing`, new tests for `Keep`
+and for a refresh that must not drop built-in prices.
+
+**Next:** nothing pressing. If `models.json` grows enough to matter, prune
+kept prices that no configuration has used in a long time.

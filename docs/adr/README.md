@@ -56,6 +56,7 @@ Rules:
 | [0039](0039-pick-models-from-the-provider.md) | New models are picked from the provider's own list | Accepted |
 | [0040](0040-check-provider-keys-by-listing-models.md) | A provider's key is checked by listing its models; key allowlists are picked | Accepted |
 | [0041](0041-pi-extension.md) | A pi extension in this repository, fed by facts on GET /v1/models | Accepted |
+| [0042](0042-keep-retired-model-prices.md) | A price refresh never drops a model: retired models keep their last price | Accepted |
 
 0006 and 0012 were "Proposed" until the owner accepted the recommended
 answers to the PRD's open questions on 2026-12-06.

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 const sample = `{
@@ -108,6 +109,55 @@ func TestCatalogDownload(t *testing.T) {
 	c.Set(tb)
 	if _, ok := c.Lookup("google", "gemini-x"); !ok || c.Len() != 3 {
 		t.Fatal("the downloaded table did not replace the built-in one")
+	}
+
+	// Refresh keeps what the current table prices and the download drops.
+	ctx, cancel := context.WithCancel(context.Background())
+	c = NewCatalog()
+	done := make(chan struct{})
+	go func() { c.Refresh(ctx, srv.URL, time.Hour); close(done) }()
+	for range 500 {
+		if _, ok := c.Lookup("google", "gemini-x"); ok {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if _, ok := c.Lookup("google", "gemini-x"); !ok {
+		t.Fatal("the refresh did not load the download")
+	}
+	if c.Len() < Builtin().Len() {
+		t.Errorf("after a refresh %d models, the built-in table had %d: a refresh must not drop prices", c.Len(), Builtin().Len())
+	}
+}
+
+// A model the new catalog drops keeps its old price and facts; a model
+// both list takes the new price.
+func TestKeep(t *testing.T) {
+	old, err := Parse([]byte(`{"openai": {"models": {
+		"gpt-old": {"cost": {"input": 1, "output": 2}, "limit": {"context": 100, "output": 10}},
+		"gpt-both": {"cost": {"input": 1, "output": 2}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := Parse([]byte(`{"openai": {"models": {
+		"gpt-both": {"cost": {"input": 3, "output": 4}},
+		"gpt-new": {"cost": {"input": 5, "output": 6}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := fresh.Keep(old); n != 1 || fresh.Len() != 3 {
+		t.Fatalf("kept %d, now %d models; want 1 and 3", n, fresh.Len())
+	}
+	if p, ok := fresh.Lookup("openai", "gpt-old"); !ok || p.Input != 1 {
+		t.Errorf("gpt-old: %+v %v, want its old price", p, ok)
+	}
+	if i, ok := fresh.Info("openai", "gpt-old"); !ok || i.Context != 100 {
+		t.Errorf("gpt-old info: %+v %v", i, ok)
+	}
+	if p, _ := fresh.Lookup("openai", "gpt-both"); p.Input != 3 {
+		t.Errorf("gpt-both: %+v, want the new price", p)
 	}
 }
 
