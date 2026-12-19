@@ -1,6 +1,6 @@
 # 02. LLM APIs
 
-*Status: built (`internal/provider`).*
+*Status: built (`internal/llm`).*
 
 ## The problem
 
@@ -107,9 +107,9 @@ current documentation and record real responses as fixtures (chapter 13).
 
 ## In this codebase
 
-- `internal/provider/openai.go`, `anthropic.go`, `gemini.go`: one file per
+- `internal/llm/openai.go`, `anthropic.go`, `gemini.go`: one file per
   dialect, each implementing the `Adapter` interface in `provider.go`.
-- `internal/schema`: the common shape they all convert to and from.
+- `internal/llm`: the common shape they all convert to and from.
 - `internal/mockllm`: a fake server that speaks all three dialects. Reading
   it is a compact tour of the three wire formats.
 - Decision: [ADR-0004](../docs/adr/0004-canonical-schema.md).

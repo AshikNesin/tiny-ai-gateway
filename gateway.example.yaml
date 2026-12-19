@@ -77,3 +77,15 @@ defaults:
 # OpenAI-style native calls go to Ollama instead:
 # passthrough:
 #   openai: ollama
+
+# Join your tailnet as its own machine and let your own machines call without
+# a key (ADR-0044, ADR-0045). Also editable on Settings > Tailnet;
+# TINY_AIGW_TAILSCALE=1 forces the node on. Keyless calls run as the caller
+# "Tailnet", with these limits (blank = the defaults above).
+# tailnet:
+#   enabled: true
+#   keyless: true
+#   allow: [100.64.0.0/10]     # IPs or CIDR prefixes; empty = every machine
+#   deny: [100.101.102.103]    # wins over allow
+#   models: [smart, fast]      # empty = every model
+#   budget_usd_month: 20

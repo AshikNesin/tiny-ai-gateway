@@ -97,6 +97,24 @@ You will see these two words often.
 In this project both live in one process, but the code keeps them apart: the
 control plane builds a snapshot, the data plane only reads it.
 
+## Where things live
+
+The Go code is four packages under `internal/`
+([ADR-0048](../docs/adr/0048-four-packages.md)), plus the binaries in
+`cmd/`:
+
+| Package | What it holds | Imports |
+|---|---|---|
+| `internal/llm` | The wire formats and the adapters: one OpenAI, Anthropic and Gemini request or stream into the common shape and back (chapters 02 to 04), the outbound HTTP client. | nothing of ours |
+| `internal/store` | SQLite: migrations, keys, config, the request log, spend (chapter 09). | nothing of ours |
+| `internal/gateway` | Everything else on the request path and the admin side: auth, routing, retries and pausing, limits, the recorder, the admin API, the tailnet caller. | `llm`, `store`, `pricing`, and `web` for the built admin UI |
+| `internal/tailnet` | The optional tsnet node (chapter 12). | `gateway` |
+
+`internal/pricing` (the models.dev price table) and `internal/mockllm` (the
+fake provider for tests and the lab) sit to the side. Before 2026-12-19 the
+same code was split over seventeen packages; the chapters' "In this
+codebase" bullets name the files as they are now.
+
 ## Try it
 
 First look at the raw thing the gateway forwards. Replace the key and run:
@@ -151,6 +169,7 @@ The mock's behaviour is chosen by the model name (see `internal/mockllm`):
 2. Why is added average latency not the main risk of a gateway? What are the
    real risks?
 3. What is the difference between the data plane and the control plane?
+   Which of the four packages holds each?
 4. A gateway forwards a streaming answer, and the provider fails after ten
    tokens. Why can the gateway not quietly retry?
 

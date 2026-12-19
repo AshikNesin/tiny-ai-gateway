@@ -1,6 +1,6 @@
 # 0009. Retries only before the commit point; breakers per deployment
 
-- Status: Accepted
+- Status: Accepted; decision 4 superseded and decision 5 amended by 0043
 - Date: 2026-12-06
 - Learn: [07 Reliability](../../learn/07-reliability.md)
 

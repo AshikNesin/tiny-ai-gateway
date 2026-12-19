@@ -20,7 +20,7 @@ compare exactly.
 One test case is a folder:
 
 ```
-internal/provider/anthropic/testdata/tool_call_streaming/
+internal/llm/testdata/anthropic/testdata/tool_call_streaming/
   in.openai.json        what the client sent
   want.upstream.json    exactly what we must send to Anthropic
   upstream.sse          what Anthropic really answered (recorded)
@@ -88,7 +88,7 @@ whether a retry occurs, what the client receives, what the log says.
 
 ### Small tests still matter
 
-GCRA, the breaker and backoff are pure logic with numbers in and decisions
+GCRA, pausing and backoff are pure logic with numbers in and decisions
 out. Table-driven unit tests with a fake clock cover them completely. Write
 the table from the worked example in the chapter before writing the code.
 
@@ -96,17 +96,17 @@ the table from the worked example in the chapter before writing the code.
 
 | Test | Where |
 | --- | --- |
-| Unit tests per package | `internal/*/..._test.go`, `db/db_test.go` |
-| Fuzz: the chunking property | `FuzzChunking` in `internal/sse/reader_test.go` |
-| Adapter translation, both directions | `internal/provider/provider_test.go` |
-| End to end: real server, real HTTP, mock provider | `internal/server/server_test.go` |
+| Unit tests per package | `internal/*/..._test.go`, `internal/store/store_test.go` |
+| Fuzz: the chunking property | `FuzzChunking` in `internal/llm/sse_test.go` |
+| Adapter translation, both directions | `internal/llm/provider_test.go` |
+| End to end: real server, real HTTP, mock provider | `internal/gateway/server_test.go` |
 | Chaos: 503, 429, stalls, cut streams, client cancels | the same file, using `internal/mockllm` |
 | Load | `cmd/loadgen` against `cmd/mockllm` |
 | Not yet: golden files from recorded provider traffic, official SDK suites | |
 
 ## Try it
 
-Run `go test -fuzz=FuzzChunking ./internal/sse` for ten minutes. If it finds
+Run `go test -fuzz=FuzzChunking ./internal/llm` for ten minutes. If it finds
 a failing input, Go saves it under `testdata/fuzz`, and that file becomes a
 permanent regression test.
 

@@ -1,6 +1,6 @@
 # 03. Streaming and SSE
 
-*Status: built (`internal/sse`, `internal/upstream`, `internal/edge`).*
+*Status: built (`internal/llm`, `internal/llm`, `internal/llm`).*
 
 ## The problem
 
@@ -128,13 +128,13 @@ success.
 
 ## In this codebase
 
-- `internal/sse/reader.go`: the incremental reader. `reader_test.go` has the
+- `internal/llm/sse.go`: the incremental reader. `reader_test.go` has the
   one-byte-at-a-time test and `FuzzChunking`.
-- `internal/upstream/watch.go`: the three timeouts (headers, idle, total),
+- `internal/llm/watch.go`: the three timeouts (headers, idle, total),
   each cancelling the request with its own cause.
-- `internal/edge/response.go`: `StreamEncoder` turns canonical events into
+- `internal/llm/openai_response.go`: `StreamEncoder` turns canonical events into
   OpenAI chunks; it builds the constant start of each chunk once.
-- `internal/server/unified.go`, `tryChat`: the commit point. Nothing is
+- `internal/gateway/unified.go`, `tryChat`: the commit point. Nothing is
   written to the client until the first event arrives, so failures before
   it can be retried.
 - `internal/mockllm`: streams with adjustable delays, stalls and truncation.
@@ -155,7 +155,7 @@ Using the lab from [chapter 00](00-start-here.md#try-it):
 3. Try `mock/mock_stall3_tokens10`: three tokens, then silence. After the idle
    timeout (90 s by default; set `timeouts: {idle: 2s}` on the provider to
    wait less) the stream ends with an error event.
-4. Run `go test -run TestReader -v ./internal/sse`. Read the one-byte-reads
+4. Run `go test -run TestReader -v ./internal/llm`. Read the one-byte-reads
    case and convince yourself it covers every way TCP can split a stream.
 
 ## Check yourself

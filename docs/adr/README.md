@@ -23,11 +23,11 @@ Rules:
 | [0006](0006-config-and-snapshot.md) | YAML for topology, SQLite for runtime state, one immutable snapshot | Accepted; decision 1 superseded by 0021 |
 | [0007](0007-virtual-keys.md) | Virtual keys are prefixed, random and stored as SHA-256 | Accepted |
 | [0008](0008-streaming-loop-and-sse-parser.md) | Hand-written SSE parser and a single-loop stream | Accepted |
-| [0009](0009-retries-and-breakers.md) | Retries only before the commit point; breakers per deployment | Accepted |
+| [0009](0009-retries-and-breakers.md) | Retries only before the commit point; breakers per deployment | Accepted; decision 4 superseded and 5 amended by 0043 |
 | [0010](0010-rate-limiting.md) | In-memory GCRA with reserve-then-settle | Accepted |
 | [0011](0011-non-blocking-observability.md) | Logging and usage never block a request | Accepted |
 | [0012](0012-v1-scope-cuts.md) | Scope cuts for v1 | Accepted |
-| [0013](0013-dependency-policy.md) | Standard library first; three allowed dependencies | Accepted |
+| [0013](0013-dependency-policy.md) | Standard library first; three allowed dependencies | Accepted (amended by 0044) |
 | [0014](0014-two-listeners.md) | Separate data and admin listeners | Superseded by 0026 |
 | [0015](0015-learn-and-adrs-are-part-of-done.md) | A `learn/` chapter and ADRs are part of every milestone | Accepted |
 | [0016](0016-hand-written-sql.md) | Hand-written SQL instead of sqlc | Accepted |
@@ -49,9 +49,9 @@ Rules:
 | [0032](0032-store-whole-bodies.md) | Store bodies whole: the request always, the response up to 32 MiB | Accepted (amends 0028) |
 | [0033](0033-request-detail-slide-over.md) | A request opens in a panel that slides in from the right | Accepted (amends 0031) |
 | [0034](0034-compress-stored-bodies.md) | Compress stored bodies with gzip, on the writer | Accepted |
-| [0035](0035-playground.md) | A playground on the admin page, running as its own identity | Accepted |
+| [0035](0035-playground.md) | A playground on the admin page, running as its own identity | Superseded by 0047 |
 | [0036](0036-top-bar-and-settings.md) | A top bar with two pages; everything else under Settings | Accepted |
-| [0037](0037-one-way-in-to-shared-rules.md) | Shared rules live in the package that owns them, not in main or the HTTP layer | Accepted |
+| [0037](0037-one-way-in-to-shared-rules.md) | Shared rules live in the package that owns them, not in main or the HTTP layer | Accepted (amended by 0048) |
 | [0038](0038-edit-keys-in-place.md) | A key's settings can be edited in place; its allowlist is checked against the providers | Accepted |
 | [0039](0039-pick-models-from-the-provider.md) | New models are picked from the provider's own list | Accepted |
 | [0040](0040-check-provider-keys-by-listing-models.md) | A provider's key is checked by listing its models; key allowlists are picked | Accepted |
@@ -60,3 +60,9 @@ Rules:
 
 0006 and 0012 were "Proposed" until the owner accepted the recommended
 answers to the PRD's open questions on 2026-12-06.
+| [0043](0043-no-retry-budget.md) | No retry budget; a deployment pauses after five failures in a row | Accepted (supersedes decision 4 of 0009, amends 5) |
+| [0044](0044-embedded-tailnet-node.md) | Join the tailnet with an embedded tsnet node | Accepted (amends 0013) |
+| [0045](0045-keyless-tailnet-caller.md) | The tailnet's own machines may call without a key, as the caller "Tailnet" | Accepted |
+| [0046](0046-app-name-header.md) | Clients may name themselves with X-App-Name | Accepted |
+| [0047](0047-remove-the-playground.md) | Remove the playground | Accepted (supersedes 0035) |
+| [0048](0048-four-packages.md) | Four packages: llm, store, gateway, tailnet | Accepted (amends 0037) |

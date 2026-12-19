@@ -1,6 +1,6 @@
 # 08. Rate limiting: token buckets, GCRA, reserve-then-settle
 
-*Status: built (`internal/limits`).*
+*Status: built (`internal/gateway`).*
 
 ## The problem
 
@@ -128,10 +128,10 @@ For one operator, these are fine. They are written down in
 
 ## In this codebase
 
-- `internal/limits/limits.go`: `GCRA` (one atomic number per bucket, updated
-  with compare-and-swap), `KeyState` (requests, tokens, in-flight count and
-  spend per key), `EstimateTokens`.
-- `internal/server/call.go`, `admit`: the order of checks (budget,
+- `internal/gateway/limits.go`: `gcra` (one atomic number per bucket, updated
+  with compare-and-swap), `meter` (requests, tokens, in-flight count and
+  spend per caller: a key, or the Tailnet caller), `estimateTokens`.
+- `internal/gateway/call.go`, `admit`: the order of checks (budget,
   concurrency, requests, tokens) and undoing earlier steps when a later one
   refuses. `finish` settles the token reservation with the real count.
 - A simplification: the burst `B` is always the whole per-minute limit, so a
@@ -145,7 +145,7 @@ For one operator, these are fine. They are written down in
 
 Work the table by hand for a limit of 120 per minute with burst 5. What is
 `T`? What is `window`? Send 6 requests at t = 0: which is refused, and what is
-its retry-after? Then read `TestGCRA` in `internal/limits/limits_test.go` and
+its retry-after? Then read `TestGCRA` in `internal/gateway/limits_test.go` and
 add a case with your numbers (remember the code's burst is the full limit).
 
 With the lab: create a key with `-rpm 3` and send five quick requests. The

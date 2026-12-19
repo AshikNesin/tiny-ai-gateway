@@ -1,6 +1,6 @@
 # 01. HTTP and proxies
 
-*Status: built (`internal/server`, `internal/upstream`).*
+*Status: built (`internal/gateway`, `internal/llm`).*
 
 ## The problem
 
@@ -104,15 +104,15 @@ streams. Per-write deadlines do that job safely.
 
 ## In this codebase
 
-- `internal/server/server.go`: the gateway's one route table, in release-hub's
+- `internal/gateway/server.go`: the gateway's one route table, in release-hub's
   style (`http.ServeMux` with patterns like `"POST /v1/chat/completions"` and
   `"/{provider}/{path...}"`). `/admin/` is handed to the admin table in
   `admin.go` through `http.StripPrefix` (ADR-0026).
 - `cmd/tiny-ai-gateway/main.go`: the one `http.Server`. Note what is *not*
   set: `WriteTimeout`, which would cut long streams.
-- `internal/upstream/client.go`: one `http.Client` per provider, with
+- `internal/llm/client.go`: one `http.Client` per provider, with
   `MaxIdleConnsPerHost: 256`, no proxy from the environment, no redirects.
-- `internal/upstream/watch.go`: the request timeouts (chapter 03).
+- `internal/llm/watch.go`: the request timeouts (chapter 03).
 - Decisions: [ADR-0002](../docs/adr/0002-go-and-net-http.md),
   [ADR-0014](../docs/adr/0014-two-listeners.md).
 
@@ -126,7 +126,7 @@ at how many connections the gateway opens to the mock:
 sleep 2; ss -tn state established '( dport = :9999 )' | wc -l
 ```
 
-Now set `MaxIdleConnsPerHost` to 2 in `internal/upstream/client.go`, rebuild,
+Now set `MaxIdleConnsPerHost` to 2 in `internal/llm/client.go`, rebuild,
 and repeat. Count the connections again and compare loadgen's p99. Every
 connection above 2 is closed after use and a new one opened next time.
 

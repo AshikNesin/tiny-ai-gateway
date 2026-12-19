@@ -10,6 +10,8 @@ appears in a chapter.
 | ADR | Architecture decision record: one file per decision, with the alternatives rejected | docs/adr |
 | AES-GCM | A standard way to encrypt data with a key so that any change to the stored result is detected | 12 |
 | Alias | See route | 07 |
+| App name | The `X-App-Name` header a client may send to label its requests; stored in the request log's `app` column (ADR-0046) | 09 |
+| Auth key (Tailscale) | A pre-made credential that lets a new machine join a tailnet without a browser login; given to the gateway as `TS_AUTHKEY` | 12 |
 | Authentication | Proving who a caller is | 06 |
 | Authorization | Deciding what an identified caller may do | 06 |
 | Backoff | Waiting between retries, longer each time | 07 |
@@ -25,7 +27,8 @@ appears in a chapter.
 | BYOK | "Bring your own key": a router such as OpenRouter calls the provider with the caller's own provider key and charges only its fee | 09 |
 | Canonical schema | The single internal shape all requests and responses are converted to and from | 04 |
 | Cardinality | The number of distinct time series a metric creates across its label values | 10 |
-| Circuit breaker | A switch that stops sending traffic to a deployment that keeps failing | 07 |
+| CIDR prefix | A range of IP addresses written as address/bits: `100.64.0.0/10` is every address whose first 10 bits match | 12 |
+| Circuit breaker | A switch that stops sending traffic to a deployment that keeps failing; here, five failures in a row pause the deployment | 07 |
 | Client format | The wire format a client speaks on the unified API: OpenAI Chat Completions or Anthropic Messages | 04 |
 | Client-side routing | The page's own program choosing what to show from the address bar, so the server answers every page path with the same HTML | 14 |
 | Coding agent | A program that calls a model in a loop, running the tools the model asks for (read a file, run a command) until it answers; pi, Claude Code, OpenCode | 15 |
@@ -46,7 +49,7 @@ appears in a chapter.
 | Data plane | The code path every request runs through | 00 |
 | Deep module | A module whose small interface hides a lot of work; its opposite, a shallow module, has an interface about as big as what it does | 05 |
 | Deployment | One concrete target: provider, upstream model and key | 07 |
-| Deployment id | A deployment's stable name, model plus key index (`sonnet#0`); breakers are kept by it, cooldowns by the key's id (`anthropic#0`) | 07 |
+| Deployment id | A deployment's stable name, model plus key index (`sonnet#0`); failure pauses are kept by it, cooldowns by the key's id (`anthropic#0`) | 07 |
 | DNS rebinding | A hostname that resolves to a safe address when checked and an internal one when used | 12 |
 | Dynamic catalog | A model list an agent fetches from a service at run time and caches, instead of one shipped inside the agent | 15 |
 | Edge | The client-facing side of the gateway; an edge encoder writes one client format | 04 |
@@ -62,14 +65,17 @@ appears in a chapter.
 | Golden file | A stored expected output that a test compares against exactly | 13 |
 | Goroutine | A lightweight thread managed by the Go runtime | 01 |
 | gzip | A standard compression format (DEFLATE) in Go's standard library; stored bodies use it | 10 |
-| Half-open | The breaker state after its open period: one probe request is let through to test the deployment | 07 |
+| Half-open | The breaker state after its open period: one probe request is let through to test the deployment; here, the first request after a pause | 07 |
 | Hash | A one-way fingerprint of some bytes | 06 |
 | Hop-by-hop header | A header about one connection, not the message; never forwarded | 01 |
 | HTTP/2 multiplexing | Many independent request streams over one connection | 01 |
 | Immutable | Never modified after it is built | 05 |
 | Jitter | Randomness added to retry delays so clients do not retry in step | 07 |
+| Keyless access | Calls from the owner's own tailnet machines that need no gateway key; they run as the Tailnet caller (ADR-0045) | 06 |
 | List price | The price per token a provider publishes for everyone; the actual charge can differ (discounts, long-context rates) | 09 |
 | Log explorer | A page for narrowing a large list of events (time window, search) and opening one to read it in full; the Requests page is one | 14 |
+| Machine (request log) | The tailnet machine that made a keyless call, kept in the request log's `client` column | 06 |
+| MagicDNS | Tailscale's naming: every machine gets a name under the tailnet's suffix, such as `laptop.tail1234.ts.net` | 12 |
 | Master key | The secret (`TINY_AIGW_SECRET_KEY`) that encrypts stored provider keys; required to start, never stored itself | 12 |
 | Model facts | What `GET /v1/models` says about a name besides its id: format, upstream, limits, reasoning, image input, price | 15 |
 | Model list endpoint | A provider's GET that lists the model ids a key may call (`/models`, `/v1/models`, `/v1beta/models`) | 14 |
@@ -86,7 +92,7 @@ appears in a chapter.
 | Passthrough alias | A path name in `/{name}/...` that `passthrough:` points at another provider, such as `openai: ollama`; without one, a path name means only the provider with that name | 04 |
 | Off provider | A built-in provider that is not on (key variable not set, or turned off on the admin page); names that use it get the reason instead of "unknown provider" (`Snapshot.Off`) | 05 |
 | pi | An open-source coding agent whose providers are extensions; `integrations/pi/` makes the gateway one | 15 |
-| Playground | The admin page that sends a hand-written conversation to a model and shows the answer as it streams | 14 |
+| Playground | A former admin page for chatting with a model; removed in the rewrite (ADR-0047) | 14 |
 | Percentile | The value below which a share of the measurements fall: half are below the median (p50), 95 in 100 below p95 | 14 |
 | Price source | Where a request's cost came from: `config`, `provider`, `models.dev` or `none` | 09 |
 | Provider | A company or server that runs models: OpenAI, Anthropic, Ollama | 02 |
@@ -99,16 +105,19 @@ appears in a chapter.
 | Recursive component | A component that draws itself for each child, one level deeper, until it reaches plain values; how a JSON tree is drawn | 14 |
 | Reserve-then-settle | Charge an estimate at admission; correct it when the real usage is known | 08 |
 | Retired model | A model its provider has replaced and catalogs stop listing, though the provider may serve it for months; the gateway keeps its last known price | 09 |
-| Retry budget | A cap on retries as a share of normal traffic | 07 |
+| Retry budget | A cap on retries as a share of normal traffic; this gateway no longer has one (ADR-0043) | 07 |
 | Reverse proxy | A server that accepts requests on behalf of another and forwards them | 00 |
 | Route | The model name a client asks for; maps to one or more deployments | 07 |
 | RSS | Resident set size: the memory the operating system charges to a process | 11 |
+| Shared-in machine | A machine of another tailnet shared into yours (Tailscale node sharing): it can connect, but it is not yours, so it needs a key | 06 |
 | Single-page app (SPA) | A web UI that loads one HTML page and a program once, then asks the server only for data | 14 |
 | Slide-over | A panel that slides in from the edge of the screen over the page, here to show one request while the list stays usable | 14 |
 | Snapshot | The complete, immutable, compiled configuration requests read | 05 |
 | SSE | Server-Sent Events: a line-based text format for streaming over HTTP | 03 |
 | SSRF | Server-side request forgery: making a server send requests an attacker chooses | 12 |
 | StripPrefix | Go's `http.StripPrefix`: cuts a path prefix off a request before passing it to the inner handler | 14 |
+| Tailnet | A private network of one owner's devices, run by Tailscale; addresses in 100.64.0.0/10, names under `<tailnet>.ts.net` | 12 |
+| Tailnet caller | The built-in identity, id `tailnet`, that keyless tailnet calls run as, with its own models, limits and budget | 06 |
 | TAT | Theoretical arrival time: the single timestamp GCRA stores | 08 |
 | Term | One word of a query, read: a field, an operator, a value, and whether it is negated | 14 |
 | Thinking level | How hard a reasoning model thinks, as an agent names it (off, low, medium, high...); mapped to each API's own spelling (`reasoning_effort`, Anthropic's effort) | 15 |
@@ -117,6 +126,7 @@ appears in a chapter.
 | TPM, RPM | Tokens per minute, requests per minute | 08 |
 | Truncate | Cut data at a size limit, keeping the start; the gateway marks stored bodies it cut | 10 |
 | Truncation | An upstream stream ending without its final event | 03 |
+| tsnet | Tailscale's Go package that runs a tailnet node inside a program, in user space (ADR-0044) | 12 |
 | TTFT | Time to first token | 10 |
 | Unified mode | Clients speak the OpenAI format; the gateway translates to any provider | 04 |
 | Upstream | The provider side of the gateway | 01 |
@@ -124,5 +134,6 @@ appears in a chapter.
 | Virtual key | A gateway-issued key that maps to permissions and limits | 06 |
 | WAL | Write-ahead log: SQLite's mode where readers are not blocked by the writer | 09 |
 | Watchdog timeout | A timer that cancels a request when one phase (headers, an idle gap, the whole call) takes too long | 01 |
+| WhoIs | Asking the tailnet which machine and user an address belongs to | 06 |
 | Wrapper | A value that holds another of the same interface and adds behaviour to its methods (also called a decorator) | 10 |
 | x-should-retry | A response header OpenAI's and Anthropic's SDKs obey: `false` stops their automatic retries; the gateway sends it on refusals that cannot succeed until something changes | 07 |

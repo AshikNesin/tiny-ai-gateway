@@ -1,6 +1,6 @@
 # 0035. A playground on the admin page, running as its own identity
 
-- Status: Accepted
+- Status: Superseded by 0047
 - Date: 2026-12-13
 - Learn: [14 The admin UI](../../learn/14-the-admin-ui.md), section
   "The playground"

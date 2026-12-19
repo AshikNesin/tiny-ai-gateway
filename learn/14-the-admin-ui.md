@@ -55,28 +55,51 @@ appears as that text, never as code. The old page had to remember to use
 
 ### Finding your way: the top bar and Settings
 
-A page you open every day should be one click away; a page you open once a
-week can sit one level down. So the admin page has two levels:
+A page you open every day should be one click away; a page you set once can
+sit one level down. So the admin page has two levels:
 
-- **The top bar** (`web/src/components/TopNav.tsx`) holds the pages you
-  watch: **Overview** and **Requests**. On the right are search (⌘K), the
-  Settings gear and the account menu (log out).
-- **Settings** (`/settings/...`) holds everything you set up and then leave
-  alone: Keys, Connect, Playground, Providers, Models, Routes, Status,
-  Limits, Backup and Appearance. `SettingsShell`
-  (`web/src/pages/settings/SettingsShell.tsx`) draws a grouped menu on the
-  left and the chosen page beside it; on a phone the menu becomes one row
-  you scroll sideways.
+- **The top bar** (`web/src/components/TopNav.tsx`) holds the pages:
+  **Overview**, **Requests**, **Providers**, **Models**, **Routes**,
+  **Keys**, **Connect** and **Status** (`MAIN` in `web/src/App.tsx`). On the
+  right are search (⌘K), the Settings gear and the account menu (log out).
+- **Settings** (`/settings/...`) holds what you set once and then leave
+  alone: Limits and defaults, Tailnet, Backup and Appearance (`SETTINGS`).
+  `SettingsShell` (`web/src/pages/settings/SettingsShell.tsx`) draws a
+  grouped menu on the left and the chosen page beside it; on a phone the
+  menu becomes one row you scroll sideways.
 
 This works through **nested routes**: a route can have child routes, and
 the parent draws its frame once with an `<Outlet/>` where the child goes.
-`/settings` is the parent (the menu), `/settings/keys` a child (the Keys
-page). Moving between settings pages swaps only the child; the menu stays.
+`/settings` is the parent (the menu), `/settings/tailnet` a child (the
+Tailnet page). Moving between settings pages swaps only the child; the menu
+stays.
 
-Pages that moved keep their old addresses: `/keys` answers with a redirect
-to `/settings/keys` (`MovedToSettings` in `App.tsx`), keeping any `?add=1`,
-so old bookmarks still work. Every page is also a ⌘K command, and ⌘,
-opens Settings.
+Pages that moved keep their old addresses: `/settings/keys` answers with a
+redirect to `/keys` (`Moved` in `App.tsx`), keeping any `?add=1`, so old
+bookmarks still work; `/playground`, a page that was removed (ADR-0047),
+lands on Requests. Every page is also a ⌘K command, and ⌘, opens Settings.
+
+### Settings > Tailnet
+
+**The problem.** The tailnet node (chapter 12) has state that changes on its
+own: it starts, waits for a login, connects. And whether the owner's
+machines may call without a key (chapter 06) is a setting that must be easy
+to see and change.
+
+**The idea.** The page has two cards. **Node** reads `GET
+/admin/api/tailnet` every 5 seconds (`useTailnet`): the state as a badge,
+the login link while it waits for one, and once connected the machine name,
+tailnet, addresses and the base URL to copy. **Access** is a form over the
+`tailnet` part of the config: join on or off, keyless on or off, allow and
+deny lists (one address or CIDR prefix per line), the Tailnet caller's
+models (the same picker as a key's) and its limits. Saving sends
+`PUT /admin/api/tailnet` with the config version the page loaded, so a
+change made elsewhere meanwhile is refused with 409, not overwritten.
+
+**Worked example.** Tick "Join the tailnet" and save. The gateway turns the
+node on (`applyTailnet`), the badge goes to "starting", then "waiting for
+login" with a link. Open it, approve the machine, and within 5 seconds the
+badge says "connected" and the card shows `tiny-ai-gateway.tail1234.ts.net`.
 
 ### Building: from many files to a few
 
@@ -121,7 +144,7 @@ and a reverse proxy can block the whole admin side with one rule.
 A prefix has to be known in three places, because three different programs
 build URLs:
 
-- **The Go server.** `Server.Handler` in `internal/server/server.go` sends
+- **The Go server.** `Server.Handler` in `internal/gateway/server.go` sends
   `/admin/...` to `http.StripPrefix("/admin", s.adminHandler())`.
   `StripPrefix` cuts `/admin` off the path before the inner handler sees
   it, so the admin code is written as if it were at the root (`/api/keys`,
@@ -234,9 +257,9 @@ each under its own name. Prices stay empty on purpose: an empty price
 means "use models.dev" at request time (chapter 09), which stays current
 when the catalog refreshes. A copy would not.
 
-**In this codebase.** `internal/provider/models.go` (`ListModels`,
+**In this codebase.** `internal/llm/models.go` (`ListModels`,
 `parseModelList`), `adminProviderModels` in
-`internal/server/adminconfig.go`, `web/src/components/ModelPicker.tsx`,
+`internal/gateway/adminconfig.go`, `web/src/components/ModelPicker.tsx`,
 and `web/src/components/ModelDialog.tsx`. Decision: ADR-0039.
 
 ### Checking a provider's key
@@ -262,7 +285,7 @@ Edit, and the Key column re-checks on its own: "✓ 112 models".
 **In this codebase.** `KeyCheck` and the `picking` state in
 `web/src/pages/Providers.tsx`; `ModelDialog` in
 `web/src/components/ModelDialog.tsx`; the redaction in
-`internal/provider/models.go`. The searchable checklist both pickers use
+`internal/llm/models.go`. The searchable checklist both pickers use
 is `web/src/components/Picker.tsx`. Decision: ADR-0040.
 
 ### The admin token in the browser
@@ -356,62 +379,33 @@ Bodies are stored whole (ADR-0032). One stored before that, cut at
 256 KB, is no longer valid JSON; the page says so and Details still shows
 the raw text.
 
-### The playground
+### Which app, which machine
 
-**The problem.** To see how a model answers a prompt, you would write a
-script, paste a key into it, and run it. To change the temperature, you
-edit and run it again. And the admin page cannot call `/v1` itself: that
-route wants a virtual key, and the gateway keeps only their hashes.
-
-**The idea.** The Playground page builds the request for you and sends it
-to an admin route, `POST /admin/api/playground/chat`. The admin token
-already says the caller is the owner, so that route does not look for a
-virtual key; it hands `unifiedChat` a ready-made identity, a `config.Key`
-with id `playground`, no model allowlist and no limits. From there the
-request takes exactly the path an app's does (ADR-0035).
-
-**Reading a stream in the browser.** `fetch` gives the body as a stream of
-byte chunks. `readEvents` in `web/src/lib/playground.ts` decodes them to
-text, splits on newlines, collects `data:` lines, and hands one event's
-data on at each blank line: the same rules as the Go reader in
-`internal/sse` (chapter 03). A chunk boundary can fall in the middle of a
-line, so the unfinished tail waits in `buf` for the next chunk. Stop
-aborts the `fetch` with an `AbortController`; the gateway sees the client
-hang up and cancels the provider call.
-
-**Worked example.** Pick `fast`, type "hi", press ⌘↵:
-
-1. `buildRequest` makes `{"model":"fast","messages":[{"role":"user",
-   "content":"hi"}],"stream":true,"stream_options":{"include_usage":true}}`.
-   Empty settings are left out, so the provider's defaults apply.
-2. The admin guard checks the token, then `adminPlaygroundChat` calls
-   `unifiedChat(..., as)` with the playground key. `useKey` sets it where
-   `authenticate` would have.
-3. Each `data:` chunk's `delta.content` is appended to the assistant
-   message; `delta.reasoning_content`, if any, goes in the Reasoning fold.
-   The last chunk before `[DONE]` carries `usage`.
-4. The answer's `X-Gateway-Request-Id` header becomes the "View request"
-   link: the row is on the Requests page with mode `playground`.
+The request log has two labels besides the key: **app**, from the
+`X-App-Name` header (chapter 09), and **machine**, the tailnet machine of a
+keyless call (chapter 06). The Requests page shows them next to the key and
+lets you click either to filter (`app:pi`, `machine:laptop`); Overview can
+group by `app` and `machine`. Both are plain text columns, filtered on the
+server with `?app=` and `?client=` or in the browser with the query language.
 
 ## A worked example
 
 Reloading the Keys page:
 
-1. The browser asks the gateway for `GET /admin/settings/keys`.
+1. The browser asks the gateway for `GET /admin/keys`.
 2. The main route table sends everything under `/admin/` to the admin table,
-   with the prefix cut off: the admin side sees `/settings/keys`. `adminAuth` sees
+   with the prefix cut off: the admin side sees `/keys`. `adminAuth` sees
    the path is not `/api/`, `/metrics` or `/debug/`, so no token is needed.
-   The admin table has no `/settings/keys` row; `/` catches it.
-3. `spaHandler` finds no file named `settings/keys`, so it sends `index.html` with
+   The admin table has no `/keys` row; `/` catches it.
+3. `spaHandler` finds no file named `keys`, so it sends `index.html` with
    `no-cache`.
 4. The browser loads `/admin/assets/index-Cb9lVfLf.js` (Vite's
    `base: "/admin/"` puts the prefix on every asset URL in `index.html`) (cached forever after the
    first time).
 5. `App` calls `checkAuth`: `GET /admin/api/keys` with the stored token. 200.
-6. React Router, told `basename="/admin"`, sees `/settings/keys`. The outer
-   route draws the top bar, the `/settings` route draws `SettingsShell` (the
-   settings menu), and its child `keys` renders `Keys` in the shell's
-   `<Outlet/>`. `useKeys()` asks React Query
+6. React Router, told `basename="/admin"`, sees `/keys`. The outer route
+   draws the top bar and renders `Keys` in its `<Outlet/>`. `useKeys()`
+   asks React Query
    for `["keys"]`. Nothing is cached yet (step 5 used plain `fetch` in the
    auth store, outside React Query), so it fetches `/admin/api/keys` once more and
    draws the table. While it waits, `TableCard` shows a skeleton.
@@ -426,12 +420,12 @@ Reloading the Keys page:
   `scripts/sync-groot.sh`. Do not edit it, except the two overrides listed
   in that script. `shell/src/store/auth.ts` is the admin-token store.
 - `web/embed.go`: `go:embed all:dist`.
-- `internal/server/spa.go`: the handler described above;
-  `internal/server/spa_test.go` checks each case.
-- `internal/server/admin.go`: `guarded` decides which paths need the token.
-- `internal/server/playground.go` and `web/src/pages/Playground.tsx`,
-  `web/src/lib/playground.ts`: the playground route, page, stream reader
-  and code snippets; `playground_test.go` checks the route.
+- `internal/gateway/spa.go`: the handler described above;
+  `internal/gateway/spa_test.go` checks each case.
+- `internal/gateway/admin.go`: `guarded` decides which paths need the token.
+- `web/src/pages/settings/GatewaySettings.tsx` (`TailnetPage`) and
+  `internal/gateway/tailnet.go` (`adminTailnet`, `adminPutTailnet`): Settings
+  > Tailnet and its API.
 - `Makefile` (`web`, `go`, `build`, `web-dev`), `Dockerfile` (`ui` stage).
 
 ## Try it
@@ -479,15 +473,15 @@ Reloading the Keys page:
     search with it. Then break `parse` on purpose (drop the `-` handling)
     and see which searches change.
 
-13. Use the playground: send a message, then open "View request". Which
-    key and mode does the row show? Press Stop halfway through a long
-    answer to `mock/mock_tokens500` (run `make mock`): what does the row
-    say about the client?
+13. Send two requests with `curl ... -H 'X-App-Name: lab-a'` and
+    `-H 'X-App-Name: lab-b'`. Group Overview by app, then click `lab-a` on
+    the Requests page. What query does the search box show?
 
-14. Open `/admin/keys` and watch the address bar. Which component sends
-    you on, and what happens to `?add=1` in `/admin/keys?add=1`? Then
-    add a page to `SETTINGS` in `web/src/App.tsx` and see it appear in
-    the menu, in ⌘K and at its old-style address.
+14. Open `/admin/settings/keys` and watch the address bar. Which component
+    sends you on, and what happens to `?add=1` in
+    `/admin/settings/keys?add=1`? Then add a page to `SETTINGS` in
+    `web/src/App.tsx` and see it appear in the menu, in ⌘K and at its
+    old-style address.
 
 - **Ask a provider for its models.** With the gateway running,
   `curl -s 127.0.0.1:8080/admin/api/config/providers/openai/models | head -c 300`.
@@ -519,10 +513,11 @@ Reloading the Keys page:
    week if the window were done in the browser too?
 10. `in>30000` and `in:30000` both parse. What does each match, and why?
 
-11. The playground route needs no virtual key. Why does that not let a
-    stranger on the internet use your models?
+11. `PUT /admin/api/tailnet` carries the config version the page loaded.
+    What happens if you save Settings > Tailnet in two tabs, one after the
+    other?
 
-12. You go from Settings › Keys to Settings › Models. Which part of the
+12. You go from Settings › Limits to Settings › Tailnet. Which part of the
     screen React Router redraws, and which stays? Where in the code is
     the line that decides it?
 

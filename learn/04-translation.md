@@ -1,6 +1,6 @@
 # 04. Translation: passthrough, unified mode and the canonical schema
 
-*Status: built (`internal/server/passthrough.go`, `internal/provider`, `internal/edge`).*
+*Status: built (`internal/gateway/passthrough.go`, `internal/llm`, `internal/llm`).*
 
 ## The problem
 
@@ -216,20 +216,20 @@ was involved, except from the `x-gateway-provider` header.
 
 ## In this codebase
 
-- Passthrough: `internal/server/passthrough.go`. `peek` reads two fields,
+- Passthrough: `internal/gateway/passthrough.go`. `peek` reads two fields,
   `forwardHeaders` is the allowlist, `copyResponse` streams bytes through
-  unchanged while `provider.UsageTap` reads usage from the same bytes.
-- Unified: `internal/edge/request.go` (OpenAI JSON to `schema.ChatRequest`),
-  `internal/provider/*.go` (canonical to each wire format and back),
-  `internal/edge/response.go` (canonical events to OpenAI chunks).
-- The Anthropic format: `internal/edge/anthropic.go` has
+  unchanged while `llm.UsageTap` reads usage from the same bytes.
+- Unified: `internal/llm/openai_request.go` (OpenAI JSON to `llm.ChatRequest`),
+  `internal/llm/*.go` (canonical to each wire format and back),
+  `internal/llm/openai_response.go` (canonical events to OpenAI chunks).
+- The Anthropic format: `internal/llm/messages.go` has
   `ParseMessagesRequest`, `EncodeMessagesResponse` and
-  `MessagesStreamEncoder`. `internal/server/unified.go` serves both formats
+  `MessagesStreamEncoder`. `internal/gateway/unified.go` serves both formats
   from one function, `unifiedChat`.
 - When client and provider share a format, the body is forwarded with only
   `model` changed (and `stream_options` for OpenAI), so unknown fields keep
   working: see `forward` in `provider/anthropic.go` and `Chat` in
-  `provider/openai.go`. `provider.Format` says which format a provider kind
+  `provider/openai.go`. `llm.Format` says which format a provider kind
   speaks.
 - Parameters a provider cannot honour are listed in the
   `X-Gateway-Dropped-Params` response header, never silently lost.
