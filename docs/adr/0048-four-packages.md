@@ -6,7 +6,7 @@
 
 ## Context
 
-The code had grown to seventeen internal packages plus `db/`. Many were a
+The code had grown to fourteen packages under `internal/` plus `db/`. Many were a
 single file or two (`secret`, `auth`, `limits`, `usage`, `sse`, `upstream`,
 `reliability`), and a change to the request path usually touched five of
 them, with exported names that existed only to cross package lines. Reading

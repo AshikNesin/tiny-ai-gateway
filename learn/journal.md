@@ -1387,7 +1387,7 @@ calls from the owner's own tailnet machines. Keep the ADR, learn and journal
 process.
 
 **Done:**
-- Seventeen packages became four: `internal/llm` (wire formats, adapters,
+- Thirteen packages (`db/` and twelve under `internal/`) became four: `internal/llm` (wire formats, adapters,
   outbound client), `internal/store` (SQLite), `internal/gateway`
   (everything on the request path and the admin side) and
   `internal/tailnet` (the tsnet node). The old tests were ported into the

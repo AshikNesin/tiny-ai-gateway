@@ -112,7 +112,8 @@ The Go code is four packages under `internal/`
 
 `internal/pricing` (the models.dev price table) and `internal/mockllm` (the
 fake provider for tests and the lab) sit to the side. Before 2026-12-19 the
-same code was split over seventeen packages; the chapters' "In this
+same code was split over thirteen packages (twelve under `internal/`
+plus `db/`); the chapters' "In this
 codebase" bullets name the files as they are now.
 
 ## Try it
