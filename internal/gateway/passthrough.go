@@ -102,7 +102,7 @@ func (s *Server) handlePassthrough(w http.ResponseWriter, r *http.Request) {
 
 	var lastResp *http.Response // the provider's error, forwarded as-is if retries run out
 	var lastBody []byte
-	try := func(ctx context.Context, d *Deployment, h *keyHealth) (bool, *llm.UpstreamError) {
+	try := func(ctx context.Context, d *Deployment, h *attemptHealth) (bool, *llm.UpstreamError) {
 		lastResp, lastBody = nil, nil
 		up, err := http.NewRequestWithContext(ctx, r.Method, target, bytes.NewReader(body))
 		if err != nil {

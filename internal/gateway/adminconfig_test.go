@@ -213,9 +213,9 @@ func TestAdminUnpricedAndTest(t *testing.T) {
 			t.Fatalf("test broken: %d %v", code, out)
 		}
 	}
-	// Tests use a throwaway health: the provider key clients use stays closed.
-	if st, ok := g.s.health.all(g.s.now())["oai#0"]; ok && (st.State != "closed" || st.Errors != 0) {
-		t.Fatalf("a model test touched the provider key's health: %+v", st)
+	// Tests use a throwaway health: the deployment clients use stays closed.
+	if st, ok := g.s.health.all(g.s.now())["broken#0"]; ok && (st.State != "closed" || st.Errors != 0) {
+		t.Fatalf("a model test touched the deployment's health: %+v", st)
 	}
 }
 

@@ -7,13 +7,16 @@ import { TableCard } from "@/components/TableCard";
 import { TILE } from "@/components/tile";
 import { useStatus } from "@/lib/api";
 import { formatDateTime, fromNow, num } from "@/lib/format";
-import type { KeyHealth } from "@/lib/types";
+import type { Health } from "@/lib/types";
 
-/** Provider key ids are "provider#index"; the index only matters past the first. */
-const keyName = (id: string) =>
+/**
+ * Ids are "model#i" (a model on the provider's key i) or "provider#i" (the
+ * key itself, and passthrough); the index only matters past the first.
+ */
+const healthName = (id: string) =>
   id.replace(/#0$/, "").replace(/#(\d+)$/, (_, i: string) => ` (key ${Number(i) + 1})`);
 
-function HealthBadge({ h }: { h: KeyHealth }) {
+function HealthBadge({ h }: { h: Health }) {
   if (h.state === "open" && h.open_until)
     return (
       <span title={`until ${formatDateTime(h.open_until)}`}>
@@ -57,12 +60,13 @@ export function StatusPage() {
 
       <section className="space-y-3">
         <div>
-          <h2 className="text-base font-semibold">Provider keys</h2>
+          <h2 className="text-base font-semibold">Deployments and provider keys</h2>
           <Text variant="meta">
-            Health is kept per provider key: every model on the key shares it. Counts are attempts,
-            not requests: a request the gateway retried counts once per try. After 5 failures in a
-            row the key is paused for 30 seconds (doubling up to 5 minutes while it keeps failing);
-            a rate limit or a refused key pauses it too. Paused keys are skipped and routes fall back.
+            A deployment is one model on one provider key. Counts are attempts, not requests: a
+            request the gateway retried counts once per try. After 5 failures in a row a deployment
+            is paused for 30 seconds (doubling up to 5 minutes while it keeps failing). A rate limit
+            or a refused key pauses the provider key, and with it every model on that key. Paused
+            ones are skipped and routes fall back.
           </Text>
         </div>
         <TableCard
@@ -73,7 +77,7 @@ export function StatusPage() {
           onRetry={() => void status.refetch()}
           empty={{ icon: Activity, title: "No traffic since the gateway started" }}
           columns={[
-            { header: "Provider key", cell: ([id]) => keyName(id), className: "font-medium" },
+            { header: "Deployment or key", cell: ([id]) => healthName(id), className: "font-medium" },
             { header: "State", cell: ([, h]) => <HealthBadge h={h} /> },
             { header: "Attempts", cell: ([, h]) => num(h.requests), className: "text-right tabular-nums" },
             { header: "Failed", cell: ([, h]) => num(h.errors), className: "text-right tabular-nums" },

@@ -244,8 +244,8 @@ export interface ConfigAll {
   fallback_classes: string[];
 }
 
-/** One provider key's health (ADR-0043): "open" while paused after failures. */
-export interface KeyHealth {
+/** A deployment's or provider key's health (ADR-0043): "open" while paused after failures. */
+export interface Health {
   state: "closed" | "open";
   consecutive_failures: number;
   open_until?: string;
@@ -259,8 +259,8 @@ export interface Status {
   version: string;
   loaded_at: string;
   providers: { Name: string; Kind: string; BaseURL: string; Keys: number }[];
-  /** By provider key: "anthropic#0" is the first key of provider anthropic. */
-  health: Record<string, KeyHealth>;
+  /** By deployment ("sonnet#0": model sonnet on its provider's first key) and provider key ("anthropic#0"). */
+  health: Record<string, Health>;
   usage_queue: { queued: number; dropped: number; written: number };
 }
 

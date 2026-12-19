@@ -650,7 +650,7 @@ func (s *Server) adminTestModel(w http.ResponseWriter, r *http.Request) {
 		done(http.StatusInternalServerError, "build request: "+err.Error())
 		return
 	}
-	resp, _, ue := s.send(ctx, m.Provider.Client, upReq, m.Timeouts, ad, &keyHealth{})
+	resp, _, ue := s.send(ctx, m.Provider.Client, upReq, m.Timeouts, ad, throwawayHealth())
 	if ue != nil {
 		c.row.ErrorType = ue.Class.String()
 		done(max(ue.Status, 400), ue.Message)

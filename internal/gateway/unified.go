@@ -141,7 +141,7 @@ func (s *Server) unifiedChat(w http.ResponseWriter, r *http.Request, format stri
 		caps := d.Model.Caps
 		return !caps.Embedding && (!req.HasImages || caps.Vision) && (len(req.Tools) == 0 || caps.Tools)
 	}
-	try := func(ctx context.Context, d *Deployment, h *keyHealth) (bool, *llm.UpstreamError) {
+	try := func(ctx context.Context, d *Deployment, h *attemptHealth) (bool, *llm.UpstreamError) {
 		return s.tryChat(ctx, w, c, req, d, h)
 	}
 	c.settle(w, s.run(r.Context(), c, routes, ok, try))
@@ -198,7 +198,7 @@ func (c *call) settle(w http.ResponseWriter, uerr *llm.UpstreamError) {
 
 // tryChat makes one attempt. Until the first event arrives nothing is
 // written to the client, so a failure here can still be retried.
-func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, req *llm.ChatRequest, d *Deployment, h *keyHealth) (bool, *llm.UpstreamError) {
+func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, req *llm.ChatRequest, d *Deployment, h *attemptHealth) (bool, *llm.UpstreamError) {
 	m := d.Model
 	c.row.Provider, c.row.UpstreamModel, c.model = m.Provider.Name, m.Upstream, m
 	ad := llm.For(m.Provider.Kind)
@@ -404,7 +404,7 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		c.writeRejection(w, rj)
 		return
 	}
-	try := func(ctx context.Context, d *Deployment, h *keyHealth) (bool, *llm.UpstreamError) {
+	try := func(ctx context.Context, d *Deployment, h *attemptHealth) (bool, *llm.UpstreamError) {
 		m := d.Model
 		c.row.Provider, c.row.UpstreamModel, c.model = m.Provider.Name, m.Upstream, m
 		ad := llm.For(m.Provider.Kind)

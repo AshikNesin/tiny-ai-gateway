@@ -14,7 +14,7 @@ import (
 // tryFunc makes one upstream attempt against d. It must report the result
 // to d's health. committed means bytes reached the client, after which the
 // gateway can no longer retry.
-type tryFunc func(ctx context.Context, d *Deployment, h *keyHealth) (committed bool, err *llm.UpstreamError)
+type tryFunc func(ctx context.Context, d *Deployment, h *attemptHealth) (committed bool, err *llm.UpstreamError)
 
 // run is the retry and fallback loop (learn/07-reliability.md).
 //
@@ -80,7 +80,7 @@ func (s *Server) run(ctx context.Context, c *call, chain []*Route, ok func(*Depl
 			if c.row.Route == "" || ri > 0 {
 				c.row.Route = rt.Name
 			}
-			committed, err := try(ctx, d, s.health.of(d.KeyID))
+			committed, err := try(ctx, d, s.health.of(d))
 			outcome := "ok"
 			if err != nil {
 				outcome = err.Class.String()
@@ -104,8 +104,8 @@ func (s *Server) run(ctx context.Context, c *call, chain []*Route, ok func(*Depl
 	return last
 }
 
-// paused is the error for a route whose every deployment is on a paused
-// provider key (ADR-0043). It names the providers, the error that paused
+// paused is the error for a route whose every deployment is paused, by
+// its own failures or its provider key's (ADR-0043). It names the providers, the error that paused
 // them, and when the first one is tried again, also as Retry-After.
 func (s *Server) paused(rt *Route, ok func(*Deployment) bool) *llm.UpstreamError {
 	now := s.now()
@@ -115,12 +115,7 @@ func (s *Server) paused(rt *Route, ok func(*Deployment) bool) *llm.UpstreamError
 		if ok != nil && !ok(d) {
 			continue
 		}
-		st := s.health.of(d.KeyID).status(now)
-		until := st.OpenUntil
-		if st.CooldownUntil.After(until) {
-			until = st.CooldownUntil
-		}
-		if w := until.Sub(now); wait < 0 || w < wait {
+		if w := s.health.until(d).Sub(now); wait < 0 || w < wait {
 			wait = w
 		}
 		p := d.Model.Provider.Name

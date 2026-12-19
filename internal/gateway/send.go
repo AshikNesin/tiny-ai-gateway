@@ -20,7 +20,7 @@ import (
 // to maxErrorBytes of its body come back as well, so passthrough can
 // forward them as they were. A redirect is never followed or retried.
 func (s *Server) send(ctx context.Context, client *http.Client, req *http.Request, t Timeouts,
-	ad llm.Adapter, h *keyHealth) (resp *http.Response, errBody []byte, ue *llm.UpstreamError) {
+	ad llm.Adapter, h *attemptHealth) (resp *http.Response, errBody []byte, ue *llm.UpstreamError) {
 	resp, err := llm.Do(ctx, client, req, t)
 	if err != nil {
 		return nil, nil, transportError(ctx, err, h, s.now())
@@ -39,7 +39,7 @@ func (s *Server) send(ctx context.Context, client *http.Client, req *http.Reques
 }
 
 // transportError classifies a failure to get a response.
-func transportError(ctx context.Context, err error, h *keyHealth, now time.Time) *llm.UpstreamError {
+func transportError(ctx context.Context, err error, h *attemptHealth, now time.Time) *llm.UpstreamError {
 	if ctx.Err() != nil && llm.Classify(err) != llm.ClassTimeout {
 		return canceled
 	}
