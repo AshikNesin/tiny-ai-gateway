@@ -79,17 +79,25 @@ test("normalizeBaseUrl accepts the forms people paste", () => {
 test("resolveConfig: a stored /login wins, the environment fills in, no key is not configured", async () => {
 	const env = (vars: Record<string, string>) => (n: string) => vars[n];
 	assert.equal(await resolveConfig(undefined, env({})), undefined);
-	assert.equal(await resolveConfig(undefined, env({ TINY_AIGW_BASE_URL: BASE })), undefined, "a URL alone is not enough");
+	// A URL alone means keyless access over the tailnet.
+	assert.deepEqual(await resolveConfig(undefined, env({ TINY_AIGW_BASE_URL: BASE })), {
+		baseUrl: BASE,
+		apiKey: "",
+		keyless: true,
+		source: "keyless tailnet (TINY_AIGW_BASE_URL)",
+	});
 
 	assert.deepEqual(await resolveConfig(undefined, env({ TINY_AIGW_API_KEY: "tgw_a" })), {
 		baseUrl: "http://localhost:8080",
 		apiKey: "tgw_a",
+		keyless: false,
 		source: "TINY_AIGW_API_KEY",
 	});
 	// The repository's own names work too; pi's shape comes first.
 	assert.deepEqual(await resolveConfig(undefined, env({ TINY_AIGW_KEY: "tgw_b", TINY_AIGW_URL: `${BASE}/v1` })), {
 		baseUrl: BASE,
 		apiKey: "tgw_b",
+		keyless: false,
 		source: "TINY_AIGW_KEY",
 	});
 	assert.equal(
@@ -100,7 +108,7 @@ test("resolveConfig: a stored /login wins, the environment fills in, no key is n
 	const stored = { key: "tgw_stored", env: { TINY_AIGW_BASE_URL: "https://gw.example.com" } };
 	assert.deepEqual(
 		await resolveConfig(stored, env({ TINY_AIGW_API_KEY: "tgw_env", TINY_AIGW_BASE_URL: BASE })),
-		{ baseUrl: "https://gw.example.com", apiKey: "tgw_stored", source: "stored credential" },
+		{ baseUrl: "https://gw.example.com", apiKey: "tgw_stored", keyless: false, source: "stored credential" },
 	);
 	assert.equal(
 		(await resolveConfig({ key: "tgw_stored" }, env({ TINY_AIGW_BASE_URL: BASE })))?.baseUrl,
@@ -262,4 +270,14 @@ test("fetchGatewayModels reads the list and names the fix when it cannot", async
 		throw new TypeError("fetch failed");
 	};
 	await assert.rejects(fetchGatewayModels(cfg, undefined, down), /Could not reach tiny-ai-gateway at http:\/\/gw:8080/);
+});
+
+test("fetchGatewayModels sends no authorization header when keyless", async () => {
+	let seen: Record<string, string> | undefined;
+	const spy: typeof fetch = async (_input, init) => {
+		seen = init?.headers as Record<string, string>;
+		return new Response(JSON.stringify({ data: [{ id: "a" }] }), { status: 200 });
+	};
+	await fetchGatewayModels({ baseUrl: BASE, apiKey: "" }, undefined, spy);
+	assert.equal(seen && "authorization" in seen, false);
 });
