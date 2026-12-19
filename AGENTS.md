@@ -30,11 +30,16 @@ A change is finished only when all of these are true:
 - Follow release-hub's conventions: `http.ServeMux` with method patterns, one
   route table, an `Options` struct injected into `New`, flags with environment
   overrides (`TINY_AIGW_*`), `modernc.org/sqlite`, numbered migrations in
-  `db/migrations/NNN-name.sql`, hand-written SQL (ADR-0016).
+  `internal/store/migrations/NNN-name.sql`, hand-written SQL (ADR-0016).
+- Four packages (ADR-0048): `internal/llm` (wire formats), `internal/store`
+  (SQLite), `internal/gateway` (everything the gateway decides),
+  `internal/tailnet` (the tsnet node).
 - Standard library first (ADR-0013). Adding a dependency needs an ADR.
-- `internal/schema` imports nothing else from this module.
+- `internal/llm` and `internal/store` import nothing else from this module.
 - Nothing on the request path may block on logging, metrics or SQLite
   (ADR-0011). Every buffer, queue and body has a size limit.
+- The public port always needs a key; only the tailnet listener may run a
+  request without one, and a presented key is never replaced (ADR-0045).
 - Never log provider keys, virtual key secrets, prompts or responses. The one
   exception is `request_bodies`, for keys that opted in (ADR-0028); bodies
   never go to stdout or slog.

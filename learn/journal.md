@@ -1377,3 +1377,71 @@ and for a refresh that must not drop built-in prices.
 
 **Next:** nothing pressing. If `models.json` grows enough to matter, prune
 kept prices that no configuration has used in a long time.
+
+## 2026-12-19: the rewrite: four packages, the tailnet, and app names
+
+**Asked:** rewrite the gateway in place as a simpler app that keeps the
+client API, the data, the deployment and the admin UI, and add three
+things: an `X-App-Name` label, an embedded Tailscale node, and keyless
+calls from the owner's own tailnet machines. Keep the ADR, learn and journal
+process.
+
+**Done:**
+- Thirteen packages (`db/` and twelve under `internal/`) became four: `internal/llm` (wire formats, adapters,
+  outbound client), `internal/store` (SQLite), `internal/gateway`
+  (everything on the request path and the admin side) and
+  `internal/tailnet` (the tsnet node). The old tests were ported into the
+  new packages; the playground and its tests were removed.
+- `X-App-Name` is cleaned and stored in a new `app` column (migration
+  `006-app-and-client.sql`, which also adds `client`). Requests filters by
+  app and machine; Overview groups by them.
+- `internal/tailnet/node.go` runs a tsnet node (`tiny-ai-gateway`, state in
+  `/data/tailscale`, login by `TS_AUTHKEY` or a login link), off unless
+  `TINY_AIGW_TAILSCALE=1`, `-tailscale` or the setting turns it on.
+  `internal/gateway/tailnet.go` runs keyless calls from the tailnet's own
+  machines as the Tailnet caller. Settings > Tailnet shows the node and
+  edits the access rules.
+- Pausing: five failures in a row pause a deployment (30 s doubling to
+  5 min); a 429 or refused key pauses the provider key. The retry budget is
+  gone.
+- `internal/gateway/upgrade_test.go` opens a database made by the old binary
+  (`testdata/v1.db`) and checks that keys, the sealed provider key, limits,
+  spend and history survive and that requests work.
+- The Docker image creates `/data` owned by the non-root user, so a fresh
+  volume is writable.
+
+**Decisions:** ADR-0043 (no retry budget; pause per deployment, cool down
+per provider key), ADR-0044 (embedded tailnet node), ADR-0045 (keyless
+Tailnet caller: own tailnet only, the public port always needs a key, a
+presented key is never replaced), ADR-0046 (`X-App-Name`), ADR-0047 (remove
+the playground), ADR-0048 (four packages). ADR-0009, 0013, 0035 and 0037 are
+marked as superseded or amended.
+
+**Learned:**
+- The first version kept health per provider key only. That paused a
+  fallback route that used the same key with another model, exactly when it
+  was needed. A model failing is a fact about the deployment; a 429 or a
+  refused key is a fact about the key. `TestFallbackToSameKeyAfterPause`
+  keeps it that way.
+- A fresh Docker volume mounted on `/data` was owned by root, so the
+  non-root binary could not create the database. This was true before the
+  rewrite too; nobody hit it because the production volume already existed.
+- tsnet is most of a Tailscale client: the binary goes from about 18 MB to
+  about 32 MB, and the image to about 51 MB.
+- WhoIs alone does not say "one of yours": a machine shared in from
+  another tailnet answers too. The `Sharer` and `ShareeNode` fields and the
+  MagicDNS suffix are what tell them apart.
+
+**Checked:** `go vet ./...`, `go test ./...`, web typecheck and build,
+`make build`, `docker build`, an end-to-end run against the mock (chat,
+messages, streams, fallback, embeddings, tools, hints, budget, app
+grouping, metrics), and the tsnet node starting in the container and
+reaching "needs login".
+
+**Not done / open:** a real tailnet login, WhoIs against real machines and
+HTTPS certificates were not tested live; the tailnet rules are tested with a
+fake WhoIs. The production volume upgrade itself has not run.
+
+**Next:** deploy to Coolify with `/data` on the volume, join the tailnet with
+a one-off auth key, and point one tool at `http://tiny-ai-gateway/` with no
+key.

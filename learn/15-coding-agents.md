@@ -136,7 +136,7 @@ routes:
 - `internal/pricing/pricing.go`: `Info` (context, output, reasoning,
   image) next to each price; `Table.Info` and `Catalog.Info`; `Encode`
   writes them back in models.dev's shape. `make prices` refreshes them.
-- `internal/server/models.go`: `facts` and `Server.facts`, which walk a
+- `internal/gateway/models.go`: `facts` and `Server.facts`, which walk a
   name's route chain; `Server.price` mirrors the order `cost` uses
   (ADR-0027).
 - `integrations/pi/gateway.ts`: everything about the gateway, with no pi

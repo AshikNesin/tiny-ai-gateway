@@ -26,7 +26,8 @@ import { useConfig, useKeys, useRequests, useUsage } from "@/lib/api";
 import { costText, keyLabel, msNum, num } from "@/lib/format";
 import type { UsageRow } from "@/lib/types";
 
-const GROUPS = ["model", "key", "provider", "route", "day"];
+/** "app" is the X-App-Name header; "machine" the tailnet machine of keyless calls. */
+const GROUPS = ["model", "key", "provider", "route", "app", "machine", "day"];
 
 export function Overview() {
   const [since, setSince] = useState("24h");
@@ -61,6 +62,8 @@ export function Overview() {
   const groupLabel = (r: UsageRow) => {
     if (group === "key") return keyLabel(r.group, names);
     if (r.group) return r.group;
+    if (group === "app") return "(no X-App-Name)";
+    if (group === "machine") return "(not a keyless tailnet call)";
     return group === "model" || group === "provider" ? "(refused before a provider)" : "—";
   };
 
@@ -156,7 +159,7 @@ function GetStarted() {
       action: { label: "Create a key", to: "/keys?add=1" },
     },
     {
-      // The playground and the Models page's Test button do not count: an app has to.
+      // The Models page's Test button (and the old playground) do not count: an app has to.
       done: recent.some((r) => r.mode !== "playground" && r.mode !== "admin_test" && r.key_id !== "admin"),
       title: "Send a request from an app",
       help: "Run this with the key you created in place of the placeholder (a key is shown only once, when it is created). Or pick a coding agent on the Connect page and copy its steps.",

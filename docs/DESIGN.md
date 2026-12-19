@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Owner | Ashik Nesin |
-| Status | Built (v1). Updated to match the code on 13 Dec 2026 |
+| Status | Built (v1), rewritten 19 Dec 2026 (journal). Updated to match the code on 19 Dec 2026 |
 | Date | 6 Dec 2026 |
 | Related | [PRD.md](PRD.md), [ADRs](adr/README.md), [learn/](../learn/README.md), [research](../learn/research/2026-11-25-ai-gateway-first-principles.md) |
 
@@ -28,8 +28,8 @@ It does four jobs, in priority order:
    token (TTFT) and outcome.
 3. **Control.** Virtual keys per app, with model allowlists, rate limits and
    monthly budgets.
-4. **Reliability.** Timeouts, retries, fallbacks and circuit breakers hide
-   provider failures.
+4. **Reliability.** Timeouts, retries, fallbacks and pausing failing
+   deployments hide provider failures.
 
 Decisions at a glance:
 
@@ -44,10 +44,14 @@ Decisions at a glance:
 | Virtual keys | `tgw_<id>_<secret>`, stored as SHA-256 | [0007](adr/0007-virtual-keys.md) |
 | Streaming | Hand-written SSE parser, one read-translate-write loop | [0008](adr/0008-streaming-loop-and-sse-parser.md) |
 | Retries | Only before the first byte reaches the client | [0009](adr/0009-retries-and-breakers.md) |
+| Pausing failing providers | Five failures in a row pause a deployment; a 429 or refused key pauses the provider key; no retry budget | [0043](adr/0043-no-retry-budget.md) |
 | Rate limits | In-memory GCRA with reserve-then-settle | [0010](adr/0010-rate-limiting.md) |
 | Logging and usage | Bounded queues that never block a request | [0011](adr/0011-non-blocking-observability.md) |
 | Scope | What v1 leaves out | [0012](adr/0012-v1-scope-cuts.md) |
-| Dependencies | Standard library first | [0013](adr/0013-dependency-policy.md) |
+| Dependencies | Standard library first; tsnet for the tailnet | [0013](adr/0013-dependency-policy.md), [0044](adr/0044-embedded-tailnet-node.md) |
+| Tailnet | Optional embedded tsnet node; the tailnet's own machines may call without a key, as the caller Tailnet | [0044](adr/0044-embedded-tailnet-node.md), [0045](adr/0045-keyless-tailnet-caller.md) |
+| Which app called | The `X-App-Name` header, stored as a label | [0046](adr/0046-app-name-header.md) |
+| Code layout | Four packages: `llm`, `store`, `gateway`, `tailnet` | [0048](adr/0048-four-packages.md) |
 | Listeners | One port; admin API, UI, metrics and profiler under `/admin/` | [0026](adr/0026-one-port-admin-under-prefix.md) (supersedes [0014](adr/0014-two-listeners.md)) |
 | Process | `learn/` and ADRs are part of done | [0015](adr/0015-learn-and-adrs-are-part-of-done.md) |
 
@@ -75,17 +79,18 @@ decide it.
 
 ```mermaid
 flowchart TB
-  C[Your apps and tools<br/>OpenAI SDK, Anthropic SDK, Claude Code] -->|virtual key| E
+  C[Your apps and tools<br/>OpenAI SDK, Anthropic SDK, Claude Code] -->|virtual key, public port| E
+  T[Your machines on the tailnet] -->|key, or none: WhoIs| E
 
   subgraph GW[tiny-ai-gateway: one Go process]
     direction TB
-    E[Edge middleware<br/>request id, body cap, key lookup, rate limit] --> R[Router<br/>alias to deployment, breakers, fallback]
+    E[Edge<br/>request id, body cap, key or tailnet caller, rate limit] --> R[Router<br/>alias to deployment, skip paused ones, fallback]
     R --> A[Adapter or passthrough<br/>translate, or swap auth only]
     A --> U[Upstream client and stream loop<br/>pooled conns, timeouts, read-translate-write-flush]
     S[Config snapshot<br/>config + keys from SQLite<br/>immutable, atomic swap] -.read-only.-> E
     S -.-> R
     S -.-> A
-    L[Live state<br/>rate buckets, breakers, latency] <--> R
+    L[Live state<br/>rate buckets, deployment and key health, spend] <--> R
     U -->|non-blocking send| Q[(Usage queue<br/>bounded)]
   end
 
@@ -106,6 +111,12 @@ The process listens on one port (ADR-0026, default `:8080`). LLM traffic uses
 `/v1/*` and `/{provider}/*`; the admin API, UI, metrics and profiler live
 under `/admin/`, behind the admin token.
 
+When the tailnet node is on (ADR-0044), the same handler is also served on
+the tailnet: `http://tiny-ai-gateway/` (port 80) and, when the tailnet has
+HTTPS certificates, `https://tiny-ai-gateway.<tailnet>.ts.net/` (port 443).
+Requests that arrive that way are marked, and only they may run without a key
+(section 10).
+
 ## 4. Request lifecycle
 
 *Learn: [03](../learn/03-streaming-and-sse.md), [07](../learn/07-reliability.md).*
@@ -122,7 +133,7 @@ sequenceDiagram
   Note over G: cap body, assign request id
   Note over G: auth: parse key, look up id in snapshot, compare hash
   Note over G: admit: allowlist, budget, reserve estimated tokens
-  Note over G: route: "smart" -> candidates, drop open breakers, pick one
+  Note over G: route: "smart" -> candidates, skip paused deployments and keys, pick one
   Note over G: translate canonical request -> provider format
   G->>P: POST /v1/messages (pooled connection, real key)
   P-->>G: 200 + first SSE event
@@ -170,8 +181,9 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). A path name can also be an alias that `passthrough:` points at another provider (section 8.3). |
 | `GET /health` | data, admin | Liveness check (`/health` and `/admin/health`). |
 | `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/requests`, `/settings/keys`) survive a reload. |
-| `/api/*` | admin | Keys (`PUT /api/keys/{id}` edits name, models, limits and budget, keeping the secret, ADR-0038; `PATCH /api/keys/{id}` turns body storage on or off), usage summary, recent requests (`GET /api/requests?limit=&key=&since=`, ADR-0031), a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config, reload. |
-| `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `GET providers/{name}/models` (the provider's own model list with list prices, or models.dev's when the provider cannot be asked; ADR-0039), `POST models/{name}/test` (one tiny request as the built-in `admin` identity, logged and priced like any other, with a throwaway breaker so a test never pauses a deployment). Every change carries the version it was based on (section 8). |
+| `/api/*` | admin | Keys (`PUT /api/keys/{id}` edits name, models, limits and budget, keeping the secret, ADR-0038; `PATCH /api/keys/{id}` turns body storage on or off), usage summary (`GET /api/usage?since=&group=`, group by `model`, `key`, `provider`, `route`, `app`, `machine` or `day`), recent requests (`GET /api/requests?limit=&key=&app=&client=&since=`, ADR-0031), a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config with deployment and provider key health, reload. |
+| `GET /api/tailnet`, `PUT /api/tailnet` | admin | The tailnet node's state (off, starting, needs_login with the login link, running with its name, tailnet and addresses, error) and the Tailnet caller's spend; `PUT` saves Settings > Tailnet alone (ADR-0044, ADR-0045). |
+| `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `GET providers/{name}/models` (the provider's own model list with list prices, or models.dev's when the provider cannot be asked; ADR-0039), `POST models/{name}/test` (one tiny request as the built-in `admin` identity, logged and priced like any other, with a throwaway health record so a test never pauses a deployment). Every change carries the version it was based on (section 8). |
 | `GET /metrics` | admin | Prometheus metrics. |
 | `/debug/pprof/*` | admin | Go profiler. |
 
@@ -189,7 +201,13 @@ dropped, so each SDK's usual base path works.
 **Client authentication.** `Authorization: Bearer tgw_...` everywhere.
 Passthrough routes also accept the virtual key in the provider's own header
 (`x-api-key` for Anthropic, `x-goog-api-key` for Gemini), so a native SDK
-works by changing only its base URL and key.
+works by changing only its base URL and key. On the tailnet listener a
+request with no key at all may run as the caller Tailnet (section 10).
+
+**Naming the app.** A client may send `X-App-Name: <name>` (ADR-0046). It is
+cleaned (control characters removed, trimmed, at most 100 characters) and
+stored in the request log's `app` column, a label for filtering and grouping
+only.
 
 **Errors.** Unified routes return the OpenAI error shape
 (`{"error":{"message","type","param","code"}}`) so SDKs raise their normal
@@ -241,11 +259,11 @@ converts to canonical, each adapter converts canonical to its wire format.
 
 ### 6.2 Canonical schema
 
-The canonical types live in `internal/schema` and import nothing else from the
-module. They follow OpenAI Chat Completions, as Go types, with additions for
+The canonical types live in `internal/llm` (`types.go`), a package that
+imports nothing else from the module. They follow OpenAI Chat Completions, as Go types, with additions for
 what other providers can express (cache breakpoints, thinking blocks).
 
-The real types are in `internal/schema/schema.go`. In outline:
+The real types are in `internal/llm/types.go`. In outline:
 
 - `ChatRequest`: model, messages, tools, tool choice, sampling parameters,
   `Stream`, `IncludeUsage`, `ReasoningEffort`, plus `Fields` (the top-level
@@ -271,27 +289,31 @@ them, only to move them between a JSON string (OpenAI) and a JSON object
 ### 6.3 Adapter interface
 
 ```go
-// internal/provider/provider.go
+// internal/llm/provider.go
 type Adapter interface {
-    Chat(ctx context.Context, m *config.Model, key secret.Secret, req *schema.ChatRequest) (*http.Request, []string /*dropped*/, error)
-    ParseChat(body []byte) (*schema.ChatResponse, error)
-    Stream(body io.Reader, req *schema.ChatRequest) Decoder
-    Embeddings(ctx context.Context, m *config.Model, key secret.Secret, body []byte) (*http.Request, error)
-    ParseEmbeddings(body []byte, model string, inputBytes int) ([]byte, schema.Usage, error)
-    Authorize(h http.Header, key secret.Secret)   // passthrough: set the provider's credential
-    ParseError(status int, h http.Header, body []byte) *schema.UpstreamError
+    Chat(ctx context.Context, m *Model, key string, req *ChatRequest) (*http.Request, []string /*dropped*/, error)
+    ParseChat(body []byte) (*ChatResponse, error)
+    Stream(body io.Reader, req *ChatRequest) Decoder
+    Embeddings(ctx context.Context, m *Model, key string, body []byte) (*http.Request, error)
+    ParseEmbeddings(body []byte, model string, inputBytes int) ([]byte, Usage, error)
+    Authorize(h http.Header, key string)   // passthrough: set the provider's credential
+    ParseError(status int, h http.Header, body []byte) *UpstreamError
 }
 
 type Decoder interface {
-    Next() (schema.StreamEvent, error) // io.EOF after the end; ErrTruncated if it ended early
+    Next() (StreamEvent, error) // io.EOF after the end; ErrTruncated if it ended early
 }
 ```
 
-Capabilities live in config (`caps:` per model), not in the adapter. The edge
-(`internal/edge`) is separate: it parses the client's format into the
-canonical request and consumes `StreamEvent`s to write the client's format
-back. There are two: OpenAI chunks (`response.go`) and Anthropic Messages
-events (`anthropic.go`, ADR-0019).
+`llm.Model` is what an adapter needs of a model (base URL, upstream name,
+reasoning settings); the gateway builds it from its config. The provider key
+reaches the adapter as a plain string, revealed from the gateway's `Secret`
+only for the call. Capabilities live in config (`caps:` per model), not in
+the adapter. The client side is separate: it parses the client's format into
+the canonical request and consumes `StreamEvent`s to write the client's
+format back. There are two: OpenAI chunks (`openai_request.go`,
+`openai_response.go`) and Anthropic Messages events (`messages.go`,
+ADR-0019).
 
 Each request carries its client format. When the provider speaks the same
 one, adapters forward the body and events as they are (`EvRaw`) instead of
@@ -307,9 +329,9 @@ other pair goes through the canonical schema.
 
 | Adapter | File | Covers |
 | --- | --- | --- |
-| `OpenAI` | `internal/provider/openai.go` | OpenAI, OpenRouter, and any OpenAI-compatible server (Groq, vLLM, Ollama, ...) |
-| `Anthropic` | `internal/provider/anthropic.go` | Anthropic Messages API |
-| `Gemini` | `internal/provider/gemini.go` | Gemini AI Studio, including embeddings |
+| `OpenAI` | `internal/llm/openai.go` | OpenAI, OpenRouter, and any OpenAI-compatible server (Groq, vLLM, Ollama, ...) |
+| `Anthropic` | `internal/llm/anthropic.go` | Anthropic Messages API |
+| `Gemini` | `internal/llm/gemini.go` | Gemini AI Studio, including embeddings |
 | Bedrock, Vertex, Azure | not built | AWS event-stream framing, SigV4, OAuth refresh: after v1 |
 
 An OpenAI-compatible provider needs no code, only config, with one known
@@ -340,7 +362,7 @@ A stream is one loop per request: read an upstream frame, translate it, write
 it to the client, flush. Nothing else holds response bytes.
 
 - **Parsing.** TCP delivers bytes, not events. One read may hold half an event
-  or three. `internal/sse` is a hand-written incremental reader that keeps
+  or three. `internal/llm/sse.go` is a hand-written incremental reader that keeps
   leftover bytes between reads, handles `\n`, `\r\n` and `\r`, returns `data`
   as a slice into its buffer, and fails the stream if a line exceeds 1 MB.
 - **Encoding.** The OpenAI edge precomputes the constant prefix of a chunk for
@@ -371,7 +393,7 @@ Three timeouts per deployment, because one number cannot describe a stream:
 
 All three cancel one context with `context.WithCancelCause`, each with its
 own cause, so the error says which limit fired
-(`internal/upstream/watch.go`). Each is configurable per provider and per
+(`internal/llm/watch.go`). Each is configurable per provider and per
 model under `timeouts:`.
 
 `http.Client.Timeout` and `http.Server.WriteTimeout` are not used: both cover
@@ -403,12 +425,13 @@ edited; a YAML file is only an import and export format.
 | Virtual keys and their limits and budgets | SQLite, table `keys` | The admin page or the CLI |
 | Request log and spend | SQLite | The gateway itself |
 | Process settings (ports, paths) | Flags with `TINY_AIGW_*` environment overrides | The deploy platform |
+| Tailnet node and keyless access | SQLite settings (`tailnet:`); `TINY_AIGW_TAILSCALE=1` forces the node on, `TS_AUTHKEY` logs it in; node state in `TINY_AIGW_TAILSCALE_DIR` (default `tailscale/` next to the database) | The admin page (Settings > Tailnet), or the deploy platform |
 | The master key for stored provider keys | `TINY_AIGW_SECRET_KEY` environment variable only, no flag (ADR-0022); `serve` does not start without it (ADR-0025) | The deploy platform |
 
 **Changing the config.** Every edit, from the admin page or the CLI, goes
-through `State.Change` in `internal/server/state.go`:
+through `State.Change` in `internal/gateway/state.go`:
 
-1. Load the stored config into a `config.File` in memory.
+1. Load the stored config into a `File` in memory.
 2. Check that the stored version is the one the editor read. If not, 409.
 3. Apply the edit to the in-memory `File`.
 4. Build a snapshot from it (section 8.1). If that fails, 422 with every
@@ -460,13 +483,13 @@ logged. A bad edit can never take the gateway down.
 Key changes (create, revoke) go through the same path: write SQLite, rebuild
 the snapshot, swap. The admin API rebuilds at once; the CLI writes SQLite and
 the running gateway notices within a second (it polls a cheap version query).
-The code is `internal/config` and `internal/server/state.go`.
+The code is `internal/gateway`: `config*.go`, `snapshot.go` and `state.go`.
 
 ### 8.2 State that outlives a snapshot
 
-Rate-limit buckets, circuit breakers, latency averages, spend totals and
+Rate-limit buckets, deployment and key health, spend totals, WhoIs answers and
 connection pools live outside the snapshot, in registries keyed by stable ids
-(key id, deployment id). A new snapshot looks them up by id. If they lived
+(key id, deployment id, provider key id). A new snapshot looks them up by id. If they lived
 inside the snapshot, every reload would reset every limit, which is a bypass.
 
 ### 8.3 Example
@@ -510,7 +533,14 @@ defaults:
   key_limits: { rpm: 600, tpm: 200000, concurrency: 50, max_body_bytes: 25MB }
   request_retention_days: 30
   body_retention_days: 7        # stored bodies (ADR-0028)
-  retry_budget_ratio: 0.2
+
+tailnet:                        # optional (ADR-0044, ADR-0045); also Settings > Tailnet
+  enabled: true                 # run the tsnet node
+  keyless: true                 # the tailnet's own machines may call without a key
+  allow: [100.64.0.0/10]        # IPs or CIDR prefixes; deny wins
+  deny: []
+  models: [smart]               # the Tailnet caller's allowlist; empty = every model
+  budget_usd_month: 20          # its monthly budget; rpm, tpm, concurrency too
 
 auto_providers: true            # default; false = only the providers listed above
 # passthrough:
@@ -518,7 +548,7 @@ auto_providers: true            # default; false = only the providers listed abo
 ```
 
 Two settings that change which providers exist and how passthrough paths
-find them (`internal/config/catalog.go`, `snapshot.go`):
+find them (`internal/gateway/catalog.go`, `snapshot.go`):
 
 - `auto_providers` (default `true`): every built-in provider whose key
   variable is set (`OPENAI_API_KEY` and so on) is added even if it is not
@@ -556,7 +586,7 @@ SQLite, opened in WAL mode through `modernc.org/sqlite` (pure Go, so
 the binary, as in release-hub; queries are written by hand (ADR-0016).
 
 ```sql
--- Sketch; the real schema is db/migrations/001-base.sql.
+-- Sketch; the real schema is internal/store/migrations/001-base.sql and later.
 CREATE TABLE api_keys (
   id                TEXT PRIMARY KEY,        -- short public id, safe to log
   secret_hash       BLOB NOT NULL,           -- SHA-256 of the secret
@@ -592,7 +622,9 @@ CREATE TABLE requests (
   usage_estimated  INTEGER NOT NULL DEFAULT 0,
   error_type       TEXT,
   client_cancelled INTEGER NOT NULL DEFAULT 0,
-  stream_truncated INTEGER NOT NULL DEFAULT 0
+  stream_truncated INTEGER NOT NULL DEFAULT 0,
+  app              TEXT NOT NULL DEFAULT '',  -- 006: X-App-Name, cleaned (ADR-0046)
+  client           TEXT NOT NULL DEFAULT ''   -- 006: tailnet machine of a keyless call (ADR-0045)
 );
 CREATE INDEX requests_ts ON requests(ts);
 CREATE INDEX requests_key_ts ON requests(key_id, ts);
@@ -617,7 +649,7 @@ CREATE TABLE config (
   kind     TEXT NOT NULL,     -- provider | model | route | settings
   name     TEXT NOT NULL,
   position INTEGER NOT NULL,  -- keeps the editor's order
-  body     TEXT NOT NULL,     -- JSON of the config.File piece
+  body     TEXT NOT NULL,     -- JSON of the File piece
   PRIMARY KEY (kind, name)
 );
 CREATE TABLE config_meta (
@@ -658,7 +690,7 @@ Key format: `tgw_<keyid>_<secret>`.
   matched.
 - The `tgw_` prefix lets secret scanners find leaked keys.
 
-Provider keys are `secret.Secret` values whose `String()` and `MarshalJSON()`
+Provider keys are `Secret` values (`internal/gateway/secret.go`) whose `String()` and `MarshalJSON()`
 return `***`, so a stray log of a config struct cannot leak them. Several keys
 per provider are allowed, with weights, for rate-limit headroom and rotation.
 
@@ -675,96 +707,114 @@ connects from loopback. Only `/admin/api/`, `/admin/metrics` and
 with `GET /admin/api/keys`, asks for it only when that answers 401, and keeps it in
 the browser's local storage.
 
+**Keyless calls from the tailnet** (ADR-0045). A request that arrives on the
+tailnet listener with no key is let in as the built-in caller `Tailnet` (id
+`tailnet`) when keyless access is on, the caller's address passes the allow
+and deny lists (deny wins), and the tailnet's WhoIs says the address belongs
+to a machine of this tailnet: not shared in from another tailnet
+(`Node.Sharer` is zero, `Hostinfo.ShareeNode` false) and named under this
+tailnet's MagicDNS suffix. Otherwise the answer is 403 saying why (401 when
+keyless access is off). The Tailnet caller has its own models allowlist,
+limits and monthly budget (blank means the gateway default) and its own spend
+under `tailnet`. The machine's short name, plus the owner's login for a
+machine that is not tagged, goes into the request log's `client` column.
+
+Two rules hold on every listener: a request that sends a key is checked as
+that key and never falls back to keyless, and the public port never runs a
+request without a key. WhoIs answers are cached 30 seconds per IP address
+(`whoisCache`, `internal/gateway/tailnet.go`); the node itself is
+`internal/tailnet` (ADR-0044).
+
 **The admin page** (`web/`, ADR-0024) is the main way to set the gateway up.
 It is a React app built like release-hub's (the groot UI kit, React Query),
 compiled by `make web` into `web/dist`, embedded by `web/embed.go` and served
-by `internal/server/spa.go`. A top bar (ADR-0036) links Overview and
-Requests; every other page (Keys, Connect, Playground, Providers, Models,
-Routes, Status, Limits, Backup, Appearance) lives under Settings at
-`/settings/<id>`, and the old paths (`/keys`) redirect there. Until a provider, a key and a first request
-exist, its Overview page shows a three-step checklist. "Add provider" offers presets (the
-built-in providers need only a key; Ollama and LM Studio fill in their local
-URL). The Connect page (ADR-0029) has setup steps per coding agent
-(Claude Code, Pi, OpenCode, Kilo Code, Hermes, Copilot, Cline, Roo Code,
-Aider, and "Other" for any OpenAI- or Anthropic-compatible app), defined
-as plain data in `web/src/lib/agents.ts`. Its snippets use the page's own
-origin (the page is served by the gateway, so that is the address clients
-use too), a model from the config, and a `<your-gateway-key>`
-placeholder (ADR-0030). Each agent shows its official logo. A new key is
-shown once, with the same picker filled in with the real secret. Usage and Requests refresh every 5 seconds.
-The Playground page (ADR-0035) sends a hand-written conversation to
-`POST /admin/api/playground/chat`, which runs it through `unifiedChat` like
-`/v1/chat/completions` but as the built-in identity `playground` (every
-model, no limits); its rows have mode `playground`.
+by `internal/gateway/spa.go`. The top bar links Overview, Requests,
+Providers, Models, Routes, Keys, Connect and Status; Settings holds Limits
+and defaults, Tailnet, Backup and Appearance (`/settings/<id>`). Until a
+provider, a key and a first request exist, its Overview page shows a
+three-step checklist. "Add provider" offers presets (the built-in providers
+need only a key; Ollama and LM Studio fill in their local URL). The Connect
+page (ADR-0029) has setup steps per coding agent (Claude Code, Pi, OpenCode,
+Kilo Code, Hermes, Copilot, Cline, Roo Code, Aider, and "Other" for any
+OpenAI- or Anthropic-compatible app), defined as plain data in
+`web/src/lib/agents.ts`. Its snippets use the page's own origin (the page is
+served by the gateway, so that is the address clients use too), a model from
+the config, and a `<your-gateway-key>` placeholder (ADR-0030). Each agent
+shows its official logo. A new key is shown once, with the same picker filled
+in with the real secret. Overview and Requests refresh every 5 seconds and
+can be grouped and filtered by app and machine. Settings > Tailnet shows the
+node's state (with the login link while it waits for one) and edits who may
+call without a key. The playground was removed (ADR-0047).
 
 ## 11. Reliability
 
-*Learn: [07](../learn/07-reliability.md). ADR: 0009.*
+*Learn: [07](../learn/07-reliability.md). ADR: 0009, 0043.*
 
 Vocabulary: a **deployment** is one concrete target (provider, upstream model,
 key). Its id is the model's name and the key's position, e.g. `sonnet#0`; a
 passthrough deployment uses the provider's name instead, e.g. `anthropic#0`.
-A **route** is the alias a client asks for; it maps to deployments. A
-**retry** tries the same request on the same or another deployment in the
-route. A **fallback** moves to another route.
+A **provider key** is one of a provider's API keys, named `provider#i`
+(`anthropic#0`). A **route** is the alias a client asks for; it maps to
+deployments. A **retry** tries the same request on the same or another
+deployment in the route. A **fallback** moves to another route.
 
 | Failure | Action |
 | --- | --- |
-| Connection refused, DNS or TLS failure | Retry on another deployment. The provider never saw the request. |
-| Timeout before response headers | Retry, counted against the retry budget. The provider may still bill it. |
-| 429 | Try another key or deployment. Cooldown on this provider key (every model on it, and passthrough) until `Retry-After` (at most 2 minutes). |
-| 500, 502, 503, Anthropic 529 | Retry with exponential backoff and jitter. |
+| Connection refused, DNS or TLS failure | Retry on another deployment. The provider never saw the request. Counts towards pausing the deployment. |
+| Timeout before response headers | Retry. The provider may still bill it. Counts towards pausing the deployment. |
+| 429 | Try another key or deployment. Pause this provider key (every model on it, and passthrough) until `Retry-After` (5 s without one, at most 2 minutes). |
+| 500, 502, 503, Anthropic 529 | Retry with exponential backoff and jitter. Counts towards pausing the deployment. |
 | 400, 404, 422 | Never retry. Context-length errors may fall back if configured. |
-| 401, 403 | Never retry on that key. Five-minute cooldown on the provider key (every model on it, and passthrough). |
+| 401, 403 | Never retry on that key. Pause the provider key for five minutes. |
 | Anything after the first byte was sent | Never retry (the commit point). |
 
 `fallback_on` names which of these failure classes move on to the fallback
 route (default `rate_limited, unavailable`). A name that is not a class is
-a config error, so a typo cannot quietly turn fallback off.
+a config error, so a typo cannot quietly turn fallback off. A route tries at
+most `max_attempts` times (default 3) before falling back.
 
 **Backoff.** A random delay in `[0, base x 2^attempt]`, capped. The randomness
-(jitter) stops many clients retrying at the same instant.
+(jitter) stops many clients retrying at the same instant. A provider's
+`Retry-After` wins when it is longer and still under the cap.
 
-**Retry budget.** Retries are capped at 20% of recent requests plus a small
-floor (it starts with 10 retries and saves up at most 100), with a token
-bucket that requests fill and retries drain. Without it, a
-provider outage multiplies traffic to that provider.
+**Pausing** (ADR-0043). Two kinds of record, one type
+(`internal/gateway/health.go`); an attempt reports to both of its own:
 
-**Circuit breaker.** One per deployment, three states:
+- **The deployment** (`sonnet#0`) counts failures in a row. Five pause it:
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Closed
-  Closed --> Open: 5 failures in a row
-  Open --> HalfOpen: cooldown elapsed (30s, then doubling)
-  HalfOpen --> Closed: probe succeeds
-  HalfOpen --> Open: probe fails
+  [*] --> Ok
+  Ok --> Paused: 5 failures in a row (30s)
+  Paused --> Ok: pause over, next attempt succeeds
+  Paused --> Paused: pause over, next attempt fails (pause doubles, up to 5 min)
 ```
 
-Only failures that say something about the deployment count: 5xx, 529,
-timeouts, connect errors. A 400 is the client's fault. A **cooldown** is a
-pause during which a provider key is skipped. A 429 triggers one (its
-`Retry-After`, else 5 s, at most 2 minutes), and a 401 or 403 from the
-provider a five-minute one. Cooldowns are separate from the breaker.
+- **The provider key** (`anthropic#0`) is paused by a 429 (its
+  `Retry-After`, else 5 s, at most 2 minutes) or a 401/403 from the provider
+  (5 minutes). Rate limits and a revoked key belong to the key, so every
+  model on it waits, and passthrough (`/anthropic/...`) skips it too.
 
-What a cooldown covers: the provider key, named `provider#i` (for example
-`anthropic#0`). Rate limits and a revoked key belong to the key, not to one
-model, so a 429 on `sonnet` through `anthropic#0` also pauses `haiku` on
-that key, and passthrough requests (`/anthropic/...`) skip it too: a key
-refused on one door is skipped on the other. The breaker, by contrast, stays
-per deployment, that is per model × key (`sonnet#0`): a 5xx streak on one
-model says nothing about another. The code is `Health.Failure` and `KeyHealth`
-in `internal/reliability`; `KeyID` is set in `internal/config/snapshot.go`.
-Entries idle for an hour with no failure state are pruned.
+Only failures that say something about the provider count: 5xx, 529,
+timeouts, connect errors, a stream cut short. A 400 is the client's fault and
+a client hanging up is nobody's. A run of 5xx stays with its deployment: one
+model can be overloaded while others on the key answer, so a route can fall
+back to another model of the same provider. A deployment is skipped while it
+or its key is paused; when every deployment of a route is, the route falls
+back, or the client gets a 503 that names the providers, the error that
+paused them and when they are tried again (also as `Retry-After`). The
+admin page's Status lists every record: `open` (paused after failures, with
+`open_until`) or `closed`, `cooldown_until` for a paused key, and attempts
+and failures. `KeyID` is set in `snapshot.go`. A mutex guards each record: it
+changes only when an attempt finishes.
 
-The breaker's state sits behind a small mutex: it changes only when an attempt
-finishes, and a mutex is easier to read correctly than atomics.
-(Planned: a failure rate over a time window. Built: consecutive failures,
-which is simpler and enough for a personal gateway.)
+There is no retry budget any more (ADR-0043): retries are bounded per request
+by `max_attempts` and the commit point.
 
-**Load balancing.** Weighted random at first. Latency-aware selection (pick
-two at random, use the one with the lower average TTFT) is added only if one
-route ever has more than two deployments.
+**Load balancing.** Weighted random among the deployments that are not
+paused. Latency-aware selection (pick two at random, use the one with the
+lower average TTFT) is added only if one route ever has more than two
+deployments.
 
 **Cost visibility.** A retried request may be billed twice by providers. Every
 attempt is logged and counted in cost.
@@ -788,12 +838,17 @@ A request's token cost is unknown when it starts, so admission uses
 **reserve, then settle**:
 
 1. Estimate: input tokens = request body bytes / 4; output = the request's
-   `max_tokens`, or 1024 when it has none (`limits.EstimateTokens`).
+   `max_tokens`, or 1024 when it has none (`estimateTokens`,
+   `internal/gateway/limits.go`).
 2. Reserve that amount. If it does not fit, return 429 with `Retry-After`.
 3. When real usage arrives, refund the difference or charge the overshoot.
 
 Accepted inaccuracies: a request in flight can overshoot a budget by its own
 cost, and a crash loses at most one batch window of spend.
+
+Limits and budgets apply per caller: each virtual key, and the built-in
+Tailnet caller for keyless tailnet calls (section 10), whose limits come
+from Settings > Tailnet.
 
 ## 13. Usage, cost and observability
 
@@ -852,20 +907,21 @@ database writer. Spend is different: it is
 added to per-key in-memory totals with an atomic add, which cannot fail or
 block, and the batcher persists those totals. Money is never dropped.
 
-**Logs.** One JSON line per request on stdout: the request-log row as JSON.
+**Logs.** One JSON line per request on stdout: the request-log row as JSON
+(with `app` and `client`).
 Operational messages go to stderr through `log/slog`. No headers, prompts,
 responses or keys are logged.
 
 **Stored bodies** (ADR-0028). For a key with `log_bodies` on, the handler
 wraps its `ResponseWriter` right after authentication (`bodyCapture`,
-`internal/server/bodies.go`), which copies up to 32 MiB of what the client
+`internal/gateway/bodies.go`), which copies up to 32 MiB of what the client
 receives (ADR-0032; the request is stored whole). `finish` hands the row and a `BodyRow` (the client's request,
 the copied response, truncation flags) to `Submit` together; the writer
 gzip-compresses the bodies (ADR-0034) and stores both in one transaction. The queue also caps queued body bytes
 (256 MiB): over it the body is dropped and counted
 (`tinygw_body_dropped_total`), the row is kept. Bodies never go to stdout.
 
-**Metrics** (`/admin/metrics`, Prometheus format, `internal/server/metrics.go`):
+**Metrics** (`/admin/metrics`, Prometheus format, `internal/gateway/metrics.go`):
 `tinygw_requests_total`, `tinygw_request_duration_seconds`,
 `tinygw_time_to_first_token_seconds`, `tinygw_tokens_total`,
 `tinygw_cost_usd_total`, `tinygw_upstream_attempts_total`,
@@ -874,7 +930,7 @@ gzip-compresses the bodies (ADR-0034) and stores both in one transaction. The qu
 `tinygw_usage_queue_length`, plus Go runtime and process metrics. Labels are
 mode, route, provider, status code and error class. Key id is never a label:
 one time series per key would grow without bound. Per-key detail lives in
-SQLite. Breaker states are in `/admin/api/config`, not in metrics.
+SQLite. Deployment and key health is in `/admin/api/config`, not in metrics.
 
 **Traces.** OpenTelemetry spans with GenAI attribute names, optional, off by
 default, after v1 unless needed sooner.
@@ -911,6 +967,13 @@ default, after v1 unless needed sooner.
 - **Transport.** TLS is terminated by a reverse proxy in front. Set
   `TINY_AIGW_ADMIN_TOKEN` on any gateway others can reach; a proxy can also
   refuse `/admin/` outright.
+- **The tailnet** (ADR-0044, ADR-0045). Off unless turned on. The node's
+  state (its machine key) is in `/data/tailscale`, mode 0700; whoever reads
+  it can act as the gateway's machine on the tailnet. tsnet's log upload to
+  Tailscale is turned off. Keyless access trusts the tailnet's WhoIs, and
+  only for requests that came in on the tailnet listener: shared-in machines,
+  machines outside this tailnet's MagicDNS suffix and denied addresses need
+  a key. A key is never replaced by keyless access.
 - **Provider keys at rest** (ADR-0022). Prefer `env:` or `file:` references.
   A key pasted on the admin page is sealed with AES-256-GCM (key: SHA-256 of
   `TINY_AIGW_SECRET_KEY`, a random 12-byte nonce per value) and stored as
@@ -929,40 +992,36 @@ default, after v1 unless needed sooner.
 
 ## 15. Code layout
 
+Four packages (ADR-0048), plus pricing and the mock:
+
 ```
 tiny-ai-gateway/
   cmd/
     tiny-ai-gateway/   serve | check | keys create|list|revoke|bodies | config import|export | help; flags with
-                       TINY_AIGW_* env overrides; signals. Wiring only: the rules it runs live in the packages below
+                       TINY_AIGW_* env overrides; signals; starts the tailnet node. Wiring only
     mockllm/           the mock provider as a program
     pricegen/          rebuilds internal/pricing/models.json from models.dev (make prices)
     loadgen/           open-loop load generator (p50/p99)
   internal/
-    server/            both route tables (data, and admin under /admin/), request lifecycle (call.go), retry loop (run.go),
-                       one upstream attempt (send.go: send, transportError; health is told here),
-                       unified.go, passthrough.go, admin.go, adminconfig.go (config editing API), spa.go (serves the UI),
-                       metrics.go, state.go (the live snapshot, Change, reload)
-    config/            File structs, validate and compile to Snapshot; rows.go (rows, YAML export);
-                       stored.go (Load, Compile, Import: the one way in to the stored config);
-                       built-in catalog; provider/model resolution
-    auth/              virtual key generation, parsing, constant-time check; create.go (Create, for the API and CLI)
-    schema/            canonical types; imports nothing else in this module
-    edge/              client formats: OpenAI and Anthropic Messages parsing and encoding;
-                       errors.go (the gateway's own errors in OpenAI, Anthropic and Gemini shape)
-    provider/          Adapter interface; openai.go, anthropic.go, gemini.go; tap.go (passthrough usage)
-    sse/               incremental SSE reader and writer (fuzzed)
-    upstream/          per-provider clients, SSRF-safe dialer, header/idle/total timeouts
-    reliability/       breaker per deployment, cooldown per provider key, weighted pick, backoff, retry budget
-    limits/            GCRA buckets, concurrency, spend per key
-    usage/             cost, the async request log and SQLite writer
-    pricing/           models.dev list prices and model facts (limits, reasoning, image input): built-in models.json,
-                       lookup, optional refresh
-    secret/            Secret type, env:/file:/value:/enc: references; sealed.go (AES-GCM)
+    llm/               wire formats; imports nothing else in this module
+                       types.go (canonical schema), errors.go (error classes, the gateway's error bodies),
+                       openai_request.go, openai_response.go, messages.go (client formats),
+                       provider.go, openai.go, anthropic.go, gemini.go, tap.go, models.go (adapters, model lists),
+                       sse.go (incremental reader, fuzzed), client.go, watch.go (SSRF-safe client, timeouts)
+    store/             SQLite: store.go (Open, migrations), keys.go, requests.go, bodies.go, config.go;
+                       migrations/NNN-name.sql, embedded
+    gateway/           the gateway itself:
+                       server.go (Options, New, Run, the route table), call.go (request lifecycle, auth),
+                       run.go (retries and fallback), send.go (one upstream attempt), unified.go, passthrough.go,
+                       models.go (/v1/models), health.go (pausing deployments and keys), limits.go (GCRA, spend),
+                       recorder.go (the async request log and SQLite writer), bodies.go, metrics.go,
+                       config.go, config_rows.go, config_store.go, snapshot.go, catalog.go, resolve.go,
+                       state.go (the live snapshot, Change, reload), secret.go, sealed.go (provider keys),
+                       keys.go, keys_create.go (virtual keys), tailnet.go (keyless access, WhoIs cache),
+                       admin.go, adminconfig.go (admin API), spa.go (serves the UI), pool.go (HTTP clients)
+    tailnet/           the tsnet node: start, stop, status, WhoIs
+    pricing/           models.dev list prices and model facts: built-in models.json, lookup, optional refresh
     mockllm/           the mock provider (OpenAI, Anthropic, Gemini formats)
-  db/
-    db.go              Open (WAL pragmas on the DSN), migrations
-    keys.go, requests.go, config.go  hand-written queries
-    migrations/        NNN-name.sql, embedded
   web/                 the admin UI (ADR-0024): React + Vite + Tailwind, as in release-hub
     src/               pages/ (one per screen), components/, lib/api.ts (admin API + React Query hooks)
     vendor/groot/      the groot UI kit and shell, vendored (scripts/sync-groot.sh)
@@ -986,13 +1045,14 @@ What is borrowed from release-hub and what differs:
 | `http.ServeMux` with method patterns; one canonical route table | One port, two route tables: LLM traffic, and the admin side under `/admin/` (ADR-0026) |
 | `modernc.org/sqlite`, WAL, embedded numbered migrations | SQLite is written only by a background batcher; hand-written SQL instead of sqlc |
 | Flags with environment overrides | Topology in SQLite, edited on the admin page and hot-reloaded |
-| `Options` struct injected into `New` | `internal/` packages per concept instead of one `srv` package |
+| `Options` struct injected into `New` | Four `internal/` packages (ADR-0048) instead of one `srv` package |
 | Multi-stage Dockerfile, `CGO_ENABLED=0`, `/health` | Distroless or scratch runtime image |
 | React UI from the groot kit, built by pnpm, embedded with `go:embed` (ADR-0024) | The admin API stays plain JSON (`/admin/api/...`) instead of the shell's `/api/v1` envelope; the token store replaces sessions |
 | `log/slog` | One JSON line per request with a fixed field set |
 
 Dependencies (ADR-0013): the standard library on the request path, plus
-`modernc.org/sqlite`, `gopkg.in/yaml.v3` and the Prometheus client. The admin
+`modernc.org/sqlite`, `gopkg.in/yaml.v3`, the Prometheus client and, for the
+optional tailnet node, `tailscale.com/tsnet` (ADR-0044). The admin
 UI's JavaScript packages (`web/package.json`) are build-time only (ADR-0024).
 
 ## 16. Build plan
@@ -1024,6 +1084,12 @@ one's numbers are measured.
 - M11: no `sync.Pool` (not needed at measured load) and no soak test yet.
 - `/p/{provider}/*` became `/{provider}/*` (ADR-0018).
 
+**Rewrite, 19 Dec 2026:** the packages were folded into four (ADR-0048),
+the retry budget was dropped (ADR-0043), the
+playground was removed (ADR-0047), and the tailnet node, keyless tailnet
+calls and `X-App-Name` were added (ADR-0044 to 0046). The old tests were
+kept as acceptance tests.
+
 The first real-traffic step is passthrough: point Claude Code and the OpenAI
 SDK at the gateway, then move apps to the unified API.
 
@@ -1037,18 +1103,20 @@ an MCP server like release-hub's.
 
 | Test | Proves | Lives in |
 | --- | --- | --- |
-| Adapter translation | Requests translate to each wire format; streams and responses translate back | `internal/provider/provider_test.go` |
-| End to end | The real server, over real HTTP, against the mock provider: every provider, auth, limits, fallback, passthrough, cancel | `internal/server/server_test.go` |
-| Golden files per adapter (not yet) | A request and a recorded provider stream translate to exactly the expected bytes | `internal/provider/testdata/` |
-| Fuzzing | The SSE parser never panics or grows without bound; splitting a stream at any byte yields the same events | `internal/sse` |
+| Adapter translation | Requests translate to each wire format; streams and responses translate back | `internal/llm/provider_test.go` |
+| End to end | The real server, over real HTTP, against the mock provider: every provider, auth, limits, fallback, passthrough, cancel | `internal/gateway/server_test.go` and the other `_test.go` files there |
+| Upgrade | A database written by the gateway before the rewrite opens with no manual step: keys, sealed provider keys, config, spend, history and bodies | `internal/gateway/upgrade_test.go`, fixture from `testdata/make-v1-db.sh` |
+| Keyless tailnet | Shared-in and foreign machines refused, allow and deny lists, a key never replaced, the public port always keyed, the Tailnet caller's limits and budget, WhoIs caching (a fake tailnet) | `internal/gateway/tailnet_test.go`, `internal/tailnet/node_test.go` |
+| Golden files per adapter (not yet) | A request and a recorded provider stream translate to exactly the expected bytes | `internal/llm/testdata/` |
+| Fuzzing | The SSE parser never panics or grows without bound; splitting a stream at any byte yields the same events | `internal/llm/sse_test.go` |
 | SDK conformance (not yet) | The official OpenAI and Anthropic SDKs work against the gateway, including error classes and mid-stream errors | `test/conformance` |
-| Chaos from the mock | Slow first token, stalled stream, truncated stream, 429, 503 and client cancels are each handled as designed | `internal/mockllm` plus `internal/server/server_test.go` |
+| Chaos from the mock | Slow first token, stalled stream, truncated stream, 429, 503 and client cancels are each handled as designed | `internal/mockllm` plus `internal/gateway/server_test.go` |
 | Load | Overhead, added TTFT and RSS stay inside the targets | `cmd/loadgen` against `cmd/mockllm` |
 
 When golden tests are added, each case will be a folder:
 
 ```
-internal/provider/testdata/anthropic/tool_call_streaming/
+internal/llm/testdata/anthropic/tool_call_streaming/
   in.openai.json        request from the client
   want.upstream.json    exact request the gateway must send
   upstream.sse          recorded provider stream

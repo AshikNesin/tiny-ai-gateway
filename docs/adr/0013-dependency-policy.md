@@ -1,6 +1,6 @@
 # 0013. Standard library first; three allowed dependencies
 
-- Status: Accepted
+- Status: Accepted (amended by 0044)
 - Date: 2026-12-06
 
 ## Context

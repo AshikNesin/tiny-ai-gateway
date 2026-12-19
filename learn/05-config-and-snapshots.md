@@ -1,6 +1,6 @@
 # 05. Config and snapshots
 
-*Status: built (`internal/config`, `internal/server/state.go`).*
+*Status: built (`internal/gateway`, `internal/gateway/state.go`).*
 
 ## The problem
 
@@ -75,8 +75,8 @@ beyond map lookups.
 
 ### State that must not be in the snapshot
 
-Some things change on every request: rate-limit buckets, circuit breakers,
-spend totals. If they lived inside the snapshot, a reload would create fresh
+Some things change on every request: rate-limit buckets, failure counts and
+pauses, spend totals. If they lived inside the snapshot, a reload would create fresh
 empty ones. Anyone could reset their rate limit by triggering a reload.
 
 So that state lives **outside**, in registries keyed by a stable id:
@@ -84,7 +84,7 @@ So that state lives **outside**, in registries keyed by a stable id:
 ```
 snapshot (replaced on reload)        registries (live for the process)
   key "7Hk2ab9Q": limit 600 rpm  ──▶   buckets["7Hk2ab9Q"]: current bucket state
-  deployment "claude-sonnet#0"   ──▶   breakers["claude-sonnet#0"]: state, counters
+  deployment "claude-sonnet#0"   ──▶   health["claude-sonnet#0"]: failures, paused until
 ```
 
 The snapshot says what the *limit* is. The registry holds how much has been
@@ -171,7 +171,7 @@ prints it and exits non-zero, `/v1/models` leaves the provider's models out,
 and a request to it gets a 503 that carries the problem and
 `x-should-retry: false` (chapter 07). Fixing the variable and reloading
 turns it back on. The code is `keyProblem` and `Provider.Problem` in
-`internal/config/snapshot.go`; try it with step 7 below.
+`internal/gateway/snapshot.go`; try it with step 7 below.
 
 A different case: `disabled_providers` in the settings lists built-in
 providers kept off even though their key variable is set. Deleting an
@@ -199,7 +199,7 @@ imported: `sonnet` works; `gpt` answers 503 "gpt is not available: openai is
 built in but OPENAI_API_KEY is not set". Turn `openai` off on the admin page
 with the key set, and both `/openai/v1/models` and `openai/gpt-5` answer
 "openai is turned off on the admin page". The code is `offProvider` and
-`Snapshot.Provider` in `internal/config/snapshot.go`; try it with step 8
+`Snapshot.Provider` in `internal/gateway/snapshot.go`; try it with step 8
 below.
 
 ## One way in: a deep module
@@ -214,40 +214,40 @@ copies of the same rule drift apart.
 
 Worked example. `config import` used to read the version, refuse if one
 existed, parse, build with no keys, then save. `NewState` did the same with
-the connection pool's clients. Now both call `config.Import(d, yaml,
+the connection pool's clients. Now both call `gateway.ImportConfig(d, yaml,
 replace, from)`. A test of `Import` covers both callers; a new caller (a
 future `config diff`, say) gets the same checks for free.
 
 The test for whether a module earns its place: delete it and see where the
-work goes. Delete `config.Import` and its steps reappear in `main.go` and
+work goes. Delete `gateway.ImportConfig` and its steps reappear in `main.go` and
 `state.go`. Delete the old `server/util.go` (`jsonUnmarshal` wrapped
 `json.Unmarshal` and nothing else) and nothing reappears: it was shallow,
 so it went.
 
 ## In this codebase
 
-- `internal/config/file.go`: the `File` structs (JSON for the database, YAML
+- `internal/gateway/config.go`: the `File` structs (JSON for the database, YAML
   for import and export). `snapshot.go`: validate and compile into
   `Snapshot`. Every error is collected, so one run shows them all.
-- `internal/config/rows.go`: `File` to and from database rows, and YAML
+- `internal/gateway/config_rows.go`: `File` to and from database rows, and YAML
   export.
-- `internal/config/stored.go`: the one way in to the stored configuration.
-  `Load` reads it, `Compile` builds a snapshot from it with the stored keys
-  (the check every start, import and admin change runs), `Import` replaces
-  it from YAML. The running gateway (`server.State`), the admin API and
+- `internal/gateway/config_store.go`: the one way in to the stored configuration.
+  `LoadConfig` reads it, `CompileSnapshot` builds a snapshot from it with the
+  stored keys (the check every start, import and admin change runs),
+  `ImportConfig` replaces it from YAML. The running gateway (`gateway.State`), the admin API and
   the CLI's `check` and `config` commands all call these three, so they
   cannot disagree about what a valid configuration is (ADR-0037).
-- `db/config.go`, `db/migrations/002-config.sql`: the `config` and
+- `internal/store/config.go`, `internal/store/migrations/002-config.sql`: the `config` and
   `config_meta` tables, `SaveConfig` with the version check.
-- `internal/config/catalog.go`: the four built-in providers, enabled by their
+- `internal/gateway/catalog.go`: the four built-in providers, enabled by their
   API key variable (ADR-0018). `resolve.go`: `provider/model` names.
-- `internal/server/state.go`: the `atomic.Pointer[Snapshot]`; `Change`
+- `internal/gateway/state.go`: the `atomic.Pointer[Snapshot]`; `Change`
   (load, apply, build, save, swap); reload when the config version or the
   keys table changes (polled every second), and on SIGHUP.
-- `internal/server/adminconfig.go`: the admin API that edits the config.
-- `internal/limits`, `internal/reliability`: the registries that outlive a
+- `internal/gateway/adminconfig.go`: the admin API that edits the config.
+- `internal/gateway`, `internal/gateway`: the registries that outlive a
   snapshot.
-- `internal/secret`: the `Secret` type and the `env:`, `file:`, `value:` and
+- `internal/gateway`: the `Secret` type and the `env:`, `file:`, `value:` and
   `enc:` references.
 - Decisions: [ADR-0006](../docs/adr/0006-config-and-snapshot.md),
   [ADR-0018](../docs/adr/0018-simple-to-point-at.md),
@@ -291,13 +291,13 @@ at http://localhost:8080/admin/:
 2. A stream started before a reload. Which config does its last chunk use?
 3. Why validate before swapping instead of after?
 4. Why do rate-limit buckets live outside the snapshot?
-5. What goes wrong if a model is renamed, given that breakers are keyed by
+5. What goes wrong if a model is renamed, given that failure pauses are kept by
    deployment id?
 6. Two admins save at the same moment. What does each one see, and why is
    nothing lost?
 7. `check`, `config import`, a start and an admin change all validate the
-   configuration. Why route them through one `Compile` instead of letting
-   each call `Build` with whatever keys it has to hand?
+   configuration. Why route them through one `CompileSnapshot` instead of
+   letting each call `buildSnapshot` with whatever keys it has to hand?
 
 ## Go deeper
 

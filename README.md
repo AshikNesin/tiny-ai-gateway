@@ -94,6 +94,11 @@ Keep both generated values: the secret key must stay the same across
 restarts, and you sign in to the admin page with the admin token. The
 database lives in the `aigw` volume.
 
+On Coolify (or any platform that runs the Dockerfile): mount a persistent
+volume at `/data`, expose port 8080, and set `TINY_AIGW_SECRET_KEY`,
+`TINY_AIGW_ADMIN_TOKEN` and your provider keys as secrets. For the optional
+tailnet node, see [Reach it over your tailnet](#reach-it-over-your-tailnet).
+
 ### 3. Open the admin page
 
 Open http://127.0.0.1:8080/admin/ (in Docker, http://localhost:8080/admin/
@@ -274,10 +279,13 @@ with no price.
 ### Seeing usage
 
 - **Overview**: requests, errors, tokens and cost over a period, grouped
-  by model, key, provider, route or day.
+  by model, key, provider, route, app, machine or day.
 - **Requests**: one row per request, with its key, model, provider,
   attempts, tokens, cost, time to first token and error. Open a row to see
   what happened to that request.
+- **Which app**: a client that sends `X-App-Name: my-script` is logged
+  under that name, so one key shared by several tools still shows who spent
+  what. Filter with `app:my-script` on the Requests page.
 - Each request is also one JSON line on stdout (`-log-requests`, on by
   default), and Prometheus metrics are at `/admin/metrics`.
 
@@ -293,6 +301,30 @@ models to try, and a fallback for when they are rate limited or down. A
 fallback is tried. A provider that keeps failing is paused for a short time;
 requests to it then fail fast with a message that says when it is tried
 again.
+
+### Reach it over your tailnet
+
+If your machines are on [Tailscale](https://tailscale.com), the gateway can
+join your tailnet as a machine of its own (it embeds Tailscale's `tsnet`; no
+`tailscaled` needed). Turn it on under **Settings > Tailnet**, or with
+`TINY_AIGW_TAILSCALE=1`. The first time, open the login link shown there
+(and in the log), or set `TS_AUTHKEY` to an auth key from the Tailscale
+admin console. The gateway then answers at `http://tiny-ai-gateway/` on
+your tailnet, and at `https://tiny-ai-gateway.<your-tailnet>.ts.net/` when
+HTTPS certificates are on for the tailnet.
+
+With **Let my machines call without a key** on, your own machines can call
+it with no `tgw_` key at all. Those calls run as the built-in caller
+**Tailnet**, with its own model list, limits and budget, and the Requests
+page shows which machine sent each one. Machines shared into your tailnet
+from someone else's still need a key, and the public port always needs one.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TINY_AIGW_TAILSCALE` | off | `1` runs the node whatever Settings says |
+| `TINY_AIGW_TAILSCALE_HOSTNAME` | `tiny-ai-gateway` | The machine name on the tailnet |
+| `TINY_AIGW_TAILSCALE_DIR` | `tailscale/` next to the database (`/data/tailscale` in Docker) | The node's identity; keep it on the volume, or it joins as a new machine |
+| `TS_AUTHKEY` | none | Joins without the login link |
 
 ### Config: export, import, check
 
@@ -325,6 +357,9 @@ flags.
 | `anthropic is built in but ANTHROPIC_API_KEY is not set` | Set that variable and restart, or paste a key for the provider on the admin page. |
 | `... is turned off on the admin page` | Turn the provider on again under Providers. |
 | Admin page answers 403 (`answers only on localhost`) | You are not on the gateway's machine. Set `TINY_AIGW_ADMIN_TOKEN` and sign in with it. |
+| `keyless access from the tailnet is off` | Send a key, or turn on keyless access under Settings > Tailnet. |
+| `... is shared into this tailnet from another one` | That machine belongs to another tailnet: it needs a gateway key. |
+| `... is not on the tailnet allow list` / `deny list` | Change the lists under Settings > Tailnet, or send a key. |
 
 ## Start here
 
@@ -360,6 +395,7 @@ make site-dev
   that take `provider/model` names and reach any provider: OpenAI-shaped
   (`/v1/chat/completions`) and Anthropic-shaped (`/v1/messages`).
 - Virtual keys with model allowlists, rate limits and monthly budgets.
+- Optional: a node on your tailnet, where your own machines need no key.
 - Usage and cost for every request. `-pricing-refresh 24h` keeps the
   built-in list prices current; it is off by default.
 - Code conventions borrowed from

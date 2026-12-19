@@ -54,6 +54,7 @@ export function shortTime(iso: string): string {
 /** The name a key id is shown with; "admin" is the Test button on the Models page. */
 export function keyLabel(id: string, names: Map<string, string>): string {
   if (id === "admin") return "admin page (Test)";
+  if (id === "tailnet") return "Tailnet (no key)";
   return names.get(id) ?? id;
 }
 

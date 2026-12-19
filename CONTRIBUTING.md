@@ -39,27 +39,32 @@ running and run `make web-dev` for live reload on :5173.
 
 ## Where things live
 
-A request enters at `internal/server/server.go` (the one route table) and
+The Go code is four packages (ADR-0048): `internal/llm` (wire formats and
+provider adapters), `internal/store` (SQLite), `internal/gateway` (everything
+the gateway decides) and `internal/tailnet` (the optional tailnet node).
+
+A request enters at `internal/gateway/server.go` (the one route table) and
 runs through `call.go` (one request's lifecycle: auth, limits, logging) and
 `run.go` (retries and fallback). From there:
 
 | To change | Look in |
 | --- | --- |
-| The OpenAI- or Anthropic-shaped unified API | `internal/server/unified.go`, `internal/edge/` (client wire formats) |
-| How a provider is called or translated | `internal/provider/` (one file per API format) |
-| Passthrough (`/anthropic/...`, `/openai/...`) | `internal/server/passthrough.go`, `internal/provider/tap.go` |
-| Errors the gateway itself returns | `internal/edge/errors.go` (one function per wire format) |
-| What the config may contain and how it is checked | `internal/config/file.go`, `snapshot.go` (`Build`) |
-| Reading, checking or importing the stored config | `internal/config/stored.go` (`Load`, `Compile`, `Import`) |
-| Live config reloads and admin edits | `internal/server/state.go` |
-| Virtual keys | `internal/auth/` (`Create`, `Check`), `db/keys.go` |
-| Retries, breakers, backoff | `internal/reliability/`, `internal/server/run.go` |
-| Rate limits and budgets | `internal/limits/` |
-| Usage, cost and the request log | `internal/usage/`, `internal/pricing/`, `db/requests.go` |
-| The admin API | `internal/server/admin.go`, `adminconfig.go`, `playground.go` |
+| The OpenAI- or Anthropic-shaped unified API | `internal/gateway/unified.go`, `internal/llm/openai_request.go`, `openai_response.go`, `messages.go` (client wire formats) |
+| How a provider is called or translated | `internal/llm/` (`openai.go`, `anthropic.go`, `gemini.go`) |
+| Passthrough (`/anthropic/...`, `/openai/...`) | `internal/gateway/passthrough.go`, `internal/llm/tap.go` |
+| Errors the gateway itself returns | `internal/llm/errors.go` (one function per wire format) |
+| What the config may contain and how it is checked | `internal/gateway/config.go`, `snapshot.go` (`buildSnapshot`) |
+| Reading, checking or importing the stored config | `internal/gateway/config_store.go` (`LoadConfig`, `CompileSnapshot`, `ImportConfig`) |
+| Live config reloads and admin edits | `internal/gateway/state.go` |
+| Virtual keys | `internal/gateway/keys.go`, `keys_create.go`, `internal/store/keys.go` |
+| Retries, pausing failing deployments and keys, backoff | `internal/gateway/run.go`, `health.go` |
+| Rate limits and budgets | `internal/gateway/limits.go` |
+| Usage, cost and the request log | `internal/gateway/recorder.go`, `internal/pricing/`, `internal/store/requests.go` |
+| Keyless calls from the tailnet | `internal/gateway/tailnet.go`, `internal/tailnet/node.go` |
+| The admin API | `internal/gateway/admin.go`, `adminconfig.go`, `tailnet.go` |
 | The admin UI | `web/src/` (`pages/`, `lib/api.ts`) |
 | CLI commands and flags | `cmd/tiny-ai-gateway/main.go` (wiring only) |
-| Database tables | `db/migrations/NNN-name.sql` (add a new file; never edit an old one) |
+| Database tables | `internal/store/migrations/NNN-name.sql` (add a new file; never edit an old one) |
 
 [docs/DESIGN.md](docs/DESIGN.md) section 15 has the full map, and
 [learn/](learn/README.md) explains each concept from scratch.

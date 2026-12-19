@@ -1,6 +1,6 @@
 # 06. Auth and virtual keys
 
-*Status: built (`internal/auth`, `tiny-ai-gateway keys`).*
+*Status: built (`internal/gateway`, `tiny-ai-gateway keys`).*
 
 ## The problem
 
@@ -158,18 +158,68 @@ for each provider; type `openai/` and it lists OpenAI's own models. A
 `provider/...` name with an unknown provider cannot be added at all.
 Picking nothing still means every model.
 
+### Keyless calls from the tailnet
+
+**The problem.** Every tool on every one of your machines needs a key in its
+config. On your own laptop, behind your own network, that is friction with
+little protection: the key sits in a dotfile next to the tool.
+
+**The idea.** When the gateway is a machine on your tailnet (chapter 12),
+the network has already authenticated the caller. Tailscale knows which
+machine owns each tailnet address and who owns the machine; asking is called
+**WhoIs**. So a request that arrives on the tailnet listener with **no key**
+can be let in as a built-in caller named **Tailnet** (ADR-0045), when:
+
+1. keyless access is on (Settings > Tailnet),
+2. the caller's address passes the allow and deny lists (deny wins),
+3. WhoIs says the machine is not **shared in** from another tailnet
+   (Tailscale lets people share single machines across tailnets; such a
+   machine can reach yours but is not yours), and
+4. the machine's name ends with your tailnet's suffix (`.tail1234.ts.net`).
+
+The Tailnet caller is like a key without a secret: it has its own models
+allowlist, rate limits and monthly budget, and its spend is kept under the
+id `tailnet`. The request log gets the machine in its `client` column:
+`laptop (you@example.com)`, or just `ci-runner` for a tagged machine (one
+owned by a tag rather than a person).
+
+Two rules make it safe to add:
+
+- **A key is never replaced.** A request that sends a key is checked as that
+  key, on any listener. A wrong key is a 401, not a quiet fall back to
+  keyless, so a mistake shows up.
+- **Only the tailnet listener can be keyless.** The handler for the tailnet
+  listener is wrapped (`ViaTailnet`) to mark its requests. The public port
+  has no mark, so a request there without a key is a 401 whatever address
+  it seems to come from.
+
+**Worked example.** Your laptop (`100.64.0.5`) sends `POST
+/v1/chat/completions` to `http://tiny-ai-gateway/` with no `Authorization`.
+`authenticate` sees no key and the tailnet mark; `tailnetCaller` checks that
+keyless is on, that `100.64.0.5` is allowed, asks WhoIs (cached for 30
+seconds per address, so the next call skips it) and gets `laptop.tail1234.ts.net.`,
+owner `you@example.com`, not shared. The suffix matches, so the request runs
+as Tailnet with client `laptop (you@example.com)`. A friend's machine shared
+into your tailnet gets a 403 that says it needs a key.
+
 ## In this codebase
 
-- `internal/auth/auth.go`: `Generate` (with rejection sampling for unbiased
-  base62), `Parse`, `Check` (constant-time compare, with a dummy hash for
-  unknown ids), `FromRequest` (the three header styles plus Gemini's `?key=`).
+- `internal/gateway/tailnet.go`: `tailnetCaller` (the four checks),
+  `ViaTailnet` (the mark), `whoisCache`, `compileTailnet` (the Tailnet
+  caller and the address lists); `call.go` `authenticate` chooses between a
+  key and the Tailnet caller. `internal/tailnet/node.go`: `WhoIs` and
+  `peerOf`, which read the shared flags from Tailscale's answer.
+- `internal/gateway/keys.go`: `generateKey` (with rejection sampling for
+  unbiased base62), `ParseKey`, `checkKey` (constant-time compare, with a
+  dummy hash for unknown ids), `keyFromRequest` (the three header styles plus
+  Gemini's `?key=`).
 - `cmd/tiny-ai-gateway/main.go`: `keys create | list | revoke`.
-- `internal/auth/create.go`: `Create` and `Update`, which the CLI and the
-  admin page share; `config.Snapshot.CheckAllowlist` checks provider names.
-- `internal/server/admin.go`: the same over HTTP, for the admin page.
-- `internal/server/unified.go`: `clientError`, which turns a provider's 401
+- `internal/gateway/keys_create.go`: `CreateKey` and `UpdateKey`, which the CLI and the
+  admin page share; `gateway.Snapshot.CheckAllowlist` checks provider names.
+- `internal/gateway/admin.go`: the same over HTTP, for the admin page.
+- `internal/gateway/unified.go`: `clientError`, which turns a provider's 401
   into a 502 on unified routes.
-- `db/keys.go` and `db/migrations/001-base.sql`: the `api_keys` table. Only
+- `internal/store/keys.go` and `internal/store/migrations/001-base.sql`: the `api_keys` table. Only
   the SHA-256 of the secret is stored.
 - Decision: [ADR-0007](../docs/adr/0007-virtual-keys.md).
 
@@ -204,6 +254,17 @@ Then edit the key without breaking it. Open Keys, choose Edit, set the
 models to `mok/*` (refused, with the providers named), then `mock/*`. The
 same secret keeps working; a request for a model outside `mock/*` gets 403.
 
+Keyless access needs a real tailnet, but its rules are tested with a fake
+one. Read `TestTailnetRefusesOtherMachines` and `TestTailnetNeverReplacesAKey`
+in `internal/gateway/tailnet_test.go`, then run them:
+
+```bash
+go test ./internal/gateway -run 'Tailnet|Whois' -v
+```
+
+Change `peerOf` in `internal/tailnet/node.go` to ignore `ShareeNode` and run
+`go test ./internal/tailnet`: which test catches it?
+
 ## Check yourself
 
 1. What are the three parts of a virtual key and what is each for?
@@ -217,6 +278,9 @@ same secret keeps working; a request for a model outside `mock/*` gets 403.
    can fix it?
 7. Why can a key's budget change without a new secret, but a leaked key
    cannot be fixed by editing it?
+8. A tailnet request sends an expired key. Why is the answer 401 rather than
+   running it as the Tailnet caller?
+9. Why is WhoIs cached per IP address and not per `IP:port`?
 
 ## Go deeper
 

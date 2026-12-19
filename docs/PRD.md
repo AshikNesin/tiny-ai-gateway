@@ -172,6 +172,9 @@ Priority: **P0** must ship in v1. **P1** should ship in v1. **P2** is after v1.
 | F32 | Providers, models, routes and settings are edited on the admin page and take effect without a restart; an invalid change is refused before it is saved, and a concurrent change is refused with a conflict (ADR-0021) | P0 |
 | F33 | Single static binary and a small Docker image; `/health` endpoint | P0 |
 | F34 | Graceful shutdown: stop accepting, let streams finish up to a deadline, flush the usage queue | P0 |
+| F35 | Optional: join a Tailscale tailnet as its own machine and serve there over HTTP, and HTTPS when the tailnet has certificates (added 2026-12-19, ADR-0044) | P2 |
+| F36 | Optional: calls from the tailnet's own machines may run without a key, as a "Tailnet" caller with its own allowlist, limits and budget; the public port always needs a key (added 2026-12-19, ADR-0045) | P2 |
+| F37 | An `X-App-Name` header labels a request; usage and the request log group and filter by it (added 2026-12-19, ADR-0046) | P1 |
 
 ## 8. Non-functional requirements
 
@@ -180,12 +183,12 @@ Priority: **P0** must ship in v1. **P1** should ship in v1. **P2** is after v1.
 | Latency | Added p50 0.3 ms or less and p99 2 ms or less at 1,000 requests per second on 2 vCPU; added time to first token p99 1 ms or less |
 | Memory | Idle 20 MB or less; 64 KB or less per in-flight stream excluding the request body; 150 MB or less at 1,000 concurrent streams |
 | Startup | First 200 within 200 ms |
-| Size | Docker image 30 MB or less |
+| Size | Docker image 30 MB or less (missed since 2026-12-19: the embedded Tailscale node takes the image to about 51 MB; ADR-0044 accepts the cost) |
 | Failure isolation | A stalled log sink, a full queue or a slow SQLite write never fails or delays a request |
 | Bounded resources | Every body, line, queue, cache and retry count has a limit |
 | Security | Provider keys never leave the process except to their provider; outbound requests cannot reach private addresses unless a provider is explicitly allowed to; secrets never appear in logs |
 | Privacy | Prompts and responses are not stored unless a key opts in |
-| Dependencies | Standard library on the request path; SQLite driver, YAML parser and Prometheus client are the only third-party modules |
+| Dependencies | Standard library on the request path; SQLite driver, YAML parser and Prometheus client are the only third-party modules on it. Tailscale's `tsnet` is linked for the optional tailnet node (ADR-0044) and is off the request path |
 | Understandability | Every package has a matching `learn/` chapter; every non-obvious decision has an ADR |
 
 ## 9. Release plan

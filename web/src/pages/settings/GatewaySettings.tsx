@@ -1,18 +1,23 @@
 import { useEffect, useState } from "react";
-import { Download, Loader2 } from "lucide-react";
+import { Download, ExternalLink, Loader2 } from "lucide-react";
 import { Button } from "@groot/ui/button";
+import { Checkbox } from "@groot/ui/checkbox";
+import { StatusBadge } from "@groot/ui/status-badge";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@groot/ui/card";
 import { Field } from "@groot/ui/form";
 import { Input } from "@groot/ui/input";
+import { Textarea } from "@groot/ui/textarea";
 import { SkeletonCard } from "@groot/ui/loading-skeleton";
 import { Text } from "@groot/ui/typography";
 import { ThemeSettings } from "@groot/shell/components/ThemeSettings";
 import { useAction } from "@groot/shell/lib/feedback";
 import { PageLayout } from "@groot/shell/components/layout/PageLayout";
 import { numberOrUndefined } from "@/components/ConfigDialog";
-import { configChanged, gw, useConfig } from "@/lib/api";
+import { AllowlistPicker } from "@/components/AllowlistPicker";
+import { CopyField } from "@/components/copy";
+import { configChanged, gw, useConfig, useTailnet } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import type { Settings as GatewaySettingsFile } from "@/lib/types";
+import type { Settings as GatewaySettingsFile, TailnetSettings, TailnetStatus } from "@/lib/types";
 
 const MB = 1024 * 1024;
 const text = (v: number | undefined) => (v ? String(v) : "");
@@ -169,6 +174,216 @@ export function AppearancePage() {
   return (
     <PageLayout title="Appearance" description="How the admin page looks on this device." maxWidth="4xl">
       <ThemeSettings />
+    </PageLayout>
+  );
+}
+
+/** The tailnet form: lists are one entry per line or comma; numbers are text. */
+function tailnetDraft(t: TailnetSettings | undefined) {
+  return {
+    enabled: !!t?.enabled,
+    keyless: !!t?.keyless,
+    allow: (t?.allow ?? []).join("\n"),
+    deny: (t?.deny ?? []).join("\n"),
+    models: (t?.models ?? []).join(", "),
+    rpm: text(t?.rpm),
+    tpm: text(t?.tpm),
+    concurrency: text(t?.concurrency),
+    budget: text(t?.budget_usd_month),
+  };
+}
+
+const list = (v: string) =>
+  v
+    .split(/[\s,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+function NodeState({ st }: { st?: TailnetStatus }) {
+  switch (st?.state) {
+    case "running":
+      return <StatusBadge status="success" label="connected" />;
+    case "needs_login":
+      return <StatusBadge status="warning" label="waiting for login" />;
+    case "starting":
+      return <StatusBadge status="pending" label="starting" />;
+    case "error":
+      return <StatusBadge status="error" label="error" />;
+    default:
+      return <StatusBadge status="cancelled" label="off" />;
+  }
+}
+
+/** What the node is: its name, tailnet and addresses, or how to log it in. */
+function NodeCard() {
+  const { data: tn } = useTailnet();
+  const st = tn?.status;
+  const url = st?.name ? `${st.https ? "https" : "http"}://${st.name}` : "";
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          Node <NodeState st={st} />
+        </CardTitle>
+        <CardDescription>
+          The gateway joins your tailnet as a machine of its own (tsnet), with its state in the data folder. It serves
+          the same API there as on its public port.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {tn?.forced && (
+          <Text variant="meta">
+            On because TINY_AIGW_TAILSCALE is set (or -tailscale): the switch below cannot turn it off.
+          </Text>
+        )}
+        {st?.state === "needs_login" && st.login_url && (
+          <div className="space-y-1.5">
+            <Text variant="meta">
+              Open this link to add the gateway to your tailnet, or set TS_AUTHKEY to an auth key and restart.
+            </Text>
+            <a className="inline-flex items-center gap-1 font-mono underline" href={st.login_url} target="_blank" rel="noreferrer">
+              {st.login_url} <ExternalLink className="size-3.5" />
+            </a>
+          </div>
+        )}
+        {st?.error && <p className="text-destructive">{st.error}</p>}
+        {st?.name && (
+          <dl className="grid grid-cols-[8rem_1fr] gap-y-1.5">
+            <dt className="text-muted-foreground">Machine</dt>
+            <dd className="font-mono">{st.name}</dd>
+            <dt className="text-muted-foreground">Tailnet</dt>
+            <dd>{st.tailnet}</dd>
+            <dt className="text-muted-foreground">Addresses</dt>
+            <dd className="font-mono">{(st.ips ?? []).join("  ")}</dd>
+            <dt className="text-muted-foreground">HTTPS</dt>
+            <dd>{st.https ? "on" : "off: turn on HTTPS certificates in the Tailscale admin console"}</dd>
+          </dl>
+        )}
+        {url && st?.state === "running" && (
+          <Field label="Base URL on the tailnet">
+            <CopyField value={`${url}/v1`} what="Base URL" />
+          </Field>
+        )}
+        {tn && (tn.spend_usd_month > 0 || tn.inflight > 0) && (
+          <Text variant="meta">
+            Keyless calls this month: ${tn.spend_usd_month.toFixed(4)}
+            {tn.inflight > 0 && `, ${tn.inflight} running now`}
+          </Text>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function TailnetSettingsCard() {
+  const { data: cfg, isLoading } = useConfig();
+  const [draft, setDraft] = useState<ReturnType<typeof tailnetDraft> | null>(null);
+  useEffect(() => {
+    if (cfg) setDraft(tailnetDraft(cfg.settings.tailnet));
+  }, [cfg]);
+
+  const save = useAction(
+    (d: ReturnType<typeof tailnetDraft>) =>
+      gw.saveTailnet(cfg!.version, {
+        enabled: d.enabled,
+        keyless: d.keyless,
+        allow: list(d.allow),
+        deny: list(d.deny),
+        models: list(d.models),
+        rpm: numberOrUndefined(d.rpm) || undefined,
+        tpm: numberOrUndefined(d.tpm) || undefined,
+        concurrency: numberOrUndefined(d.concurrency) || undefined,
+        budget_usd_month: numberOrUndefined(d.budget) || undefined,
+      }),
+    {
+      success: "Tailnet settings saved",
+      errorTitle: "Could not save the tailnet settings",
+      fallback: "Unable to save the tailnet settings",
+      invalidate: configChanged,
+    },
+  );
+
+  if (isLoading || !cfg || !draft) return <SkeletonCard description />;
+  const set = (k: keyof typeof draft) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    setDraft({ ...draft, [k]: e.target.value });
+  const box = (k: "rpm" | "tpm" | "concurrency" | "budget", label: string, placeholder: string) => (
+    <Field label={label} htmlFor={`tn-${k}`}>
+      <Input id={`tn-${k}`} inputMode="decimal" value={draft[k]} placeholder={placeholder} onChange={set(k)} />
+    </Field>
+  );
+  const check = (k: "enabled" | "keyless", label: string, note: string) => (
+    <label className="flex items-start gap-2 text-sm">
+      <Checkbox className="mt-0.5" checked={draft[k]} onCheckedChange={(v) => setDraft({ ...draft, [k]: v === true })} />
+      <span>
+        {label}
+        <span className="block text-muted-foreground">{note}</span>
+      </span>
+    </label>
+  );
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Access</CardTitle>
+        <CardDescription>
+          Keyless calls run as the built-in caller Tailnet, with the limits below. A call that sends a key is always
+          checked as that key. The public port always needs a key.
+        </CardDescription>
+      </CardHeader>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save.run(draft);
+        }}
+      >
+        <CardContent className="space-y-5 pb-6">
+          {check("enabled", "Join the tailnet", "Run the gateway's own tailnet node and serve the API there.")}
+          {check(
+            "keyless",
+            "Let my machines call without a key",
+            "Only machines of this tailnet; machines shared in from other tailnets still need a key.",
+          )}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Allow" htmlFor="tn-allow" hint="IP addresses or CIDR prefixes, one per line. Empty: every machine.">
+              <Textarea id="tn-allow" rows={3} className="font-mono" value={draft.allow} placeholder="100.64.0.0/10" onChange={set("allow")} />
+            </Field>
+            <Field label="Deny" htmlFor="tn-deny" hint="Wins over Allow.">
+              <Textarea id="tn-deny" rows={3} className="font-mono" value={draft.deny} placeholder="100.101.102.103" onChange={set("deny")} />
+            </Field>
+          </div>
+          <Field label="Models" hint="Nothing picked: every model.">
+            <AllowlistPicker id="tn-models" value={draft.models} onChange={(v) => setDraft({ ...draft, models: v })} />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {box("rpm", "Requests / min", "gateway default")}
+            {box("tpm", "Tokens / min", "gateway default")}
+            {box("concurrency", "Concurrent requests", "gateway default")}
+            {box("budget", "Monthly budget (USD)", "none")}
+          </div>
+        </CardContent>
+        <CardFooter className="justify-end">
+          <Button type="submit" disabled={save.isPending}>
+            {save.isPending && <Loader2 className="animate-spin" />}
+            Save
+          </Button>
+        </CardFooter>
+      </form>
+    </Card>
+  );
+}
+
+/** Settings › Tailnet (ADR-0044, ADR-0045). */
+export function TailnetPage() {
+  return (
+    <PageLayout
+      title="Tailnet"
+      description="Serve the gateway on your Tailscale network, and let your own machines call it without a key."
+      maxWidth="4xl"
+    >
+      <div className="space-y-6">
+        <NodeCard />
+        <TailnetSettingsCard />
+      </div>
     </PageLayout>
   );
 }

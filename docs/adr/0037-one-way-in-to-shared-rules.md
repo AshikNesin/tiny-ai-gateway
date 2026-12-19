@@ -1,6 +1,6 @@
 # 0037. Shared rules live in the package that owns them, not in main or the HTTP layer
 
-- Status: Accepted
+- Status: Accepted (amended by 0048)
 - Date: 2026-12-13
 - Learn: [05](../../learn/05-config-and-snapshots.md#one-way-in-a-deep-module)
 

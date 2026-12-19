@@ -1,6 +1,6 @@
 # 09. Usage and cost
 
-*Status: built (`internal/usage`, `internal/pricing`, `internal/provider/tap.go`, `db/`).*
+*Status: built (`internal/gateway`, `internal/pricing`, `internal/llm/tap.go`, `db/`).*
 
 ## The problem
 
@@ -167,6 +167,34 @@ lists the configured models with no price that a key with a budget may use.
 On startup, totals are loaded from `spend`. A crash loses at most the last
 batch window, about a second.
 
+### Which app
+
+Spend per key answers "which key costs money". With one key shared by
+several tools on a machine, you also want "which tool". The client can say
+so in a header, `X-App-Name: my-script`
+([ADR-0046](../docs/adr/0046-app-name-header.md)). The gateway does not
+check it against anything: it is a label the caller chooses, useful for
+grouping and useless for security, so it never decides access or limits.
+
+Because anyone can send it, it is cleaned before it is stored:
+
+- control characters (newlines, tabs, escape codes) are removed, so a value
+  cannot break a log line or a terminal;
+- spaces around it are trimmed;
+- it is cut to 100 characters;
+- an empty result means "not sent".
+
+The result goes in the request's `app` column (migration
+`006-app-and-client.sql`, which also adds `client`: the machine, for a
+Tailnet caller from chapter 06). The Requests page filters by both, and the
+Overview groups by `app` or `machine` as well as by key, model and provider.
+
+**Worked example.** A script sends `X-App-Name: "  nightly-report\n"`. The
+newline goes, the spaces go, and the row says `app = nightly-report`. A week
+later `GET /admin/api/usage?group=app&since=7d` shows its cost next to the
+other tools that share the key, and requests without the header are grouped
+as "(no X-App-Name)".
+
 ### Retention
 
 The request log grows forever unless pruned. A daily job deletes rows older
@@ -174,22 +202,24 @@ than 30 days. The `spend` table has one row per key per month and is kept.
 
 ## In this codebase
 
-- `internal/provider/*.go`: each adapter normalizes its provider's usage
+- `internal/llm/*.go`: each adapter normalizes its provider's usage
   (Anthropic's input excludes cache reads; Gemini's output excludes thoughts).
-- `internal/provider/tap.go`: `UsageTap`, which reads usage from passthrough
+- `internal/llm/tap.go`: `UsageTap`, which reads usage from passthrough
   responses of all three families without changing them.
-- `internal/usage/usage.go`: `Cost`, and the `Recorder`: a bounded queue, one
+- `internal/gateway/recorder.go`: `Cost`, and the `Recorder`: a bounded queue, one
   writer goroutine, one transaction per batch.
-- `internal/server/call.go`: `Server.cost` picks the price source in the order
+- `internal/gateway/call.go`: `Server.cost` picks the price source in the order
   above when a request finishes.
 - `internal/pricing/pricing.go`: the models.dev catalog: `Parse`, `Lookup`,
   `Catalog` (atomic pointer, optional `Refresh`), `Table.Keep` (a refresh
   keeps retired models' prices). `models.json` is the built-in copy;
   `cmd/pricegen` (`make prices`) rebuilds it.
-- `internal/provider/openai.go`: `reportedCost`, the provider's own cost
+- `internal/llm/openai.go`: `reportedCost`, the provider's own cost
   (OpenRouter), read in unified mode and by the tap.
-- `db/requests.go`, `db/migrations/001-base.sql`: the `requests` and `spend`
-  tables; `003-price-source.sql` adds `price_source`. Queries are written by hand
+- `internal/gateway/call.go`: `appName`, which cleans `X-App-Name`.
+- `internal/store/requests.go`, `internal/store/migrations/001-base.sql`: the `requests` and `spend`
+  tables; `003-price-source.sql` adds `price_source`, `006-app-and-client.sql`
+  adds `app` and `client`, and `UsageSummary` groups by them. Queries are written by hand
   ([ADR-0016](../docs/adr/0016-hand-written-sql.md)).
 - Decisions: [ADR-0003](../docs/adr/0003-single-binary-sqlite.md),
   [ADR-0011](../docs/adr/0011-non-blocking-observability.md),
@@ -234,6 +264,16 @@ longer lists them. To see the replace-everything behaviour it avoids, move
 `make prices`, and look for `gpt-5"` in the new file: it is gone, and a
 request to `openai/gpt-5` would cost $0. Put the old file back afterwards.
 
+Label your traffic. Send two requests through the lab, one with
+`-H 'X-App-Name: script-a'` and one with `-H $'X-App-Name: \tscript-b\r\n'`, then:
+
+```bash
+sqlite3 /tmp/lab.db "select app, count(*) from requests group by 1;"
+```
+
+The second is stored as `script-b`. Open Overview, group by App, and see the
+two side by side.
+
 ## Check yourself
 
 1. Why use the provider's token count instead of counting tokens ourselves?
@@ -248,6 +288,7 @@ request to `openai/gpt-5` would cost $0. Put the old file back afterwards.
 7. models.dev stops listing a model you still use. What would go wrong if a
    refresh replaced the whole price table, and what does the gateway do
    instead?
+8. Why may `X-App-Name` group spend but never decide access?
 
 ## Go deeper
 

@@ -142,8 +142,8 @@ measurement.
 
 - `internal/mockllm` and `cmd/loadgen`: the harness. loadgen is open-loop:
   it sends at a fixed rate whether or not earlier requests have finished.
-- `internal/upstream/client.go`: pool settings.
-- `internal/edge/response.go`: the chunk encoder appends into one reused
+- `internal/llm/client.go`: pool settings.
+- `internal/llm/openai_response.go`: the chunk encoder appends into one reused
   buffer (`BenchmarkEncodeText`: about 45 ns and zero allocations per chunk).
 - No `sync.Pool` yet: measurements did not show a need for it.
 - First numbers, 2026-12-06, 4 vCPU container, 500 requests per second of

@@ -9,8 +9,8 @@ import {
   KeyRound,
   LayoutDashboard,
   List,
-  MessagesSquare,
   Network,
+  Waypoints,
   Palette,
   Plug,
   Server,
@@ -35,17 +35,16 @@ import { TopNav } from "@/components/TopNav";
 import { SettingsShell, type SettingsPage } from "@/pages/settings/SettingsShell";
 import { useConfig } from "@/lib/api";
 
-// Route-level code splitting: settings and the playground are off the main
-// path, and the Requests page (query language, JSON viewer) is the heaviest one.
+// Route-level code splitting: settings are off the main path, and the Requests page (query language, JSON viewer) is the heaviest one.
 // Each lazy page has its own Suspense (lazyPage), so a route change never
 // blanks the whole screen.
 const Requests = lazy(() => import("@/pages/Requests").then((m) => ({ default: m.Requests })));
-const Playground = lazy(() => import("@/pages/Playground").then((m) => ({ default: m.Playground })));
-const settingsPage = (name: "LimitsPage" | "BackupPage" | "AppearancePage") =>
+const settingsPage = (name: "LimitsPage" | "BackupPage" | "AppearancePage" | "TailnetPage") =>
   lazy(() => import("@/pages/settings/GatewaySettings").then((m) => ({ default: m[name] })));
 const LimitsPage = settingsPage("LimitsPage");
 const BackupPage = settingsPage("BackupPage");
 const AppearancePage = settingsPage("AppearancePage");
+const TailnetPage = settingsPage("TailnetPage");
 
 /**
  * Shown while a lazy page's code loads. It sits inside the layout, so the
@@ -67,19 +66,19 @@ const MAIN: Array<NavDestination & { element: ReactNode }> = [
   { label: "Routes", icon: GitFork, to: "/routes", primary: true, element: <RoutesPage /> },
   { label: "Keys", icon: KeyRound, to: "/keys", primary: true, element: <Keys /> },
   { label: "Connect", icon: Plug, to: "/connect", primary: true, element: <Connect /> },
-  { label: "Playground", icon: MessagesSquare, to: "/playground", primary: true, element: lazyPage(<Playground />) },
   { label: "Status", icon: Activity, to: "/status", primary: true, element: <StatusPage /> },
 ];
 
 /** True settings live under the Settings button (`/settings/<id>`). */
 const SETTINGS: Array<SettingsPage & { element: ReactNode }> = [
   { id: "limits", label: "Limits and defaults", icon: Gauge, group: "Gateway", element: lazyPage(<LimitsPage />) },
+  { id: "tailnet", label: "Tailnet", icon: Waypoints, group: "Gateway", element: lazyPage(<TailnetPage />) },
   { id: "backup", label: "Backup", icon: Download, group: "Gateway", element: lazyPage(<BackupPage />) },
   { id: "appearance", label: "Appearance", icon: Palette, group: "Personal", element: lazyPage(<AppearancePage />) },
 ];
 
 /** Pages that once lived under Settings: `/settings/keys` now redirects to `/keys`. */
-const MOVED_OUT = ["keys", "connect", "playground", "providers", "models", "routes", "status"];
+const MOVED_OUT = ["keys", "connect", "providers", "models", "routes", "status"];
 
 /** Every destination is a ⌘K command; Settings also answers ⌘,. */
 const NAV: NavDestination[] = [
@@ -172,6 +171,8 @@ export default function App() {
                 {MOVED_OUT.map((id) => (
                   <Route key={id} path={`/settings/${id}`} element={<Moved to={`/${id}`} />} />
                 ))}
+                {/* The playground was removed (ADR-0047); old links land on Requests. */}
+                <Route path="/playground" element={<Navigate to="/requests" replace />} />
                 {SETTINGS.map((page) => (
                   <Route key={page.id} path={`/${page.id}`} element={<Moved to={`/settings/${page.id}`} />} />
                 ))}

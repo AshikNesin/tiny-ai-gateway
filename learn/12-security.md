@@ -1,6 +1,6 @@
 # 12. Security
 
-*Status: built (`internal/upstream`, `internal/secret`, `internal/server`).*
+*Status: built (`internal/llm`, `internal/gateway`, `internal/tailnet`).*
 
 ## The problem
 
@@ -145,7 +145,7 @@ Every resource a request can consume needs a ceiling.
 | Streams per key | Concurrency limit |
 | One SSE line | 1 MB cap in the parser |
 | Queues | Bounded (chapter 10) |
-| Retries | Attempt cap and retry budget (chapter 07) |
+| Retries | Attempt cap per request, failing deployments paused (chapter 07) |
 
 The principle: an attacker, or a bug, should hit a limit and get an error, not
 exhaust memory and take everyone down.
@@ -208,19 +208,63 @@ matter:
 With an admin token both attacks fail anyway: the hostile page does not know
 the token.
 
+### 7. The tailnet
+
+A **tailnet** is your private Tailscale network: your machines, each with an
+address like `100.64.0.5` and a name like `laptop.tail1234.ts.net`. With
+`TINY_AIGW_TAILSCALE=1` the gateway joins it as a machine of its own,
+`tiny-ai-gateway`, using **tsnet**, Tailscale's library for putting one
+program (not the whole computer) on a tailnet
+([ADR-0044](../docs/adr/0044-embedded-tailnet-node.md)). It then serves the
+same handler on port 80 of that tailnet address, and on 443 with a real
+certificate when HTTPS is turned on for the tailnet. The public port is
+unchanged.
+
+What this changes for safety:
+
+- **The state directory is an identity.** tsnet keeps the machine's private
+  key in `/data/tailscale`. Anyone who copies that folder can join your
+  tailnet as `tiny-ai-gateway`. Treat it like a provider key: keep it on the
+  volume, out of backups you share, and remove the machine in the Tailscale
+  admin console if the folder leaks.
+- **The auth key is spent once.** `TS_AUTHKEY` is only used for the first
+  login; after that the state directory is what counts. A reusable auth key
+  left in the environment is a standing invitation to your tailnet, so use a
+  one-off key, or log in with the link the Settings > Tailnet page shows.
+- **Who is calling comes from Tailscale, not from the request.** WireGuard,
+  the encryption under Tailscale, means a packet from `100.64.0.5` really
+  came from the machine that owns that address. The gateway asks its own
+  tsnet node (WhoIs), never a header, so a caller cannot claim to be another
+  machine.
+- **Not every machine that can reach you is yours.** A machine can be
+  *shared in* from someone else's tailnet. Keyless access refuses those, and
+  anything whose name lacks your tailnet's suffix (chapter 06).
+- **The public port always needs a key.** Only the tailnet listener marks
+  its requests as tailnet requests; the mark lives in the request's context,
+  which nothing outside the process can set. An address in `100.64.0.0/10`
+  on the public port is just an address.
+- **The admin API is not opened up.** A tailnet request does not come from
+  loopback, so without `TINY_AIGW_ADMIN_TOKEN` the admin side refuses it,
+  the same as any other remote caller.
+- **Logs stay ours.** `TS_NO_LOGS_NO_SUPPORT` is set by default, so the
+  embedded node does not upload its logs to Tailscale.
+
 ## In this codebase
 
-- `internal/upstream/client.go`: the guarded dialer (`blockPrivate` runs on
+- `internal/llm/client.go`: the guarded dialer (`blockPrivate` runs on
   the resolved IP, so DNS tricks are caught), no redirects, no proxy from the
   environment.
-- `internal/secret`: the `Secret` type prints `***` in logs, JSON and `%v`.
-- `internal/server/call.go`: per-key body limits and a gateway-wide limit on
+- `internal/gateway`: the `Secret` type prints `***` in logs, JSON and `%v`.
+- `internal/gateway/call.go`: per-key body limits and a gateway-wide limit on
   body bytes held in memory.
-- `internal/server/passthrough.go`: the request header allowlist.
-- `internal/server/admin.go`: the admin token, or this machine only without
+- `internal/gateway/passthrough.go`: the request header allowlist.
+- `internal/gateway/admin.go`: the admin token, or this machine only without
   one (`forwarded` spots a reverse proxy); the JSON content-type check (CSRF)
   and the `Host` check (DNS rebinding).
-- `internal/secret/sealed.go`: AES-GCM sealing of pasted provider keys.
+- `internal/gateway/sealed.go`: AES-GCM sealing of pasted provider keys.
+- `internal/tailnet/node.go`: the tsnet node (state directory, auth key,
+  listeners on 80 and 443, WhoIs); `internal/gateway/tailnet.go`: the
+  tailnet mark (`ViaTailnet`) and the checks on a keyless caller.
 
 ## Try it
 
@@ -244,6 +288,11 @@ the token.
    `curl localhost:8080/admin/api/keys -H 'X-Forwarded-For: 203.0.113.5'`
    gets 403. Now start the gateway with `TINY_AIGW_ADMIN_TOKEN=test` and send
    the same request with `-H 'Authorization: Bearer test'`: 200.
+7. Start with `TINY_AIGW_TAILSCALE=1` and no `TS_AUTHKEY`, then
+   `curl -s localhost:8080/admin/api/tailnet`. The node is `needs_login`
+   with a login URL, and `ls data/tailscale` shows the state it keeps. On the
+   public port, a request with no key still gets 401 while the node runs:
+   `go test ./internal/gateway -run TestTailnetNeverReplacesAKey -v`.
 
 ## Check yourself
 
@@ -256,6 +305,10 @@ the token.
 6. Why does every encryption use a fresh random nonce?
 7. What does encrypting keys at rest protect against, and what not?
 8. Why does requiring a JSON content type stop a cross-site form post?
+9. Someone copies `/data/tailscale` from a backup. What can they do, and how
+   do you stop it?
+10. Why does the gateway ask WhoIs instead of trusting the client's address
+    on its own, and why not a header?
 
 ## Go deeper
 

@@ -1,6 +1,6 @@
 # 10. Observability
 
-*Status: built (`internal/usage`, `internal/server/metrics.go`).*
+*Status: built (`internal/gateway`, `internal/gateway/metrics.go`).*
 
 ## The problem
 
@@ -165,9 +165,9 @@ the 300 bytes 2 KB back" instead of the bytes again. **gzip** (the
 DEFLATE method, in Go's `compress/gzip`) does exactly that. Prompts are
 JSON and code, full of repeats, and shrink about 3-4x; a streamed reply
 repeats the same JSON wrapper around every few characters, and shrinks
-50x. `db.WriteBatch` compresses on the background writer, so a request
+50x. `store.WriteBatch` compresses on the background writer, so a request
 never waits for it, and marks the row `encoding = 'gzip'`;
-`db.RequestBody` decompresses, so nothing above the database knows. Rows
+`store.RequestBody` decompresses, so nothing above the database knows. Rows
 from before have `encoding = ''` and are read as they are. Decompressing
 is bounded too (`maxBodyText`): a damaged row could otherwise claim to
 expand to gigabytes.
@@ -192,17 +192,17 @@ forwarding LLM requests.
 
 ## In this codebase
 
-- `internal/usage/usage.go`: the request log line and the database row are
+- `internal/gateway/recorder.go`: the request log line and the database row are
   both produced from a bounded queue by background goroutines. `Submit`
   never blocks; when a queue is full the row is dropped and counted.
-- `internal/server/metrics.go`: Prometheus metrics. Labels come only from
+- `internal/gateway/metrics.go`: Prometheus metrics. Labels come only from
   the config or small fixed sets, so the number of series stays bounded.
 - Metrics, the profiler and the admin page are served under `/admin/`,
   behind the admin token ([ADR-0026](../docs/adr/0026-one-port-admin-under-prefix.md)).
 - Decision: [ADR-0011](../docs/adr/0011-non-blocking-observability.md).
-- `internal/server/bodies.go`: `bodyCapture`, the writer that copies what
-  the client receives, and `call.bodyRow`. `internal/usage/usage.go`: the
-  body byte limit on the queue. `db/requests.go`: `request_bodies`
+- `internal/gateway/bodies.go`: `bodyCapture`, the writer that copies what
+  the client receives, and `call.bodyRow`. `internal/gateway/recorder.go`: the
+  body byte limit on the queue. `internal/store/requests.go`: `request_bodies`
   (migration 004). Decision: [ADR-0028](../docs/adr/0028-opt-in-body-storage.md).
 
 ## Try it
@@ -216,7 +216,7 @@ curl -s localhost:8080/admin/metrics | grep tinygw_log_dropped_total
 ```
 
 Requests keep succeeding and the drop counter rises. `TestBlockedLogNeverBlocksSubmit`
-in `internal/usage` proves the same thing in a test.
+in `internal/gateway` proves the same thing in a test.
 
 Store a key's bodies and read one back:
 
@@ -229,7 +229,7 @@ curl -s localhost:8080/admin/api/requests/<request-id>/body | jq -r .response
 
 The response is the exact stream you just saw. Turn it off again with
 `keys bodies <key-id> off` and send another request: its row appears
-without a body. `TestBodiesOptIn` in `internal/server` checks the same.
+without a body. `TestBodiesOptIn` in `internal/gateway` checks the same.
 
 See the compression: compare what the database holds with what the API
 returns.
