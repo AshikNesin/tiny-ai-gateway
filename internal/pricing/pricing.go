@@ -30,8 +30,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
 )
+
+
+// Price is USD per million tokens of each kind.
+type Price struct {
+	Input, Output, CachedInput, CacheWrite float64
+}
 
 // DefaultURL is models.dev's catalog of providers and models.
 const DefaultURL = "https://models.dev/api.json"
@@ -46,7 +51,7 @@ var builtin []byte
 // Table maps a provider and model to a price. It is never changed after
 // Parse returns, so many goroutines can read it without locks.
 type Table struct {
-	prices map[string]config.Price // "provider/model"
+	prices map[string]Price // "provider/model"
 	info   map[string]Info         // same keys; only models with a price
 }
 
@@ -89,14 +94,14 @@ func Parse(data []byte) (*Table, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("pricing: %w", err)
 	}
-	t := &Table{prices: map[string]config.Price{}, info: map[string]Info{}}
+	t := &Table{prices: map[string]Price{}, info: map[string]Info{}}
 	for pid, p := range f {
 		for mid, m := range p.Models {
 			c := m.Cost
 			if c == nil {
 				continue
 			}
-			pr := config.Price{Input: c.Input, Output: c.Output, CachedInput: c.Input, CacheWrite: c.Input}
+			pr := Price{Input: c.Input, Output: c.Output, CachedInput: c.Input, CacheWrite: c.Input}
 			if c.CacheRead != nil {
 				pr.CachedInput = *c.CacheRead
 			}
@@ -146,7 +151,7 @@ var aliases = map[string]string{"gemini": "google"}
 // Lookup returns the list price of a model on a provider. It tries the
 // name as given, then without a "models/" prefix (Gemini) and without a
 // trailing date ("claude-haiku-4-5-20251001" -> "claude-haiku-4-5").
-func (t *Table) Lookup(provider, model string) (config.Price, bool) {
+func (t *Table) Lookup(provider, model string) (Price, bool) {
 	k, ok := t.key(provider, model)
 	return t.prices[k], ok
 }
@@ -322,7 +327,7 @@ func NewCatalog() *Catalog {
 }
 
 // Lookup returns the list price of a model on a provider.
-func (c *Catalog) Lookup(provider, model string) (config.Price, bool) {
+func (c *Catalog) Lookup(provider, model string) (Price, bool) {
 	return c.t.Load().Lookup(provider, model)
 }
 

@@ -25,16 +25,10 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/ashiknesin/tiny-ai-gateway/db"
-	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
-	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
-	"github.com/ashiknesin/tiny-ai-gateway/internal/limits"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/gateway"
 	"github.com/ashiknesin/tiny-ai-gateway/internal/pricing"
-	"github.com/ashiknesin/tiny-ai-gateway/internal/reliability"
-	"github.com/ashiknesin/tiny-ai-gateway/internal/secret"
-	"github.com/ashiknesin/tiny-ai-gateway/internal/server"
-	"github.com/ashiknesin/tiny-ai-gateway/internal/upstream"
-	"github.com/ashiknesin/tiny-ai-gateway/internal/usage"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/store"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/tailnet"
 )
 
 // version is set at build time: -ldflags "-X main.version=v0.1.0".
@@ -206,13 +200,13 @@ func configFlag(fl *flag.FlagSet) *string {
 
 // createDB opens the database, creating it and its directory if needed.
 // Only serve does this.
-func createDB(path string) (*db.DB, error) {
+func createDB(path string) (*store.DB, error) {
 	if dir := filepath.Dir(path); dir != "." {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
 		}
 	}
-	d, err := db.Open(path)
+	d, err := store.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open database %s: %w", path, err)
 	}
@@ -222,7 +216,7 @@ func createDB(path string) (*db.DB, error) {
 // openDB opens an existing database. A management command never creates
 // one: a typo in -db would otherwise make an empty database and print
 // nothing wrong.
-func openDB(path string) (*db.DB, error) {
+func openDB(path string) (*store.DB, error) {
 	if !dbExists(path) {
 		return nil, fmt.Errorf("no database at %s (start the gateway once, or pass -db)", path)
 	}
@@ -251,6 +245,11 @@ func serve(args []string) error {
 	pricesEvery := fl.Duration("pricing-refresh", envDuration("PRICING_REFRESH", 0),
 		"download fresh list prices this often, e.g. 24h; 0 = use the prices built into the binary (TINY_AIGW_PRICING_REFRESH)")
 	pricesURL := fl.String("pricing-url", env("PRICING_URL", pricing.DefaultURL), "where -pricing-refresh downloads prices from (TINY_AIGW_PRICING_URL)")
+	tsOn := fl.Bool("tailscale", envBool("TAILSCALE", false),
+		"join your tailnet as its own machine and serve there too; the admin page's Settings > Tailnet can also turn it on (TINY_AIGW_TAILSCALE)")
+	tsHost := fl.String("tailscale-hostname", env("TAILSCALE_HOSTNAME", "tiny-ai-gateway"), "the machine name on the tailnet (TINY_AIGW_TAILSCALE_HOSTNAME)")
+	tsDir := fl.String("tailscale-dir", env("TAILSCALE_DIR", ""),
+		"the tailnet node's state; default: a tailscale folder next to the database (TINY_AIGW_TAILSCALE_DIR)")
 	rest, err := parse(fl, args)
 	if err != nil {
 		return err
@@ -269,8 +268,23 @@ func serve(args []string) error {
 		return err
 	}
 	defer d.Close()
-	pool := upstream.NewPool()
-	st, err := server.NewState(*cfgPath, d, pool)
+	if *tsDir == "" {
+		file, _, _ := strings.Cut(*dbPath, "?")
+		*tsDir = filepath.Join(filepath.Dir(file), "tailscale")
+	}
+	// The node serves the gateway's handler, which exists only once the
+	// server is built: the indirection breaks the circle. Nothing reaches
+	// it before s.Run turns the node on.
+	var handler http.Handler
+	node := tailnet.New(tailnet.Options{Hostname: *tsHost, Dir: *tsDir, AuthKey: os.Getenv("TS_AUTHKEY"),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) })})
+	prices := pricing.NewCatalog()
+	opts := gateway.Options{DB: d, ConfigFile: *cfgPath, Prices: prices, AdminToken: token, Version: version,
+		Tailnet: node, TailnetForced: *tsOn}
+	if *logRequests {
+		opts.Log = os.Stdout
+	}
+	s, err := gateway.New(opts)
 	if err != nil {
 		if fresh {
 			// Do not leave an empty database behind: the next start
@@ -280,15 +294,7 @@ func serve(args []string) error {
 		}
 		return err
 	}
-	lim := limits.NewRegistry()
-	recOpts := usage.Options{DB: d, Limits: lim}
-	if *logRequests {
-		recOpts.Log = os.Stdout
-	}
-	rec := usage.New(recOpts)
-	if err := rec.LoadSpend(usage.Month(time.Now())); err != nil {
-		return err
-	}
+	handler = s.Handler()
 
 	// Bind the port before saying "started", so a port in use is the
 	// only message, not a success followed by a failure.
@@ -300,10 +306,8 @@ func serve(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	bg, cancelBG := context.WithCancel(context.Background())
-	go rec.Run(bg)
-	go st.Watch(ctx)
-	go prune(ctx, d, st)
-	prices := pricing.NewCatalog()
+	ran := make(chan struct{})
+	go func() { s.Run(bg); close(ran) }()
 	if *pricesEvery > 0 {
 		go prices.Refresh(ctx, *pricesURL, *pricesEvery)
 	}
@@ -311,7 +315,7 @@ func serve(args []string) error {
 	signal.Notify(hup, syscall.SIGHUP)
 	go func() {
 		for range hup {
-			if err := st.Reload(); err != nil {
+			if err := s.Reload(); err != nil {
 				slog.Error("reload on SIGHUP failed; keeping the previous config", "err", err)
 			} else {
 				slog.Info("config reloaded on SIGHUP")
@@ -322,18 +326,14 @@ func serve(args []string) error {
 	// No WriteTimeout: it would cut long streams. Per-write deadlines are
 	// set while streaming instead (learn/03-streaming-and-sse.md).
 	// One server for everything; the admin side is under /admin/ (ADR-0026).
-	srv := &http.Server{Addr: *addr, ReadHeaderTimeout: 10 * time.Second,
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
-	s := server.New(server.Options{State: st, DB: d, Limits: lim, Health: &reliability.Registry{}, Recorder: rec,
-		Prices: prices, AdminToken: token, Version: version})
-	srv.Handler = s.Handler()
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 
 	abs, _ := filepath.Abs(*dbPath)
 	slog.Info("tiny-ai-gateway started", "version", version, "addr", ln.Addr().String(), "db", abs)
-	f, _, _ := st.Current()
-	if p := providerSummary(st.Load(), f); p != "" {
+	if p := providerSummary(s.Snapshot(), s.Config()); p != "" {
 		slog.Info("providers: " + p)
 	} else {
 		slog.Warn("no providers yet: set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY, or add one on the admin page")
@@ -345,11 +345,16 @@ func serve(args []string) error {
 		slog.Info("admin page: " + admin)
 		slog.Warn("admin page open to localhost only; set TINY_AIGW_ADMIN_TOKEN to reach it from elsewhere (e.g. Docker)")
 	}
+	if *tsOn || s.Snapshot().Tailnet.Enabled {
+		slog.Info("tailnet: starting the node", "hostname", *tsHost, "state", *tsDir)
+	}
 
 	select {
 	case err := <-errc:
 		stop()
+		node.Close()
 		cancelBG()
+		<-ran
 		return err
 	case <-ctx.Done():
 	}
@@ -357,8 +362,9 @@ func serve(args []string) error {
 	sctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	srv.Shutdown(sctx)
-	cancelBG() // the recorder drains its queue, then returns
-	rec.Wait()
+	node.Close()
+	cancelBG() // the request log drains its queue, then Run returns
+	<-ran
 	slog.Info("stopped")
 	return nil
 }
@@ -366,15 +372,15 @@ func serve(args []string) error {
 // checkSecrets refuses a missing or blank master key, warns about short
 // secrets, and returns the admin token ("" when unset).
 func checkSecrets() (string, error) {
-	if err := secret.RequireMasterKey(); err != nil {
+	if err := gateway.RequireMasterKey(); err != nil {
 		return "", err
 	}
-	mk := os.Getenv(secret.MasterKeyEnv)
+	mk := os.Getenv(gateway.MasterKeyEnv)
 	if strings.TrimSpace(mk) == "" {
-		return "", errors.New(secret.MasterKeyEnv + " is blank; set it to a long random secret: openssl rand -base64 32")
+		return "", errors.New(gateway.MasterKeyEnv + " is blank; set it to a long random secret: openssl rand -base64 32")
 	}
 	if len(mk) < 16 {
-		slog.Warn(secret.MasterKeyEnv + " is shorter than 16 characters; use a long random secret (openssl rand -base64 32)")
+		slog.Warn(gateway.MasterKeyEnv + " is shorter than 16 characters; use a long random secret (openssl rand -base64 32)")
 	}
 	token := strings.TrimSpace(os.Getenv("TINY_AIGW_ADMIN_TOKEN"))
 	if token != "" && len(token) < 16 {
@@ -385,7 +391,7 @@ func checkSecrets() (string, error) {
 
 // providerSummary names the providers that are on, and where each came
 // from: the stored configuration, or only an environment variable.
-func providerSummary(s *config.Snapshot, f *config.File) string {
+func providerSummary(s *gateway.Snapshot, f *gateway.File) string {
 	configured := map[string]bool{}
 	if f != nil {
 		for _, p := range f.Providers {
@@ -420,27 +426,6 @@ func baseURL(addr string) string {
 	return "http://" + net.JoinHostPort(host, port) + "/"
 }
 
-// prune deletes request rows and stored bodies older than their retention
-// periods, hourly. Bodies are pruned hourly rather than daily so that a
-// short retention (a day) is kept to within the hour.
-func prune(ctx context.Context, d *db.DB, st *server.State) {
-	t := time.NewTicker(time.Hour)
-	defer t.Stop()
-	for {
-		def := st.Load().Defaults
-		if rows, bodies, err := d.Prune(time.Now(), def.RetentionDays, def.BodyRetentionDays); err != nil {
-			slog.Error("prune old requests", "err", err)
-		} else if rows+bodies > 0 {
-			slog.Info("pruned old requests", "rows", rows, "bodies", bodies)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
-}
-
 // check validates what serve would run with, without changing anything:
 // the config file if there is one, and the configuration stored in the
 // database if there is one. The stored configuration wins at serve time;
@@ -456,15 +441,15 @@ func check(args []string) error {
 		return fmt.Errorf("check takes no arguments (use -config FILE), got %q", rest)
 	}
 
-	var keys []db.KeyRecord
-	stored, storedVersion := &config.File{}, int64(0)
+	var keys []store.KeyRecord
+	stored, storedVersion := &gateway.File{}, int64(0)
 	if dbExists(*dbPath) {
 		d, err := openDB(*dbPath)
 		if err != nil {
 			return err
 		}
 		defer d.Close()
-		f, info, err := config.Load(d)
+		f, info, err := gateway.LoadConfig(d)
 		if err != nil {
 			return err
 		}
@@ -487,9 +472,9 @@ func check(args []string) error {
 	case err != nil:
 		return err
 	default:
-		f, err := config.Parse(b)
+		f, err := gateway.ParseConfig(b)
 		if err == nil {
-			_, err = config.Build(f, keys, nil)
+			_, err = gateway.BuildSnapshot(f, keys)
 		}
 		if err != nil {
 			return fmt.Errorf("%s is not valid:\n%w", *cfgPath, err)
@@ -502,7 +487,7 @@ func check(args []string) error {
 		}
 	}
 
-	s, err := config.Build(effective, keys, nil)
+	s, err := gateway.BuildSnapshot(effective, keys)
 	if err != nil {
 		return fmt.Errorf("%s is not valid:\n%w", source, err)
 	}
@@ -544,7 +529,7 @@ func check(args []string) error {
 // built-in providers that models use but that are off, providers turned
 // off on the admin page, and unpriced models that a key's budget cannot
 // see. None of them stops serve.
-func checkNotes(s *config.Snapshot, f *config.File) []string {
+func checkNotes(s *gateway.Snapshot, f *gateway.File) []string {
 	var out []string
 	for _, name := range slices.Sorted(maps.Keys(s.Off)) {
 		var users []string
@@ -620,14 +605,14 @@ func configCmd(args []string) error {
 			return err
 		}
 		defer d.Close()
-		f, info, err := config.Load(d)
+		f, info, err := gateway.LoadConfig(d)
 		if err != nil {
 			return err
 		}
 		if info.Version == 0 {
 			fmt.Fprintln(os.Stderr, "nothing configured yet: providers come from environment variables only")
 		}
-		b, err := config.Export(f)
+		b, err := gateway.ExportConfig(f)
 		if err == nil {
 			_, err = os.Stdout.Write(b)
 		}
@@ -652,7 +637,7 @@ func configCmd(args []string) error {
 			return err
 		}
 		defer d.Close()
-		nv, err := config.Import(d, b, *replace, rest[0])
+		nv, err := gateway.ImportConfig(d, b, *replace, rest[0])
 		if err != nil {
 			return err
 		}
@@ -747,11 +732,11 @@ func keys(args []string) error {
 		} else {
 			err = d.SetLogBodies(id, rest[1] == "on")
 		}
-		if errors.Is(err, db.ErrAlreadyRevoked) {
+		if errors.Is(err, store.ErrAlreadyRevoked) {
 			fmt.Println(id, "was already revoked; nothing changed")
 			return nil
 		}
-		if errors.Is(err, db.ErrNotFound) {
+		if errors.Is(err, store.ErrNotFound) {
 			return fmt.Errorf("no key with id %q (see: keys list)", id)
 		} else if err != nil {
 			return err
@@ -769,7 +754,7 @@ func keys(args []string) error {
 // keyID accepts a key id or a full tgw_<id>_<secret> key, which is what
 // an operator usually has at hand.
 func keyID(s string) string {
-	if id, _, err := auth.Parse(s); err == nil {
+	if id, _, err := gateway.ParseKey(s); err == nil {
 		return id
 	}
 	return s
@@ -805,7 +790,7 @@ func keysCreate(args []string) error {
 		return err
 	}
 	defer d.Close()
-	in := auth.CreateRequest{Name: *name, ExpiresInDays: *days, LogBodies: *bodies}
+	in := gateway.KeyCreate{Name: *name, ExpiresInDays: *days, LogBodies: *bodies}
 	if *models != "" {
 		for _, m := range strings.Split(*models, ",") {
 			in.Models = append(in.Models, strings.TrimSpace(m))
@@ -817,11 +802,11 @@ func keysCreate(args []string) error {
 	}
 	// Check the allowlist against the stored configuration, as the admin
 	// page does; a config that does not build skips the check.
-	var snap *config.Snapshot
-	if f, _, err := config.Load(d); err == nil {
-		snap, _ = config.Compile(d, f, nil)
+	var snap *gateway.Snapshot
+	if f, _, err := gateway.LoadConfig(d); err == nil {
+		snap, _ = gateway.CompileSnapshot(d, f)
 	}
-	full, rec, err := auth.Create(d, snap, in)
+	full, rec, err := gateway.CreateKey(d, snap, in)
 	if err != nil {
 		return err
 	}

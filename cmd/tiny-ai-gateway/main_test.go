@@ -8,9 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ashiknesin/tiny-ai-gateway/db"
-	"github.com/ashiknesin/tiny-ai-gateway/internal/auth"
-	"github.com/ashiknesin/tiny-ai-gateway/internal/config"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/gateway"
+	"github.com/ashiknesin/tiny-ai-gateway/internal/store"
 )
 
 func TestParseFlagsAnywhere(t *testing.T) {
@@ -47,7 +46,8 @@ func TestEnvBool(t *testing.T) {
 }
 
 func TestKeyIDAcceptsFullKey(t *testing.T) {
-	full, id, _ := auth.Generate()
+	id := "abcd1234"
+	full := "tgw_" + id + "_" + strings.Repeat("x", 43)
 	if got := keyID(full); got != id {
 		t.Fatalf("keyID(full) = %q, want %q", got, id)
 	}
@@ -130,8 +130,8 @@ func TestCheckFailsOnDisabledProvider(t *testing.T) {
 }
 
 func TestProviderSummary(t *testing.T) {
-	s := &config.Snapshot{Providers: map[string]*config.Provider{"openai": {}, "anthropic": {}}}
-	f := &config.File{Providers: []config.ProviderFile{{Name: "openai"}}}
+	s := &gateway.Snapshot{Providers: map[string]*gateway.Provider{"openai": {}, "anthropic": {}}}
+	f := &gateway.File{Providers: []gateway.ProviderFile{{Name: "openai"}}}
 	want := "anthropic (from environment), openai (from config)"
 	if got := providerSummary(s, f); got != want {
 		t.Fatalf("got %q, want %q", got, want)
@@ -160,7 +160,7 @@ func TestCheckNotes(t *testing.T) {
 		t.Setenv(e, "")
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "a")
-	f, err := config.Parse([]byte(`
+	f, err := gateway.ParseConfig([]byte(`
 disabled_providers: [openrouter]
 providers: [{name: local, kind: openai_compatible, base_url: "http://127.0.0.1:9/v1", allow_private: true}]
 models:
@@ -171,7 +171,7 @@ models:
 		t.Fatal(err)
 	}
 	budget := 5.0
-	s, err := config.Build(f, []db.KeyRecord{{ID: "k", Name: "k", BudgetUSDMonth: &budget}}, nil)
+	s, err := gateway.BuildSnapshot(f, []store.KeyRecord{{ID: "k", Name: "k", BudgetUSDMonth: &budget}})
 	if err != nil {
 		t.Fatal(err)
 	}
