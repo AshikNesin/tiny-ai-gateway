@@ -323,13 +323,26 @@ function NoBody({ r, gatewayKeys }: { r: RequestRow; gatewayKeys: GatewayKey[] |
             Store bodies for {key.name}
           </Button>
         </>
+      ) : r.key_id === "tailnet" && !cfg?.settings.tailnet?.log_bodies ? (
+        <>
+          <p className="font-medium">Prompt and response not stored</p>
+          <Text variant="meta" className="max-w-md">
+            Keyless tailnet calls do not store bodies. Turn on{" "}
+            <Link to="/settings/tailnet" className="underline underline-offset-2">
+              Store prompts and responses
+            </Link>{" "}
+            in Settings &gt; Tailnet to keep them from now on.
+          </Text>
+        </>
       ) : (
         <>
           <p className="font-medium">No body for this request</p>
           <Text variant="meta" className="max-w-md">
             {key
               ? `It was made before ${key.name} stored bodies, or it is older than ${days} days and was pruned.`
-              : "Bodies are stored only for keys set to store them."}
+              : r.key_id === "tailnet"
+                ? `It was made before keyless calls stored bodies, or it is older than ${days} days and was pruned.`
+                : "Bodies are stored only for keys set to store them."}
           </Text>
         </>
       )}

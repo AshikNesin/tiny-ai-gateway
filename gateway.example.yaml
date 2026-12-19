@@ -89,3 +89,4 @@ defaults:
 #   deny: [100.101.102.103]    # wins over allow
 #   models: [smart, fast]      # empty = every model
 #   budget_usd_month: 20
+#   log_bodies: true           # store keyless calls' prompts and responses

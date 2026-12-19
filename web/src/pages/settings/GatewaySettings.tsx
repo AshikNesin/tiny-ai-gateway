@@ -183,6 +183,7 @@ function tailnetDraft(t: TailnetSettings | undefined) {
   return {
     enabled: !!t?.enabled,
     keyless: !!t?.keyless,
+    log_bodies: !!t?.log_bodies,
     allow: (t?.allow ?? []).join("\n"),
     deny: (t?.deny ?? []).join("\n"),
     models: (t?.models ?? []).join(", "),
@@ -287,6 +288,7 @@ function TailnetSettingsCard() {
       gw.saveTailnet(cfg!.version, {
         enabled: d.enabled,
         keyless: d.keyless,
+        log_bodies: d.log_bodies,
         allow: list(d.allow),
         deny: list(d.deny),
         models: list(d.models),
@@ -311,7 +313,7 @@ function TailnetSettingsCard() {
       <Input id={`tn-${k}`} inputMode="decimal" value={draft[k]} placeholder={placeholder} onChange={set(k)} />
     </Field>
   );
-  const check = (k: "enabled" | "keyless", label: string, note: string) => (
+  const check = (k: "enabled" | "keyless" | "log_bodies", label: string, note: string) => (
     <label className="flex items-start gap-2 text-sm">
       <Checkbox className="mt-0.5" checked={draft[k]} onCheckedChange={(v) => setDraft({ ...draft, [k]: v === true })} />
       <span>
@@ -342,6 +344,11 @@ function TailnetSettingsCard() {
             "keyless",
             "Let my machines call without a key",
             "Only machines of this tailnet; machines shared in from other tailnets still need a key.",
+          )}
+          {check(
+            "log_bodies",
+            "Store prompts and responses",
+            "Keep what keyless calls send and receive, like a key set to store bodies.",
           )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Allow" htmlFor="tn-allow" hint="IP addresses or CIDR prefixes, one per line. Empty: every machine.">
