@@ -9,7 +9,7 @@ import (
 
 // The stored configuration (ADR-0021). Every reader of the configuration
 // in the database goes through these three functions: the running gateway
-// (server.State), the admin API, and the CLI (check, config export and
+// (State), the admin API, and the CLI (check, config export and
 // import). Loading, checking and saving therefore follow one set of rules.
 
 // ErrAlreadyConfigured is returned by Import when the database already has

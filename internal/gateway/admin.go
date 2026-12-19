@@ -285,7 +285,7 @@ func (s *Server) adminRequestBody(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, b)
 }
 
-// adminConfig shows the running  Provider keys appear only as a
+// adminConfig shows the running configuration. Provider keys appear only as a
 // count; secrets never leave the process.
 func (s *Server) adminConfig(w http.ResponseWriter, r *http.Request) {
 	snap := s.st.Load()

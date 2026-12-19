@@ -598,9 +598,9 @@ const AdminKeyID = "admin"
 // deployment and reports what came back. It runs through the same call
 // lifecycle as a client's request (the request log, metrics, and pricing
 // in ADR-0027's order), as the built-in admin identity. It goes straight to
-// the provider: no route, retries or breaker (its health is a throwaway),
+// the provider: no route, retries or pauses (its health is a throwaway),
 // so a failure shows the provider's own answer and a test cannot pause a
-// deployment that clients use.
+// provider key that clients use.
 func (s *Server) adminTestModel(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	m := s.st.Load().Models[name]

@@ -17,9 +17,13 @@ COPY . .
 COPY --from=ui /src/web/dist ./web/dist
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -ldflags "-s -w -X main.version=${VERSION}" -o /out/tiny-ai-gateway ./cmd/tiny-ai-gateway
+RUN mkdir -p /out/data
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/tiny-ai-gateway /tiny-ai-gateway
+# /data owned by the nonroot user (65532), so a new volume mounted there is
+# writable: Docker copies a directory's owner into an empty volume.
+COPY --from=build --chown=65532:65532 /out/data /data
 # Data (SQLite, including the config) lives in a volume. TINY_AIGW_CONFIG is
 # imported once, on first start, if the file exists; provider keys can come
 # from environment variables alone. Pass two secrets with -e or the

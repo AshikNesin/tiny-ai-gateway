@@ -104,8 +104,8 @@ func (s *Server) run(ctx context.Context, c *call, chain []*Route, ok func(*Depl
 	return last
 }
 
-// paused is the error for a route whose every deployment is paused by its
-// breaker or a cooldown. It names the providers, the error that paused
+// paused is the error for a route whose every deployment is on a paused
+// provider key (ADR-0043). It names the providers, the error that paused
 // them, and when the first one is tried again, also as Retry-After.
 func (s *Server) paused(rt *Route, ok func(*Deployment) bool) *llm.UpstreamError {
 	now := s.now()

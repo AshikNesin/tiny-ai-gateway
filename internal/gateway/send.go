@@ -11,8 +11,8 @@ import (
 
 // send makes one upstream request: the step every attempt shares
 // (passthrough, chat, embeddings, the admin page's model test). Failures
-// are classified and reported to the deployment's health h here, once, so
-// the breaker and cooldown rules (ADR-0009) cannot differ between callers.
+// are classified and reported to the provider key's health h here, once,
+// so the pause rules (ADR-0043) cannot differ between callers.
 //
 // It returns either a 2xx response, whose body the caller reads and closes
 // and then reports with h.Success or h.Failure, or an error with h already

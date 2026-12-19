@@ -218,7 +218,6 @@ type Defaults struct {
 	KeyLimits            Limits
 	RetentionDays        int
 	BodyRetentionDays    int // how long stored bodies are kept (ADR-0028)
-	RetryBudgetRatio     float64
 	MaxInflightBodyBytes int64
 }
 
@@ -239,7 +238,7 @@ func buildSnapshot(f *File, keys []store.KeyRecord, clientFor ClientFunc) (*Snap
 	s.Defaults = Defaults{
 		KeyLimits: Limits{f.Defaults.KeyLimits.RPM, f.Defaults.KeyLimits.TPM, f.Defaults.KeyLimits.Concurrency,
 			int64(f.Defaults.KeyLimits.MaxBodyBytes)},
-		RetentionDays: f.Defaults.RequestRetentionDays, BodyRetentionDays: f.Defaults.BodyRetentionDays, RetryBudgetRatio: f.Defaults.RetryBudgetRatio,
+		RetentionDays: f.Defaults.RequestRetentionDays, BodyRetentionDays: f.Defaults.BodyRetentionDays,
 		MaxInflightBodyBytes: int64(f.Defaults.MaxInflightBodyBytes),
 	}
 	if s.Defaults.KeyLimits.MaxBodyBytes == 0 {
@@ -250,9 +249,6 @@ func buildSnapshot(f *File, keys []store.KeyRecord, clientFor ClientFunc) (*Snap
 	}
 	if s.Defaults.BodyRetentionDays <= 0 {
 		s.Defaults.BodyRetentionDays = 7
-	}
-	if s.Defaults.RetryBudgetRatio == 0 {
-		s.Defaults.RetryBudgetRatio = 0.2
 	}
 	if s.Defaults.MaxInflightBodyBytes == 0 {
 		s.Defaults.MaxInflightBodyBytes = 512 << 20

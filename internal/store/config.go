@@ -7,7 +7,7 @@ import (
 )
 
 // ConfigRow is one entry of the gateway's configuration: a provider, a
-// model, a route, or the settings. Body is JSON; package config decodes it.
+// model, a route, or the settings. Body is JSON; package gateway decodes it.
 type ConfigRow struct {
 	Kind string
 	Name string
