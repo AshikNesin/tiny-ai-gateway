@@ -332,3 +332,30 @@ func TestXAppName(t *testing.T) {
 }
 
 func mustAddr(s string) netip.Addr { return netip.MustParseAddr(s) }
+
+// Keyless calls store bodies only when Settings > Tailnet says so, like a key.
+func TestTailnetLogBodies(t *testing.T) {
+	g, _ := newTailnetGateway(t, `{"enabled":true,"keyless":true}`)
+	if w := g.tailnetPost(t, "100.64.0.5", "", chatBody("fast", false)); w.Code != 200 {
+		t.Fatalf("keyless: %d %s", w.Code, w.Body)
+	}
+	if row := g.lastRow(t); row.HasBody {
+		t.Fatal("body stored for keyless calls with log_bodies off")
+	}
+	if code, out := g.setTailnet(t, `{"enabled":true,"keyless":true,"log_bodies":true}`); code != 200 {
+		t.Fatalf("turn on: %d %v", code, out)
+	}
+	w := g.tailnetPost(t, "100.64.0.5", "", chatBody("fast", false))
+	if w.Code != 200 {
+		t.Fatalf("keyless: %d %s", w.Code, w.Body)
+	}
+	b := g.waitBody(t, w.Header().Get("X-Gateway-Request-Id"))
+	if b.KeyID != TailnetCallerID || b.Request != chatBody("fast", false) || b.Response != w.Body.String() {
+		t.Fatalf("stored body = %+v\nclient got %q", b, w.Body)
+	}
+	code, out := g.adminCall(t, "GET", "/api/config/all", "")
+	s, _ := out["settings"].(map[string]any)
+	if tn, _ := s["tailnet"].(map[string]any); code != 200 || tn["log_bodies"] != true {
+		t.Fatalf("config does not show tailnet log_bodies: %d %v", code, s)
+	}
+}

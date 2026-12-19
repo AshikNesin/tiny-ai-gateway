@@ -59,6 +59,9 @@ type TailnetSettings struct {
 	TPM            int64    `yaml:"tpm,omitempty" json:"tpm,omitempty"`
 	Concurrency    int64    `yaml:"concurrency,omitempty" json:"concurrency,omitempty"`
 	BudgetUSDMonth float64  `yaml:"budget_usd_month,omitempty" json:"budget_usd_month,omitempty"`
+	// LogBodies stores the request and response bodies of keyless calls,
+	// as a key's log_bodies does (ADR-0028).
+	LogBodies bool `yaml:"log_bodies,omitempty" json:"log_bodies"`
 }
 
 // ProviderFile is one upstream API.

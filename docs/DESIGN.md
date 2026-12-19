@@ -541,6 +541,7 @@ tailnet:                        # optional (ADR-0044, ADR-0045); also Settings >
   deny: []
   models: [smart]               # the Tailnet caller's allowlist; empty = every model
   budget_usd_month: 20          # its monthly budget; rpm, tpm, concurrency too
+  log_bodies: false             # store keyless calls' bodies, like a key's log_bodies
 
 auto_providers: true            # default; false = only the providers listed above
 # passthrough:

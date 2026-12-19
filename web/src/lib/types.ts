@@ -192,6 +192,8 @@ export interface TailnetSettings {
   tpm?: number;
   concurrency?: number;
   budget_usd_month?: number;
+  /** Store keyless calls' request and response bodies, like a key's log_bodies. */
+  log_bodies: boolean;
 }
 
 /** The tailnet node's live state. */

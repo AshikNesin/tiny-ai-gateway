@@ -103,7 +103,7 @@ func compileTailnet(t TailnetSettings, defaults Limits) (TailnetPolicy, error) {
 		return p, fmt.Errorf("tailnet allow and deny lists take IP addresses or CIDR prefixes (100.64.0.0/10, fd7a:115c:a1e0::/48); not %s",
 			strings.Join(bad, ", "))
 	}
-	c := &Caller{ID: TailnetCallerID, Name: "Tailnet", Limits: defaults, BudgetUSD: t.BudgetUSDMonth}
+	c := &Caller{ID: TailnetCallerID, Name: "Tailnet", Limits: defaults, BudgetUSD: t.BudgetUSDMonth, LogBodies: t.LogBodies}
 	if len(t.Models) > 0 {
 		c.Models = map[string]bool{}
 		for _, m := range t.Models {
