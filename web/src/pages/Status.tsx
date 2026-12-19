@@ -7,15 +7,19 @@ import { TableCard } from "@/components/TableCard";
 import { TILE } from "@/components/tile";
 import { useStatus } from "@/lib/api";
 import { formatDateTime, fromNow, num } from "@/lib/format";
-import type { DeploymentHealth } from "@/lib/types";
+import type { KeyHealth } from "@/lib/types";
 
-/** Deployment ids are "model#index"; the index only matters past the first. */
-const deploymentName = (id: string) =>
-  id.replace(/#0$/, "").replace(/#(\d+)$/, (_, i: string) => ` (deployment ${Number(i) + 1})`);
+/** Provider key ids are "provider#index"; the index only matters past the first. */
+const keyName = (id: string) =>
+  id.replace(/#0$/, "").replace(/#(\d+)$/, (_, i: string) => ` (key ${Number(i) + 1})`);
 
-function HealthBadge({ h }: { h: DeploymentHealth }) {
-  if (h.state === "open") return <StatusBadge status="error" label="paused after failures" />;
-  if (h.state === "half_open") return <StatusBadge status="warning" label="testing again" />;
+function HealthBadge({ h }: { h: KeyHealth }) {
+  if (h.state === "open" && h.open_until)
+    return (
+      <span title={`until ${formatDateTime(h.open_until)}`}>
+        <StatusBadge status="error" label="paused after failures" />
+      </span>
+    );
   if (h.cooldown_until && new Date(h.cooldown_until) > new Date())
     return (
       <span title={`until ${formatDateTime(h.cooldown_until)}`}>
@@ -53,11 +57,12 @@ export function StatusPage() {
 
       <section className="space-y-3">
         <div>
-          <h2 className="text-base font-semibold">Deployments</h2>
+          <h2 className="text-base font-semibold">Provider keys</h2>
           <Text variant="meta">
-            A deployment is one model on one provider. Counts are attempts, not requests: a request
-            the gateway retried after a provider error counts once per try. After 5 failures in a
-            row the gateway pauses the deployment for a while and uses fallbacks.
+            Health is kept per provider key: every model on the key shares it. Counts are attempts,
+            not requests: a request the gateway retried counts once per try. After 5 failures in a
+            row the key is paused for 30 seconds (doubling up to 5 minutes while it keeps failing);
+            a rate limit or a refused key pauses it too. Paused keys are skipped and routes fall back.
           </Text>
         </div>
         <TableCard
@@ -68,7 +73,7 @@ export function StatusPage() {
           onRetry={() => void status.refetch()}
           empty={{ icon: Activity, title: "No traffic since the gateway started" }}
           columns={[
-            { header: "Deployment", cell: ([id]) => deploymentName(id), className: "font-medium" },
+            { header: "Provider key", cell: ([id]) => keyName(id), className: "font-medium" },
             { header: "State", cell: ([, h]) => <HealthBadge h={h} /> },
             { header: "Attempts", cell: ([, h]) => num(h.requests), className: "text-right tabular-nums" },
             { header: "Failed", cell: ([, h]) => num(h.errors), className: "text-right tabular-nums" },

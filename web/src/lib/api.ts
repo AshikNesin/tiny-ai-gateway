@@ -12,6 +12,8 @@ import type {
   RequestBody,
   RequestRow,
   Status,
+  TailnetSettings,
+  TailnetView,
   TestResult,
   UsageRow,
 } from "./types";
@@ -58,14 +60,15 @@ export const keys = {
   config: ["config"] as const,
   keys: ["keys"] as const,
   usage: (since: string, group: string) => ["usage", since, group] as const,
-  requests: (limit: number, key = "", since = "") => ["requests", limit, key, since] as const,
+  requests: (limit: number, f: RequestFilter = {}) => ["requests", limit, f.key ?? "", f.app ?? "", f.client ?? "", f.since ?? ""] as const,
   body: (id: string) => ["body", id] as const,
   status: ["status"] as const,
+  tailnet: ["tailnet"] as const,
   providerModels: (name: string) => ["provider-models", name] as const,
 };
 
 /** Everything a configuration change invalidates. */
-export const configChanged = [keys.config, keys.status];
+export const configChanged = [keys.config, keys.status, keys.tailnet];
 
 /** Live pages refresh every 5 seconds while the tab is visible. */
 const LIVE = { refetchInterval: 5_000, refetchIntervalInBackground: false };
@@ -89,18 +92,26 @@ export const useUsage = (since: string, group: string) =>
     ...LIVE,
   });
 
-/**
- * The newest requests, for one key or all, within `since` (such as "24h";
- * empty for all time). `live` false pauses the refresh.
- */
-export const useRequests = (limit: number, key = "", since = "", live = true) =>
+/** Which requests to list: one key, app or tailnet machine, within `since` (such as "24h"). */
+export interface RequestFilter {
+  key?: string;
+  app?: string;
+  client?: string;
+  since?: string;
+}
+
+/** The newest requests that match `f`. `live` false pauses the refresh. */
+export const useRequests = (limit: number, f: RequestFilter = {}, live = true) =>
   useQuery({
-    queryKey: keys.requests(limit, key, since),
-    queryFn: () =>
-      api<RequestRow[]>(
-        "GET",
-        `/api/requests?limit=${limit}${key ? `&key=${enc(key)}` : ""}${since ? `&since=${enc(since)}` : ""}`,
-      ),
+    queryKey: keys.requests(limit, f),
+    queryFn: () => {
+      const q = new URLSearchParams({ limit: String(limit) });
+      for (const name of ["key", "app", "client", "since"] as const) {
+        const v = f[name];
+        if (v) q.set(name, v);
+      }
+      return api<RequestRow[]>("GET", `/api/requests?${q}`);
+    },
     placeholderData: (previous) => previous,
     ...(live ? LIVE : {}),
   });
@@ -125,6 +136,10 @@ export const useProviderModels = (name: string) =>
     enabled: name !== "",
     staleTime: 5 * 60_000,
   });
+
+/** The tailnet node's state and the Tailnet caller's spend, refreshed live. */
+export const useTailnet = () =>
+  useQuery({ queryKey: keys.tailnet, queryFn: () => api<TailnetView>("GET", "/api/tailnet"), ...LIVE });
 
 export const useStatus = () =>
   useQuery({ queryKey: keys.status, queryFn: () => api<Status>("GET", "/api/config"), ...LIVE });
@@ -157,6 +172,9 @@ export const gw = {
     api("DELETE", `/api/config/${kind}/${enc(name)}`, { version }),
   saveSettings: (version: number, settings: object) =>
     api("PUT", "/api/config/settings", { settings, version }),
+  /** Settings > Tailnet alone; the other settings stay as they are. */
+  saveTailnet: (version: number, tailnet: TailnetSettings) =>
+    api<{ version: number }>("PUT", "/api/tailnet", { tailnet, version }),
   testModel: (name: string) => api<TestResult>("POST", `/api/config/models/${enc(name)}/test`, {}),
 
   /** The whole configuration as YAML, saved as a file. */

@@ -1,5 +1,5 @@
-// The admin API's JSON, as the Go handlers write it (internal/server/admin.go
-// and adminconfig.go). Field names are the Go json tags, so they stay snake_case.
+// The admin API's JSON, as the Go handlers write it (internal/gateway/admin.go,
+// adminconfig.go and tailnet.go). Field names are the Go json tags, so they stay snake_case.
 
 export interface GatewayKey {
   id: string;
@@ -36,7 +36,11 @@ export interface RequestRow {
   id: string;
   ts: string;
   key_id: string;
-  /** unified | passthrough | playground | admin_test */
+  /** The X-App-Name header the client sent, cleaned; empty when none. */
+  app: string;
+  /** The tailnet machine of a keyless call ("laptop (you@example.com)"); empty otherwise. */
+  client: string;
+  /** unified | passthrough | admin_test (playground on rows from before the rewrite) */
   mode: string;
   route: string;
   provider: string;
@@ -174,6 +178,44 @@ export interface Settings {
     body_retention_days?: number;
     [extra: string]: unknown;
   };
+  tailnet?: TailnetSettings;
+}
+
+/** Settings > Tailnet, as saved (ADR-0044, ADR-0045). */
+export interface TailnetSettings {
+  enabled: boolean;
+  keyless: boolean;
+  allow: string[] | null;
+  deny: string[] | null;
+  models: string[] | null;
+  rpm?: number;
+  tpm?: number;
+  concurrency?: number;
+  budget_usd_month?: number;
+}
+
+/** The tailnet node's live state. */
+export interface TailnetStatus {
+  state: "off" | "starting" | "needs_login" | "running" | "error";
+  hostname: string;
+  name?: string;
+  tailnet?: string;
+  magic_dns_suffix?: string;
+  ips?: string[];
+  login_url?: string;
+  https: boolean;
+  error?: string;
+}
+
+/** GET /api/tailnet. */
+export interface TailnetView {
+  /** This gateway has a tailnet node (always, outside tests). */
+  available: boolean;
+  /** Turned on by TINY_AIGW_TAILSCALE or -tailscale: the switch cannot turn it off. */
+  forced: boolean;
+  status?: TailnetStatus;
+  spend_usd_month: number;
+  inflight: number;
 }
 
 export interface CatalogEntry {
@@ -202,9 +244,11 @@ export interface ConfigAll {
   fallback_classes: string[];
 }
 
-export interface DeploymentHealth {
-  state: "closed" | "open" | "half_open";
+/** One provider key's health (ADR-0043): "open" while paused after failures. */
+export interface KeyHealth {
+  state: "closed" | "open";
   consecutive_failures: number;
+  open_until?: string;
   cooldown_until?: string;
   requests: number;
   errors: number;
@@ -215,7 +259,8 @@ export interface Status {
   version: string;
   loaded_at: string;
   providers: { Name: string; Kind: string; BaseURL: string; Keys: number }[];
-  health: Record<string, DeploymentHealth>;
+  /** By provider key: "anthropic#0" is the first key of provider anthropic. */
+  health: Record<string, KeyHealth>;
   usage_queue: { queued: number; dropped: number; written: number };
 }
 

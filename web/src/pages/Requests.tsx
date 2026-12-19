@@ -95,7 +95,7 @@ export function Requests() {
   const [dialogId, setDialogId] = useState<string | null>(linked);
   // Pause while reading, so rows do not move under the pointer.
   const reading = dialogId !== null;
-  const list = useRequests(LIMIT, key, range === "all" ? "" : range, live && !reading);
+  const list = useRequests(LIMIT, { key, since: range === "all" ? "" : range }, live && !reading);
   const { data: gatewayKeys } = useKeys();
   const names = useMemo(() => new Map(gatewayKeys?.map((k) => [k.id, k.name])), [gatewayKeys]);
 
@@ -454,9 +454,25 @@ function LogTable({
                     )}
                   </td>
                   <td className={cn(td, "text-muted-foreground")}>
-                    <Quick field="key" value={names.get(r.key_id) ?? r.key_id} end onFilter={onFilter}>
-                      <span className="max-w-[12rem] truncate">{keyLabel(r.key_id, names)}</span>
-                    </Quick>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Quick field="key" value={names.get(r.key_id) ?? r.key_id} end onFilter={onFilter}>
+                        <span className="max-w-[12rem] truncate">{keyLabel(r.key_id, names)}</span>
+                      </Quick>
+                      {r.client && (
+                        <Quick field="machine" value={r.client} end onFilter={onFilter}>
+                          <span className="max-w-[10rem] truncate text-xs" title="Tailnet machine">
+                            {r.client}
+                          </span>
+                        </Quick>
+                      )}
+                      {r.app && (
+                        <Quick field="app" value={r.app} end onFilter={onFilter}>
+                          <span className="max-w-[8rem] truncate rounded bg-muted px-1.5 text-xs" title="X-App-Name">
+                            {r.app}
+                          </span>
+                        </Quick>
+                      )}
+                    </span>
                   </td>
                 </tr>
               </Fragment>

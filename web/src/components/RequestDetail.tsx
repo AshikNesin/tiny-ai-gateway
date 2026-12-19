@@ -278,6 +278,8 @@ function Meta({ r, keyName }: { r: RequestRow; keyName: string }) {
     ["Provider", r.provider || "–"],
     ...(upstream ? [["Upstream model", upstream] as [string, ReactNode]] : []),
     ["Key", keyName],
+    ...(r.client ? [["Machine", r.client] as [string, ReactNode]] : []),
+    ...(r.app ? [["App", r.app] as [string, ReactNode]] : []),
     ["Mode", r.mode],
   ];
   return (

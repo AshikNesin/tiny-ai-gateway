@@ -28,6 +28,8 @@ export const FIELDS: Field[] = [
   { name: "upstream", type: "string", help: "Model name sent to the provider", get: (r) => r.upstream_model },
   { name: "provider", type: "string", help: "Provider that answered", get: (r) => r.provider },
   { name: "key", type: "string", help: "Gateway key name or id", get: (r, n) => [r.key_id, n.get(r.key_id) ?? ""] },
+  { name: "app", type: "string", help: "X-App-Name the app sent", get: (r) => r.app },
+  { name: "machine", type: "string", help: "Tailnet machine of a keyless call", get: (r) => r.client },
   { name: "status", type: "string", help: "ok, error, 2xx, 4xx, 5xx or a code like 429", get: (r) => String(r.status) },
   { name: "error", type: "string", help: "Error type or message", get: (r) => `${r.error_type} ${r.error_message}` },
   { name: "path", type: "string", help: "Path the app called", get: (r) => r.path },
@@ -113,7 +115,7 @@ function matchStatus(status: number, s: string): boolean {
 function matchTerm(t: Term, r: RequestRow, names: Map<string, string>): boolean {
   const v = t.value.toLowerCase();
   if (!t.field) {
-    const hay = [r.route, r.path, r.provider, r.upstream_model, r.key_id, names.get(r.key_id) ?? "", r.error_type, r.error_message, r.id];
+    const hay = [r.route, r.path, r.provider, r.upstream_model, r.key_id, names.get(r.key_id) ?? "", r.app, r.client, r.error_type, r.error_message, r.id];
     return hay.some((h) => h.toLowerCase().includes(v));
   }
   const f = byName.get(t.field)!;
