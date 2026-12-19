@@ -49,10 +49,8 @@ you pick, so that key's model allowlist, rate limits and budget apply, and
 revoking that key stops keyless access at once.
 
 The app name is a separate, simpler idea. An app names itself in an
-`X-App-Name` header. OpenRouter asked apps to do the same with `X-Title`
-(now also `X-OpenRouter-Title`), so many tools already send one of those;
-the gateway reads them too, after `X-App-Name`, and writes the name to the
-request log. It is a label, not a proof: an app can write anything there.
+`X-App-Name` header, the way OpenRouter asks apps to send `X-Title`, and
+the gateway writes the name to the request log. It is a label, not a proof: an app can write anything there.
 
 ## A worked example
 

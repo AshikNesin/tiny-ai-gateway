@@ -109,7 +109,7 @@ func TestKeylessFromTailnet(t *testing.T) {
 	}
 
 	// A key still works from anywhere, and the app name is kept.
-	w = g.from("203.0.113.5:5000", g.key, "X-OpenRouter-Title", "  pi\x07 ")
+	w = g.from("203.0.113.5:5000", g.key, "X-App-Name", "  pi\x07 ")
 	if w.Code != 200 {
 		t.Fatalf("with a key: %d %s", w.Code, w.Body)
 	}
@@ -212,9 +212,8 @@ func TestAppName(t *testing.T) {
 		want    string
 	}{
 		{nil, ""},
-		{[]string{"X-Title", "old"}, "old"},
-		{[]string{"X-Title", "old", "X-OpenRouter-Title", "or"}, "or"},
-		{[]string{"X-Title", "old", "X-OpenRouter-Title", "or", "X-App-Name", "mimmi"}, "mimmi"},
+		{[]string{"X-Title", "old", "X-OpenRouter-Title", "or"}, ""},
+		{[]string{"X-App-Name", "mimmi"}, "mimmi"},
 		{[]string{"X-App-Name", " \tpi\x07 "}, "pi"},
 		{[]string{"X-App-Name", strings.Repeat("é", 150)}, strings.Repeat("é", 100)},
 	} {

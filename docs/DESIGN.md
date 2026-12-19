@@ -593,7 +593,7 @@ CREATE TABLE requests (
   error_type       TEXT,
   client_cancelled INTEGER NOT NULL DEFAULT 0,
   stream_truncated INTEGER NOT NULL DEFAULT 0,
-  app              TEXT NOT NULL DEFAULT '',  -- 006: X-App-Name / X-OpenRouter-Title / X-Title (ADR-0043)
+  app              TEXT NOT NULL DEFAULT '',  -- 006: X-App-Name (ADR-0043)
   client           TEXT NOT NULL DEFAULT ''   -- 006: tailnet machine of a keyless request
 );
 CREATE INDEX requests_ts ON requests(ts);
@@ -699,8 +699,7 @@ keys; saving it on the admin page is refused. The socket is
 `-tailscale-socket` / `TINY_AIGW_TAILSCALE_SOCKET`
 (default `/var/run/tailscale/tailscaled.sock`).
 
-**App names.** Every request may name its app in `X-App-Name`, or in
-OpenRouter's `X-OpenRouter-Title` or `X-Title`, read in that order. `appName` drops control characters, cuts
+**App names.** Every request may name its app in `X-App-Name`. `appName` drops control characters, cuts
 the name to 100 characters, and it goes in the request log's `app` column.
 Usage groups by `app` and by `client`; the Requests page shows and filters
 both (`app:`, `machine:`).

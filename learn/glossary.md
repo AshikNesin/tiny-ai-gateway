@@ -10,7 +10,7 @@ appears in a chapter.
 | ADR | Architecture decision record: one file per decision, with the alternatives rejected | docs/adr |
 | AES-GCM | A standard way to encrypt data with a key so that any change to the stored result is detected | 12 |
 | Alias | See route | 07 |
-| App name | What a client calls itself in the `X-App-Name` header (or OpenRouter's `X-OpenRouter-Title` / `X-Title`); a label for the log, not a proof | 16 |
+| App name | What a client calls itself in the `X-App-Name` header; a label for the log, not a proof | 16 |
 | Authentication | Proving who a caller is | 06 |
 | Authorization | Deciding what an identified caller may do | 06 |
 | Backoff | Waiting between retries, longer each time | 07 |

@@ -46,10 +46,10 @@ a key, even a wrong one, is checked as a key and never falls back to keyless.
 If tailscaled cannot be asked, keyless requests get 503 (the gateway's fault,
 retryable), never a pass.
 
-Every request may name its app in `X-App-Name`, the gateway's own,
-descriptive header. OpenRouter's `X-OpenRouter-Title` and `X-Title` are read
-next, in that order, so apps set up for OpenRouter are named without a
-change; we add a name rather than rename theirs. The name is cleaned of control characters, cut to 100 characters
+Every request may name its app in `X-App-Name`. We chose a descriptive name
+of our own over OpenRouter's `X-Title` / `X-OpenRouter-Title`, and read only
+that one header: tools that send OpenRouter's headers go unnamed until they
+are set to send `X-App-Name`. The name is cleaned of control characters, cut to 100 characters
 and stored in the request log's `app` column. The Overview groups by app and
 by machine; the Requests page shows and filters both.
 
