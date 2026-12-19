@@ -83,7 +83,7 @@ func (g *gw) rowWhere(t *testing.T, match func(db.RequestRow) bool) db.RequestRo
 func TestKeylessFromTailnet(t *testing.T) {
 	g, _, id := keylessGateway(t)
 
-	w := g.from("100.64.0.1:5000", "", "X-Title", "mimmi")
+	w := g.from("100.64.0.1:5000", "", "X-App-Name", "mimmi")
 	if w.Code != 200 {
 		t.Fatalf("laptop without a key: %d %s", w.Code, w.Body)
 	}
@@ -203,5 +203,27 @@ func TestTailnetSettingsAdmin(t *testing.T) {
 	}
 	if w := call("GET", "/admin/api/tailnet", ""); !strings.Contains(w.Body.String(), `"tailnet":"tail1234.ts.net"`) {
 		t.Fatalf("tailnet status: %s", w.Body)
+	}
+}
+
+func TestAppName(t *testing.T) {
+	for _, tc := range []struct {
+		headers []string
+		want    string
+	}{
+		{nil, ""},
+		{[]string{"X-Title", "old"}, "old"},
+		{[]string{"X-Title", "old", "X-OpenRouter-Title", "or"}, "or"},
+		{[]string{"X-Title", "old", "X-OpenRouter-Title", "or", "X-App-Name", "mimmi"}, "mimmi"},
+		{[]string{"X-App-Name", " \tpi\x07 "}, "pi"},
+		{[]string{"X-App-Name", strings.Repeat("é", 150)}, strings.Repeat("é", 100)},
+	} {
+		r := httptest.NewRequest("GET", "/v1/models", nil)
+		for i := 0; i+1 < len(tc.headers); i += 2 {
+			r.Header.Set(tc.headers[i], tc.headers[i+1])
+		}
+		if got := appName(r); got != tc.want {
+			t.Errorf("%v: got %q, want %q", tc.headers, got, tc.want)
+		}
 	}
 }

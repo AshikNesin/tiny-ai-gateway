@@ -270,8 +270,9 @@ its tailnet address (`http://100.x.y.z:8080/v1`), not through a public
 proxy. In Docker, mount the host's socket:
 `-v /var/run/tailscale/tailscaled.sock:/var/run/tailscale/tailscaled.sock`.
 
-Name your app with an `X-Title` header (OpenRouter's; `X-OpenRouter-Title`
-works too), with or without a key. The Requests page shows the app and,
+Name your app with an `X-App-Name` header, with or without a key.
+OpenRouter's `X-OpenRouter-Title` and `X-Title` work too, so tools set up
+for OpenRouter are named without a change. The Requests page shows the app and,
 for keyless calls, the machine. See [learn/16](learn/16-tailnet-access.md).
 
 ### Limits and budgets

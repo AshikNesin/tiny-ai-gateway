@@ -142,7 +142,8 @@ function TailnetForm() {
             </Field>
           </div>
           <Text variant="meta">
-            Apps name themselves with an <code className="font-mono">X-Title</code> header (OpenRouter's), which the
+            Apps name themselves with an <code className="font-mono">X-App-Name</code> header (OpenRouter's{" "}
+            <code className="font-mono">X-Title</code> works too), which the
             request log shows next to the machine. Find a machine's address with{" "}
             <code className="font-mono">tailscale ip</code> on it.
           </Text>

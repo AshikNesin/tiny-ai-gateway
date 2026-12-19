@@ -88,14 +88,17 @@ func identifyMessage(err error) string {
 	return err.Error()
 }
 
-// appName reads the name an app gives itself. OpenRouter defined the
-// headers (X-OpenRouter-Title, and the older X-Title), so apps already set
-// up for OpenRouter are named here without a change. Control characters
-// are dropped and the name is cut to 100 characters.
+// appName reads the name an app gives itself: X-App-Name, the gateway's
+// own header, first. OpenRouter's headers (X-OpenRouter-Title, and the
+// older X-Title) are read next, so apps already set up for OpenRouter are
+// named here without a change. Control characters are dropped and the name
+// is cut to 100 characters.
 func appName(r *http.Request) string {
-	v := r.Header.Get("X-OpenRouter-Title")
-	if v == "" {
-		v = r.Header.Get("X-Title")
+	var v string
+	for _, h := range []string{"X-App-Name", "X-OpenRouter-Title", "X-Title"} {
+		if v = r.Header.Get(h); v != "" {
+			break
+		}
 	}
 	v = strings.TrimSpace(strings.Map(func(c rune) rune {
 		if unicode.IsControl(c) {

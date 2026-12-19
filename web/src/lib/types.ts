@@ -64,7 +64,7 @@ export interface RequestRow {
   stream_truncated: boolean;
   /** Bodies are stored for this request: GET /api/requests/{id}/body. */
   has_body?: boolean;
-  /** The name the app sent in X-Title or X-OpenRouter-Title; empty when it sent none. */
+  /** The name the app sent in X-App-Name (or X-OpenRouter-Title / X-Title); empty when it sent none. */
   app: string;
   /** The tailnet machine a keyless request came from (ADR-0043); empty when a key was sent. */
   client: string;

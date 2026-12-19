@@ -1384,7 +1384,7 @@ kept prices that no configuration has used in a long time.
 gateway's own tailnet, can now act as a key the owner picks (Settings ›
 Tailnet, or `tailnet:` in the config). Allow and deny lists of addresses
 or CIDR ranges narrow it; deny wins. Every request may also name its app
-with `X-Title` or `X-OpenRouter-Title`, and the request log keeps the app
+with `X-App-Name` (or OpenRouter's `X-OpenRouter-Title` / `X-Title`), and the request log keeps the app
 and, for keyless calls, the machine (ADR-0043, learn/16).
 
 **Why:** the owner's own apps and agents run on machines that are already

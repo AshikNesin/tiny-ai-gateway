@@ -34,7 +34,7 @@ type RequestRow struct {
 	ErrorMessage     string  `json:"error_message"`
 	ClientCancelled  bool    `json:"client_cancelled"`
 	StreamTruncated  bool    `json:"stream_truncated"`
-	// App is what the client called itself (X-Title); Client is the
+	// App is what the client called itself (X-App-Name); Client is the
 	// tailnet machine of a keyless request (ADR-0043).
 	App    string `json:"app"`
 	Client string `json:"client"`

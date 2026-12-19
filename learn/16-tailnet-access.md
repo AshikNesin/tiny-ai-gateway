@@ -48,10 +48,11 @@ Finally, the request is not given special powers. It is served *as* a key
 you pick, so that key's model allowlist, rate limits and budget apply, and
 revoking that key stops keyless access at once.
 
-The app name is a separate, simpler idea. OpenRouter asked apps to name
-themselves with a header, `X-Title` (now also `X-OpenRouter-Title`), so many
-tools already send one. The gateway reads it and writes it to the request
-log. It is a label, not a proof: an app can write anything there.
+The app name is a separate, simpler idea. An app names itself in an
+`X-App-Name` header. OpenRouter asked apps to do the same with `X-Title`
+(now also `X-OpenRouter-Title`), so many tools already send one of those;
+the gateway reads them too, after `X-App-Name`, and writes the name to the
+request log. It is a label, not a proof: an app can write anything there.
 
 ## A worked example
 
@@ -69,7 +70,7 @@ Your laptop (100.101.102.103) sends:
 POST /v1/chat/completions HTTP/1.1
 Host: 100.70.0.5:8080
 Content-Type: application/json
-X-Title: mimmi
+X-App-Name: mimmi
 
 {"model": "anthropic/claude-sonnet-4-5", "messages": [...]}
 ```
@@ -121,7 +122,7 @@ Then turn keyless access on (Settings › Tailnet, pick a key) and, from
 another machine in the tailnet:
 
 ```bash
-curl http://GATEWAY-TAILNET-IP:8080/v1/models -H 'X-Title: curl-test'
+curl http://GATEWAY-TAILNET-IP:8080/v1/models -H 'X-App-Name: curl-test'
 ```
 
 It answers without a key. Add that machine's address to Deny and it gets
