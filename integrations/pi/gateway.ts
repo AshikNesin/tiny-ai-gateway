@@ -43,10 +43,23 @@ export interface GatewayModel {
 	pricing?: { input: number; output: number; cache_read: number; cache_write: number };
 }
 
+/**
+ * Placeholder pi's OpenAI and Anthropic clients accept as "a key is set"
+ * when header-owned auth is used. Keyless tailnet requests pair it with
+ * keylessHeaders, which removes the auth headers before sending.
+ */
+export const KEYLESS_PLACEHOLDER_KEY = "unused";
+
+/** Header values of null make pi's clients drop the auth headers they add from the key. */
+export const keylessHeaders: Record<string, null> = { Authorization: null, "x-api-key": null };
+
 /** Where the gateway is and the virtual key to use, once resolved. */
 export interface GatewayConfig {
 	baseUrl: string;
+	/** The virtual key, or "" for keyless access over the tailnet. */
 	apiKey: string;
+	/** True when no key is set and the gateway is reached keyless over the tailnet. */
+	keyless: boolean;
 	/** For pi's status line: where the key came from. */
 	source: string;
 }
@@ -79,8 +92,10 @@ async function firstEnv(
  * Resolves the gateway from a stored credential (written by `/login`) and the
  * environment. Each field is taken from the credential first, as pi's own
  * providers do. Without a key the provider is not configured: the gateway
- * always wants one (ADR-0025). Without a URL, the default local address is
- * used.
+ * always wants one (ADR-0025), unless a URL is configured explicitly (via
+ * TINY_AIGW_BASE_URL/TINY_AIGW_URL or a stored /login). Then the gateway is
+ * used keyless, which its tailnet listener allows for the tailnet's own
+ * machines (ADR-0045). Without a URL, the default local address is used.
  */
 export async function resolveConfig(
 	credential: { key?: string; env?: Record<string, string | undefined> } | undefined,
@@ -89,13 +104,19 @@ export async function resolveConfig(
 	const storedKey = credential?.key?.trim();
 	const envKey = storedKey ? undefined : await firstEnv(env, KEY_ENV);
 	const apiKey = storedKey || envKey?.value;
-	if (!apiKey) return undefined;
 	const storedUrl = credential?.env?.[URL_CREDENTIAL_ENV]?.trim();
 	const envUrl = storedUrl ? undefined : await firstEnv(env, URL_ENV);
+	const explicitUrl = storedUrl || envUrl?.value;
+	if (!apiKey && !explicitUrl) return undefined;
 	return {
-		baseUrl: normalizeBaseUrl(storedUrl || envUrl?.value || DEFAULT_BASE_URL),
-		apiKey,
-		source: storedKey ? "stored credential" : (envKey?.name ?? "environment"),
+		baseUrl: normalizeBaseUrl(explicitUrl || DEFAULT_BASE_URL),
+		apiKey: apiKey ?? "",
+		keyless: !apiKey,
+		source: apiKey
+			? storedKey
+				? "stored credential"
+				: (envKey?.name ?? "environment")
+			: "keyless tailnet (" + (storedUrl ? "stored credential" : envUrl?.name) + ")",
 	};
 }
 
@@ -111,10 +132,11 @@ export async function fetchGatewayModels(
 	const url = `${config.baseUrl}/v1/models`;
 	let response: Response;
 	try {
-		response = await fetchImpl(url, {
-			headers: { accept: "application/json", authorization: `Bearer ${config.apiKey}` },
-			signal,
-		});
+		const headers: Record<string, string> = { accept: "application/json" };
+		// Keyless tailnet access: send no key. A presented key is always
+		// checked as a key and never falls back to keyless.
+		if (config.apiKey) headers.authorization = `Bearer ${config.apiKey}`;
+		response = await fetchImpl(url, { headers, signal });
 	} catch (error) {
 		if (signal?.aborted) throw error;
 		throw new Error(`Could not reach tiny-ai-gateway at ${config.baseUrl}. Is it running? (${String(error)})`);

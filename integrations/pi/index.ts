@@ -33,6 +33,8 @@ import {
 	type CatalogLookup,
 	DEFAULT_BASE_URL,
 	fetchGatewayModels,
+	KEYLESS_PLACEHOLDER_KEY,
+	keylessHeaders,
 	normalizeBaseUrl,
 	PROVIDER_ID,
 	PROVIDER_NAME,
@@ -135,7 +137,12 @@ export function createGatewayProvider(): Provider {
 					// No baseUrl here: it would replace each model's own, and
 					// Anthropic models use the root while the others use /v1.
 					return {
-						auth: { apiKey: c.apiKey },
+						// Keyless: pi's clients refuse a request with no key at
+						// all, so give them a placeholder and drop the auth
+						// headers it would send (the gateway rejects a bogus key).
+						auth: c.keyless
+							? { apiKey: KEYLESS_PLACEHOLDER_KEY, headers: { ...keylessHeaders } }
+							: { apiKey: c.apiKey },
 						env: { ...credential?.env, [URL_CREDENTIAL_ENV]: c.baseUrl },
 						source: c.source,
 					};
