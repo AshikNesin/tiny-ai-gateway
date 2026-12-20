@@ -9,6 +9,10 @@ ifndef APP
 $(error set APP (the binary name, built from ./cmd/APP) before including groot.mk)
 endif
 
+# Keep the including Makefile's default goal: groot.mk's targets must
+# not become what a bare `make` runs.
+_groot_default_goal := $(.DEFAULT_GOAL)
+
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS ?= -s -w -X main.version=$(VERSION)
 # pnpm reads web/package.json's packageManager; never let it swap itself.
@@ -51,3 +55,5 @@ groot-upstream: ## send your kit fixes back to groot-go as a pull request
 
 groot-version: ## the groot-go version this project last synced
 	@$(GROOT) version
+
+.DEFAULT_GOAL := $(_groot_default_goal)

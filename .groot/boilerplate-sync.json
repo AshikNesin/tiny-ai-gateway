@@ -5,9 +5,9 @@
     "module": "github.com/ashiknesin/groot-go"
   },
   "last_sync": {
-    "version": "0.1.0",
-    "commit": "0cda13144d0e45c6e0c7fea8724f70026946eec4",
-    "date": "2026-12-20T20:50:24Z"
+    "version": "0.1.1",
+    "commit": "45766d977c8c20f67882c5d6b31a5494b0353b6e",
+    "date": "2026-12-20T20:58:02Z"
   },
   "additional_exclusions": [
     "web/vendor/groot/shell/src/store/auth.ts",
