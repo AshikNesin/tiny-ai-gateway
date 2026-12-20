@@ -20,3 +20,5 @@ integrations/pi/node_modules/
 
 # groot-go sync: the dry-run report (`make groot-check`)
 .groot/sync-report.json
+# TestUpgradeFromV1 opens this fixture (testdata/make-v1-db.sh).
+!internal/gateway/testdata/v1.db
