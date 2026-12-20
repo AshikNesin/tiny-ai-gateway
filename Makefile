@@ -1,24 +1,20 @@
 # Common tasks. Run `make help` to list them.
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -s -w -X main.version=$(VERSION)
+#
+# groot.mk (synced from groot-go, docs/groot/sync.md) provides VERSION,
+# LDFLAGS, `web`, `web-dev` and the groot-* targets (groot-sync,
+# groot-upstream, ...). Add the gateway's own targets here, never there.
+APP := tiny-ai-gateway
+include groot.mk
 
-.PHONY: help build web go web-dev test race bench run mock lab load check prices docker site site-dev clean
+.PHONY: help build go test race bench run mock lab load check prices docker site site-dev clean
 
 help: ## list targets
-	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-9s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
 
 build: web go ## build the admin UI, then every binary into bin/
 
-web: ## build the admin UI into web/dist (needs Node and pnpm; embedded by go:embed)
-	pnpm --dir web install --frozen-lockfile
-	pnpm --dir web build
-
 go: ## build the binaries alone, with whatever web/dist holds
 	CGO_ENABLED=0 go build -ldflags '$(LDFLAGS)' -o bin/ ./cmd/...
-
-web-dev: ## run the admin UI with live reload on :5173 (start the gateway first)
-	pnpm --dir web install
-	pnpm --dir web dev
 
 test: ## run every test
 	go vet ./...

@@ -1,0 +1,72 @@
+# Synced from groot-go (.groot/patterns.go): pulls groot-go's changes into
+# this project twice a day and opens a pull request. Clean changes are
+# applied; conflicts are listed in the PR and left for `make groot-resolve`.
+name: groot-go sync
+
+on:
+  schedule:
+    - cron: "30 6 * * *"
+    - cron: "30 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Check
+        id: check
+        run: |
+          go run ./.groot check | tee /tmp/check.txt
+          R=.groot/sync-report.json
+          n=$(jq '[.items[] | select(.kind != "local-change" and .kind != "kept-local-deletion")] | length + (.go_mod | length) + ([.package_json[] | select(.kept | not)] | length)' "$R")
+          echo "changes=$n" >> "$GITHUB_OUTPUT"
+
+      - name: Sync (clean changes only)
+        if: steps.check.outputs.changes != '0'
+        run: go run ./.groot sync -skip-conflicts
+
+      - name: Pull request body
+        if: steps.check.outputs.changes != '0'
+        run: |
+          R=.groot/sync-report.json
+          {
+            echo "## groot-go sync: $(jq -r '.from.version' $R) → $(jq -r '.to.version' $R)"
+            echo
+            if [ -n "$(jq -r '.changelog' $R)" ]; then
+              echo "### What changed"; echo; jq -r '.changelog' $R; echo
+            fi
+            for k in add update merged delete delete-review conflict binary-conflict; do
+              files=$(jq -r --arg k "$k" '.items[] | select(.kind == $k) | "- `\(.path)`"' $R)
+              [ -n "$files" ] && { echo "### $k"; echo; echo "$files"; echo; }
+            done
+            if jq -e '[.items[] | select(.kind == "conflict" or .kind == "binary-conflict")] | length > 0' $R >/dev/null; then
+              echo "Conflicts are **not** applied here. Resolve them locally:"
+              echo '```'; echo "make groot-sync && make groot-resolve"; echo '```'
+            fi
+            echo "### Checklist"
+            echo "- [ ] \`make test\` passes"
+          } > /tmp/pr-body.md
+
+      - name: Open pull request
+        if: steps.check.outputs.changes != '0'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: chore/groot-go-sync
+          title: "chore: sync from groot-go"
+          body-path: /tmp/pr-body.md
+          add-paths: |
+            .
+            :!.groot/sync-report.json

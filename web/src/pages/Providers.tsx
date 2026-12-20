@@ -82,8 +82,8 @@ export function Providers() {
             Apps can call any of its models as {ready}/model-name. Next, create a key for your app.
           </AlertDescription>
           <AlertAction className="flex gap-1">
-            <Button asChild size="sm">
-              <Link to="/keys?add=1">Create a key</Link>
+            <Button size="sm" render={<Link to="/keys?add=1" />}>
+              Create a key
             </Button>
             <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => setReady(null)}>
               <X />
@@ -140,10 +140,10 @@ export function Providers() {
             className: "w-10 text-right",
             cell: (p) => (
               <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${p.name}`}>
-                    <MoreHorizontal />
-                  </Button>
+                <DropdownMenuTrigger
+                  render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${p.name}`} />}
+                >
+                  <MoreHorizontal />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onSelect={() => setPicking({ name: p.name, added: false })}>

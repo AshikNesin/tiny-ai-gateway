@@ -195,8 +195,8 @@ function GetStarted() {
                     </Text>
                     {"snippet" in s && s.snippet && <Snippet text={s.snippet} />}
                     {s.action && (
-                      <Button asChild size="sm">
-                        <Link to={s.action.to}>{s.action.label}</Link>
+                      <Button size="sm" render={<Link to={s.action.to} />}>
+                        {s.action.label}
                       </Button>
                     )}
                   </>

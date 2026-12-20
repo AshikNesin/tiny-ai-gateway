@@ -1,0 +1,14 @@
+{
+  "//": "Synced from groot-go: the vendored groot UI's import paths. web/tsconfig.json extends it; add the app's own paths there (they replace these, so keep these in the list).",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "@groot/ui": ["./vendor/groot/ui/src/index.ts"],
+      "@groot/ui/*": ["./vendor/groot/ui/src/*"],
+      "@groot/shell/*": ["./vendor/groot/shell/src/*"],
+      "@groot/jobs/client": ["./vendor/groot/jobs/src/client/index.ts"],
+      "@groot/jobs/*": ["./vendor/groot/jobs/src/*"],
+      "@groot/core/*": ["./vendor/groot/core/src/*"]
+    }
+  }
+}

@@ -1,4 +1,5 @@
 {
+  "extends": "./tsconfig.groot.json",
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["DOM", "DOM.Iterable", "ES2023"],
@@ -14,13 +15,7 @@
     "allowSyntheticDefaultImports": true,
     "forceConsistentCasingInFileNames": true,
     "noEmit": true,
-    "types": ["vite/client"],
-    "paths": {
-      "@/*": ["./src/*"],
-      "@groot/ui": ["./vendor/groot/ui/src/index.ts"],
-      "@groot/ui/*": ["./vendor/groot/ui/src/*"],
-      "@groot/shell/*": ["./vendor/groot/shell/src/*"]
-    }
+    "types": ["vite/client"]
   },
-  "include": ["src", "vendor/groot/shell/src", "vendor/groot/ui/src", "vendor/groot/ui/vendor"]
+  "include": ["src", "vendor/groot", "vite.groot.ts"]
 }

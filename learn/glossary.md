@@ -64,6 +64,7 @@ appears in a chapter.
 | go:embed | A Go directive that copies files into the binary at compile time | 14 |
 | Golden file | A stored expected output that a test compares against exactly | 13 |
 | Goroutine | A lightweight thread managed by the Go runtime | 01 |
+| groot-go | The owner's Go boilerplate: groot's React UI vendored, a Go kit (`kit/`) and a sync tool (`.groot/`); this project pulls its changes with `make groot-sync` (ADR-0049) | 14 |
 | gzip | A standard compression format (DEFLATE) in Go's standard library; stored bodies use it | 10 |
 | Half-open | The breaker state after its open period: one probe request is let through to test the deployment; here, the first request after a pause | 07 |
 | Hash | A one-way fingerprint of some bytes | 06 |
@@ -121,6 +122,7 @@ appears in a chapter.
 | TAT | Theoretical arrival time: the single timestamp GCRA stores | 08 |
 | Term | One word of a query, read: a field, an operator, a value, and whether it is negated | 14 |
 | Thinking level | How hard a reasoning model thinks, as an agent names it (off, low, medium, high...); mapped to each API's own spelling (`reasoning_effort`, Anthropic's effort) | 15 |
+| Three-way merge | Combining two edited copies of a file by comparing each with the version both started from: a change on one side is taken, a change on both sides to the same lines is a conflict | 14 |
 | Token bucket | A rate limiter: tokens drip in at a steady rate; requests take them out | 08 |
 | Token | A piece of text as a model counts it; the unit of billing | 09 |
 | TPM, RPM | Tokens per minute, requests per minute | 08 |

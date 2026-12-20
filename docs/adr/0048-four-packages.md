@@ -1,6 +1,6 @@
 # 0048. Four packages: llm, store, gateway, tailnet
 
-- Status: Accepted (amends 0037)
+- Status: Accepted (amends 0037; amended by 0049)
 - Date: 2026-12-19
 - Learn: [00 Start here](../../learn/00-start-here.md), section "Where things live"
 
@@ -50,3 +50,10 @@ stands (one home per shared rule); the homes are now in `internal/gateway`:
 
 A piece of `internal/gateway` is used on its own elsewhere, or a file there
 grows past what one sitting can read.
+
+## Later notes
+
+- 2026-12-20: `internal/gateway` also imports `kit/spa`, synced from
+  groot-go, to serve the admin UI. `internal/store` still imports nothing
+  else from this module, so it keeps its own migrations rather than
+  `kit/sqlitedb` ([ADR-0049](0049-adopt-groot-go.md)).

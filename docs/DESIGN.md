@@ -1019,22 +1019,24 @@ tiny-ai-gateway/
                        config.go, config_rows.go, config_store.go, snapshot.go, catalog.go, resolve.go,
                        state.go (the live snapshot, Change, reload), secret.go, sealed.go (provider keys),
                        keys.go, keys_create.go (virtual keys), tailnet.go (keyless access, WhoIs cache),
-                       admin.go, adminconfig.go (admin API), spa.go (serves the UI), pool.go (HTTP clients)
+                       admin.go, adminconfig.go (admin API), spa.go (serves the UI with kit/spa), pool.go (HTTP clients)
     tailnet/           the tsnet node: start, stop, status, WhoIs
     pricing/           models.dev list prices and model facts: built-in models.json, lookup, optional refresh
     mockllm/           the mock provider (OpenAI, Anthropic, Gemini formats)
   web/                 the admin UI (ADR-0024): React + Vite + Tailwind, as in release-hub
     src/               pages/ (one per screen), components/, lib/api.ts (admin API + React Query hooks)
-    vendor/groot/      the groot UI kit and shell, vendored (scripts/sync-groot.sh)
+    vendor/groot/      the groot UI kit and shell, synced from groot-go (make groot-sync, ADR-0049)
     embed.go           package web: go:embed of dist/, the build output
-  docs/                PRD.md, DESIGN.md, adr/
+  kit/                 groot-go's Go kit, synced; the gateway uses kit/spa only (ADR-0049)
+  .groot/              groot-go's sync tool (go run ./.groot; make groot-*), and boilerplate-sync.json
+  docs/                PRD.md, DESIGN.md, adr/, groot/ (groot-go's sync guide, synced)
   learn/               the course, the journal, the research
   website/             the project website: a static Astro site, its own npm package (ADR-0020)
   integrations/pi/     the pi coding agent extension, TypeScript, its own npm package (ADR-0041); the root
                        package.json only points `pi install git:...` at it
   gateway.example.yaml  an example to import with `config import`
   examples/lab.yaml  the mock-provider lab that `make lab` runs (learn/00)
-  Dockerfile  Makefile  AGENTS.md  CONTRIBUTING.md
+  Dockerfile  Makefile (includes groot.mk)  AGENTS.md  CONTRIBUTING.md
 ```
 
 Module path: `github.com/ashiknesin/tiny-ai-gateway`.
@@ -1055,6 +1057,8 @@ Dependencies (ADR-0013): the standard library on the request path, plus
 `modernc.org/sqlite`, `gopkg.in/yaml.v3`, the Prometheus client and, for the
 optional tailnet node, `tailscale.com/tsnet` (ADR-0044). The admin
 UI's JavaScript packages (`web/package.json`) are build-time only (ADR-0024).
+groot-go's kit (`kit/`, ADR-0049) adds no Go module: it needs only the
+standard library and `modernc.org/sqlite`.
 
 ## 16. Build plan
 

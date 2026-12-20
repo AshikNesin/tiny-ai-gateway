@@ -1,5 +1,12 @@
 import * as React from "react";
-import { AnimatePresence, motion, useReducedMotion, type Transition } from "motion/react";
+import {
+  AnimatePresence,
+  LazyMotion,
+  domAnimation,
+  useReducedMotion,
+  type Transition,
+} from "motion/react";
+import * as m from "motion/react-m";
 
 import { cn } from "./lib/utils";
 
@@ -72,10 +79,10 @@ export function useModalPresence(open: boolean, tier: Tier = spring.slow) {
 type HighlightRect = { top: number; left: number; width: number; height: number };
 
 /**
- * Fluid Functionalism's fluid hover for Radix menus and selects
+ * Fluid Functionalism's fluid hover for Base UI menus and selects
  * (https://www.fluidfunctionalism.com/docs/dropdown): one highlight that
  * springs from row to row instead of each row lighting up on its own. It
- * follows the row Radix marks `data-highlighted` (pointer and keyboard
+ * follows the row Base UI marks `data-highlighted` (pointer and keyboard
  * alike), so item behaviour is untouched. Render it as the first child of
  * the element that holds the rows; that element must be `relative isolate`.
  */
@@ -84,7 +91,7 @@ export function FluidHighlight({
   selector = "[data-highlighted]",
 }: {
   className?: string;
-  /** The active row: Radix marks `data-highlighted`, cmdk `data-selected="true"`. */
+  /** The active row: Base UI marks `data-highlighted`, cmdk `data-selected="true"`. */
   selector?: string;
 }) {
   const ref = React.useRef<HTMLSpanElement>(null);
@@ -133,21 +140,23 @@ export function FluidHighlight({
   }, [selector]);
 
   return (
-    <span ref={ref} aria-hidden className="contents">
-      <AnimatePresence>
-        {rect && (
-          <motion.span
-            data-slot="fluid-highlight"
-            className={cn("pointer-events-none absolute -z-10 rounded-lg bg-accent", className)}
-            initial={{ ...rect, opacity: 0 }}
-            animate={{ ...rect, opacity: 1 }}
-            exit={{ opacity: 0, transition: { duration: 0.06 } }}
-            transition={
-              reduceMotion ? { duration: 0 } : { ...spring.moderate, opacity: { duration: 0.08 } }
-            }
-          />
-        )}
-      </AnimatePresence>
-    </span>
+    <LazyMotion features={domAnimation}>
+      <span ref={ref} aria-hidden className="contents">
+        <AnimatePresence>
+          {rect && (
+            <m.span
+              data-slot="fluid-highlight"
+              className={cn("pointer-events-none absolute -z-10 rounded-lg bg-accent", className)}
+              initial={{ ...rect, opacity: 0 }}
+              animate={{ ...rect, opacity: 1 }}
+              exit={{ opacity: 0, transition: { duration: 0.06 } }}
+              transition={
+                reduceMotion ? { duration: 0 } : { ...spring.moderate, opacity: { duration: 0.08 } }
+              }
+            />
+          )}
+        </AnimatePresence>
+      </span>
+    </LazyMotion>
   );
 }

@@ -1,6 +1,6 @@
 # 0024. The admin UI is a React app built like release-hub's, embedded in the binary
 
-- Status: Accepted
+- Status: Accepted (amended by 0049)
 - Date: 2026-12-07
 - Learn: [14 The admin UI](../../learn/14-the-admin-ui.md)
 - Supersedes: [0017](0017-vanilla-admin-page.md)
@@ -72,3 +72,10 @@ on the request path) still holds.
 
 The groot kit stops being used in the owner's other projects, or the
 JavaScript toolchain costs more upkeep than the screens it builds.
+
+## Later notes
+
+- 2026-12-20: the vendored groot UI now comes from groot-go and is kept in
+  step with `make groot-sync`; `web/scripts/sync-groot.sh` is gone, and the
+  two overrides are listed in `.groot/boilerplate-sync.json`
+  ([ADR-0049](0049-adopt-groot-go.md)).

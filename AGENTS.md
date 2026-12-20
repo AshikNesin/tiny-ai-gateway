@@ -46,8 +46,32 @@ A change is finished only when all of these are true:
 - Prefer small, readable code over clever code. The owner reads every line.
 - The admin UI in `web/` follows release-hub's `web/` (ADR-0024): React,
   the groot kit, React Query. Never edit `web/vendor/groot/` except the
-  overrides listed in `web/scripts/sync-groot.sh`. Run `make web` after a UI
-  change; `make test` covers the Go side, `pnpm --dir web typecheck` the UI.
+  overrides listed in `.groot/boilerplate-sync.json` (see groot-go below).
+  Run `make web` after a UI change; `make test` covers the Go side,
+  `pnpm --dir web typecheck` the UI.
+
+## groot-go
+
+The project is built on groot-go, the owner's Go boilerplate (ADR-0049,
+`docs/groot/sync.md`). Its sync tool keeps these paths in step with it
+(`.groot/patterns.go` owns the list): `kit/`, `.groot/`, `web/vendor/groot/`,
+`web/embed.go`, `web/tsconfig.groot.json`, `web/vite.groot.ts`, `groot.mk`,
+`docs/groot/` and `.github/workflows/groot-sync.yml`. `go.mod` and
+`web/package.json` are merged, not copied.
+
+- `make groot-sync` pulls groot-go's changes (a three-way merge; conflicts
+  get markers and are listed in `.groot/needs-review/`). `make groot-check`
+  is the dry run.
+- `make groot-upstream` sends fixes to synced files back to groot-go as a
+  pull request.
+- Do not edit `kit/` or `web/vendor/groot/` here except to send the change
+  upstream. The two exceptions are the gateway's overrides, listed in
+  `.groot/boilerplate-sync.json` (`additional_exclusions`):
+  `web/vendor/groot/shell/src/store/auth.ts` (the admin token, no sessions)
+  and `web/vendor/groot/shell/src/pages/settings/sections.tsx`.
+- The gateway uses `kit/spa` only. `internal/store` keeps its own migrations,
+  since it may not import `kit/sqlitedb` (the rule above); the rest of the
+  kit is unused but still has to build and pass `go vet` and `go test`.
 
 ## Working style
 

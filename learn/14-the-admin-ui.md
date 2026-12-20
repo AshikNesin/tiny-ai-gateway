@@ -388,6 +388,46 @@ lets you click either to filter (`app:pi`, `machine:laptop`); Overview can
 group by `app` and `machine`. Both are plain text columns, filtered on the
 server with `?app=` and `?client=` or in the browser with the query language.
 
+### Staying in step with groot-go
+
+The UI's components and shell are not written here: they are groot's,
+copied into `web/vendor/groot/`. A copy goes stale. groot fixes a bug, the
+copy keeps it; the gateway fixes one, groot never hears of it. Copying the
+whole folder again loses any change made here, and copying nothing means
+falling behind (the copy was three versions behind when this section was
+written).
+
+The idea is a three-way merge, the same thing git does when two branches
+meet. Three versions of a file are compared: the base (what groot-go had at
+the last sync, recorded in `.groot/boilerplate-sync.json`), ours (the file
+here now) and theirs (groot-go's file now). A line changed only in theirs is
+taken; a line changed only in ours is kept; a line changed in both is a
+conflict, written with `<<<<<<<` markers for a person to settle. groot-go
+is the owner's Go twin of groot: it carries the same vendored UI, a small
+Go kit (`kit/`) and the tool that does this merge (`.groot/`).
+
+A worked example. The last sync recorded groot-go commit `0cda131`. Later,
+groot-go changes `ui/src/button.tsx` to fix a focus ring, and nobody here
+touched that file. `make groot-sync` finds base = ours, so it takes theirs:
+the fix arrives. Had someone here changed the same lines, the file would
+come back with markers and be listed in `.groot/needs-review/manifest.json`.
+The other direction: fix a bug in `kit/spa/spa.go` here, and
+`make groot-upstream` opens a pull request on groot-go with just that file.
+
+Two files are the gateway's own on purpose: `shell/src/store/auth.ts`
+(the admin token instead of groot's accounts) and
+`shell/src/pages/settings/sections.tsx` (no groot default sections). They
+are listed under `additional_exclusions`, so sync never touches them. When
+groot's shell starts reading something new from the auth store, the
+typecheck says so, and the override grows to match: that is how
+`isAdmin`, `setup` and `loginWithPasskey` got there (the last two only
+refuse, because the gateway never shows groot's sign-in pages).
+
+The Go side uses one kit package: `kit/spa`, the handler described in
+"Embedding the build in the binary", given the gateway's own CSP. The store
+keeps its own migrations, because `internal/store` may not import anything
+else from this module (ADR-0048), and the kit is part of the module.
+
 ## A worked example
 
 Reloading the Keys page:
@@ -416,17 +456,22 @@ Reloading the Keys page:
   (one file per screen), `src/components/TableCard.tsx` and
   `ConfigDialog.tsx` (shared pieces), `src/lib/api.ts` (fetch, query keys,
   hooks, the change calls), `src/lib/types.ts` (the API's JSON).
-- `web/vendor/groot/`: the groot UI kit and shell, copied from groot by
-  `scripts/sync-groot.sh`. Do not edit it, except the two overrides listed
-  in that script. `shell/src/store/auth.ts` is the admin-token store.
+- `web/vendor/groot/`: the groot UI kit and shell, synced from groot-go
+  (`make groot-sync`, `docs/groot/sync.md`). Do not edit it, except the two
+  overrides listed in `.groot/boilerplate-sync.json`.
+  `shell/src/store/auth.ts` is the admin-token store.
+- `kit/`, `.groot/`, `groot.mk`: groot-go's Go kit, its sync tool and the
+  make targets they share (ADR-0049).
 - `web/embed.go`: `go:embed all:dist`.
-- `internal/gateway/spa.go`: the handler described above;
+- `internal/gateway/spa.go`: the gateway's CSP and "not built" page,
+  handed to `kit/spa`, which holds the handler described above;
   `internal/gateway/spa_test.go` checks each case.
 - `internal/gateway/admin.go`: `guarded` decides which paths need the token.
 - `web/src/pages/settings/GatewaySettings.tsx` (`TailnetPage`) and
   `internal/gateway/tailnet.go` (`adminTailnet`, `adminPutTailnet`): Settings
   > Tailnet and its API.
-- `Makefile` (`web`, `go`, `build`, `web-dev`), `Dockerfile` (`ui` stage).
+- `Makefile` (`go`, `build`; `web` and `web-dev` come from `groot.mk`),
+  `Dockerfile` (`ui` stage).
 
 ## Try it
 
@@ -489,6 +534,13 @@ Reloading the Keys page:
   again: `source` turns to `catalog` and `error` says what the provider
   answered.
 
+- **See what a sync would change.** Without changing anything: `make
+  groot-check` (it reads groot-go from `$GROOT_GO_DIR` or a fresh clone)
+  and open `.groot/sync-report.json`. Then edit one line of
+  `web/vendor/groot/ui/src/badge.tsx`, run `go run ./.groot upstream
+  -dry-run`, and see it offered back to groot-go. `git checkout` the file
+  afterwards.
+
 ## Check yourself
 
 1. Why must the server answer `/keys` with `index.html`, but `/assets/x.js`
@@ -520,6 +572,10 @@ Reloading the Keys page:
 12. You go from Settings › Limits to Settings › Tailnet. Which part of the
     screen React Router redraws, and which stays? Where in the code is
     the line that decides it?
+
+13. groot-go changes `ui/src/dialog.tsx`, and so did someone here, on
+    different lines. What does `make groot-sync` do with the file? And if
+    it was the same lines?
 
 ## Go deeper
 

@@ -140,17 +140,15 @@ export function Keys() {
               <div className="flex items-center justify-end gap-1">
                 {k.revoked_at && <StatusBadge status="cancelled" label="revoked" />}
                 <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${k.name}`}>
-                      <MoreHorizontal />
-                    </Button>
+                  <DropdownMenuTrigger
+                    render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${k.name}`} />}
+                  >
+                    <MoreHorizontal />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem asChild>
-                      <Link to={`/requests?key=${k.id}`}>
-                        <List />
-                        View requests
-                      </Link>
+                    <DropdownMenuItem render={<Link to={`/requests?key=${k.id}`} />}>
+                      <List />
+                      View requests
                     </DropdownMenuItem>
                     {!k.revoked_at && (
                       <>

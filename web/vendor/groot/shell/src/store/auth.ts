@@ -1,7 +1,9 @@
-// TINY-AI-GATEWAY OVERRIDE of @groot/shell/store/auth (skipped by
-// scripts/sync-groot.sh), as release-hub overrides it. Same public surface as
-// groot's store, so the vendored Layout, ProtectedRoute, query-client and
-// useSignOut work unchanged.
+// TINY-AI-GATEWAY OVERRIDE of @groot/shell/store/auth (excluded from groot-go
+// sync in .groot/boilerplate-sync.json), as release-hub overrides it. Same
+// public surface as groot's store, so the vendored Layout, ProtectedRoute,
+// query-client and useSignOut work unchanged. The vendored account pages
+// (auth/Login, auth/Setup) also compile against it, but the gateway never
+// routes to them: setup and loginWithPasskey only refuse.
 //
 // The gateway has no accounts and no sessions: the admin API wants the admin
 // token (TINY_AIGW_ADMIN_TOKEN) as a Bearer header on every request, or no
@@ -17,6 +19,8 @@ export interface SessionUser {
   id: number;
   email: string;
   name: string | null;
+  /** Always true: the gateway's one user is its admin. */
+  isAdmin: boolean;
 }
 
 export type AuthStatus =
@@ -38,7 +42,12 @@ interface AuthState {
   needsToken: boolean | null;
   /** Why the last check failed, worded for people; null when it did not. */
   problem: string | null;
-  login: (token: string) => Promise<SessionUser>;
+  /** Sign in with the admin token. (groot's page passes a password too; it is not used.) */
+  login: (token: string, password?: string) => Promise<SessionUser>;
+  /** groot's first-run setup: the gateway has no accounts, so it always refuses. */
+  setup: (values: { email: string; password: string; name?: string }) => Promise<SessionUser>;
+  /** groot's passkey sign-in: the gateway has no passkeys, so it always refuses. */
+  loginWithPasskey: () => Promise<SessionUser>;
   logout: () => Promise<void>;
   checkAuth: () => Promise<void>;
   clearAuth: () => void;
@@ -75,7 +84,9 @@ export function selectAuthStatus(state: Pick<AuthState, "user" | "hasCheckedAuth
   return state.hasCheckedAuth ? { status: "signedOut" } : { status: "unknown" };
 }
 
-const ADMIN: SessionUser = { id: 1, email: "", name: "admin" };
+const ADMIN: SessionUser = { id: 1, email: "", name: "admin", isAdmin: true };
+
+const NO_ACCOUNTS = "The gateway has no accounts: sign in with the admin token.";
 
 /**
  * Ask the gateway whether `token` opens the admin API. Resolves on success,
@@ -122,6 +133,10 @@ export const useAuthStore = create<AuthState>((set, get) => {
       change(ADMIN, { needsToken: token !== "", problem: null });
       return ADMIN;
     },
+
+    setup: () => Promise.reject(new Error(NO_ACCOUNTS)),
+
+    loginWithPasskey: () => Promise.reject(new Error(NO_ACCOUNTS)),
 
     logout: async () => {
       rememberToken("");

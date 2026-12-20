@@ -1445,3 +1445,50 @@ fake WhoIs. The production volume upgrade itself has not run.
 **Next:** deploy to Coolify with `/data` on the volume, join the tailnet with
 a one-off auth key, and point one tool at `http://tiny-ai-gateway/` with no
 key.
+
+## 2026-12-20: built on groot-go
+
+**Asked:** move the gateway onto groot-go, the owner's Go boilerplate, so it
+can pull groot-go's updates (`make groot-sync`) and send fixes back
+(`make groot-upstream`), without changing what the gateway does.
+
+**Done:**
+- `go run ./.groot adopt` (from groot-go 0.1.0) added `kit/`, `.groot/`,
+  `groot.mk`, `docs/groot/`, `web/tsconfig.groot.json`, `web/vite.groot.ts`,
+  the groot-sync workflow and the newer vendored UI, and wrote
+  `.groot/boilerplate-sync.json` with the two overrides excluded.
+- The 38 vendored files that differed were unmodified groot 3.3.0 copies;
+  they now match groot-go (groot 3.6.0). `web/scripts/sync-groot.sh` is gone.
+- `web/vendor/groot/shell/src/store/auth.ts` (the override) gained
+  `isAdmin`, `setup` and `loginWithPasskey`, which the newer shell reads.
+- The UI moved from Radix to Base UI: `asChild` became `render={...}` in
+  `TopNav.tsx`, `Keys.tsx`, `Overview.tsx`, `Providers.tsx`, `Requests.tsx`;
+  `onCloseAutoFocus` became `finalFocus`. `web/tsconfig.json` extends
+  `tsconfig.groot.json`; `web/vite.config.ts` takes its aliases from
+  `grootAliases()` and keeps its own `/admin` proxy.
+- `internal/gateway/spa.go` hands the gateway's CSP and "not built" page to
+  `kit/spa`. `spa_test.go` now checks the exact CSP, `nosniff` and the 405.
+- The Makefile sets `APP` and includes `groot.mk`, which provides `web` and
+  `web-dev`; `make help` reads both files.
+
+**Decisions:** ADR-0049 (adopt groot-go; use `kit/spa`; keep the store's own
+migrations). ADR-0024 and ADR-0048 are marked amended.
+
+**Learned:**
+- `internal/store` may not import `kit/sqlitedb`: once synced, the kit is
+  part of this module, and ADR-0048 keeps the store free of it. The two do
+  the same work, so the store stays as it is.
+- Base UI's `Select.Value` shows the raw value unless the root is given its
+  items; groot's `Select` wrapper collects them from the `SelectItem`s, so
+  `Choice` still shows "last 24 hours", not `24h`.
+- `make help` grepped `$(MAKEFILE_LIST)`; with two files, grep prefixes
+  each match with its file name. `grep -h` fixes it.
+- `testdata/v1.db` was never committed: `.gitignore`'s `*.db` swallows it,
+  so `TestUpgradeFromV1` fails on a fresh clone. Rebuilt with
+  `testdata/make-v1-db.sh`, the test passes; the fixture is still not
+  committed.
+
+**Not done / open:** `TestUpgradeFromV1` needs its fixture committed (a
+`!internal/gateway/testdata/v1.db` line in `.gitignore`, then the file).
+
+**Next:** commit the v1 fixture; run `make groot-check` now and then.

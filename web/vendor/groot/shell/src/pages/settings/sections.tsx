@@ -1,5 +1,5 @@
-// TINY-AI-GATEWAY OVERRIDE (as in release-hub) of @groot/shell/pages/settings/sections (skipped by
-// scripts/sync-groot.sh). Groot's default sections (account, passkeys, JSON
+// TINY-AI-GATEWAY OVERRIDE (as in release-hub) of @groot/shell/pages/settings/sections (excluded
+// from groot-go sync in .groot/boilerplate-sync.json). Groot's default sections (account, passkeys, JSON
 // app settings) need groot's backend; tiny-ai-gateway passes its own sections to
 // <Settings sections={…}> (web/src/pages/settings), so the default is empty.
 import type { ReactNode } from "react";

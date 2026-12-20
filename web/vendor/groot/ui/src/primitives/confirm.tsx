@@ -15,6 +15,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -23,14 +24,14 @@ import {
 
 /**
  * Imperative confirmation dialog — a thin convenience layer over the
- * {@link AlertDialog} primitive (shadcn alert-dialog / Radix AlertDialog). It
+ * {@link AlertDialog} primitive (shadcn alert-dialog / Base UI AlertDialog). It
  * exposes a promise-returning `confirm()` so callers can replace
  * `window.confirm()` without restructuring async handlers:
  *
  *   const confirm = useConfirm();
  *   if (!(await confirm({ title: "Delete job?", destructive: true }))) return;
  *
- * Semantics follow Radix AlertDialog: the dialog can ONLY be closed by the
+ * Semantics follow Base UI AlertDialog: the dialog can ONLY be closed by the
  * action/cancel buttons or Escape (not by clicking the overlay), so a
  * confirmation can never be dismissed accidentally. The promise resolves
  * `true` on confirm, `false` on cancel/Escape. A later `confirm()` supersedes
@@ -72,11 +73,21 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     resolverRef.current?.(value);
     resolverRef.current = null;
     // Keep `options` while closing so the AlertDialog animates out with its
-    // content intact (Radix unmounts content only after the exit animation).
+    // content intact (Base UI unmounts content only after the exit animation).
     setState((prev) => ({ open: false, options: prev.options }));
   }, []);
 
   const value = useMemo(() => confirm, [confirm]);
+
+  // Unmounting with a confirmation open must settle it: nothing else will, and
+  // whoever awaits it would wait for ever. Cancelled, since it was not confirmed.
+  useEffect(
+    () => () => {
+      resolverRef.current?.(false);
+      resolverRef.current = null;
+    },
+    [],
+  );
 
   // AlertDialog's onOpenChange fires for Escape (and only Escape, since overlay
   // clicks are blocked by the alert semantics). Escape == cancel.

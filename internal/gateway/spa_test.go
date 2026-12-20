@@ -33,8 +33,12 @@ func TestSPA(t *testing.T) {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Errorf("%s: %d %q", path, w.Code, w.Body)
 		}
-		if w.Header().Get("Content-Security-Policy") == "" {
-			t.Errorf("%s: no CSP", path)
+		// The gateway's own CSP, unchanged since ADR-0024.
+		if got := w.Header().Get("Content-Security-Policy"); got != "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'" {
+			t.Errorf("%s: CSP %q", path, got)
+		}
+		if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options %q", path, got)
 		}
 	}
 	if w := get("/assets/index.js"); !strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
@@ -46,6 +50,11 @@ func TestSPA(t *testing.T) {
 	if w := get("/assets/old-chunk.js"); w.Code != 404 {
 		t.Errorf("missing chunk: %d", w.Code)
 	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/keys", nil))
+	if w.Code != 405 {
+		t.Errorf("POST to the UI: %d", w.Code)
+	}
 	// The UI's files need no token; the API does.
 	if w := get("/api/keys"); w.Code != 401 {
 		t.Errorf("API without token: %d", w.Code)
@@ -56,7 +65,7 @@ func TestSPA(t *testing.T) {
 func TestSPANotBuilt(t *testing.T) {
 	w := httptest.NewRecorder()
 	spaHandler(fstest.MapFS{}).ServeHTTP(w, httptest.NewRequest("GET", "/keys", nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "make build") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "The admin page is not built into this binary") {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }

@@ -1,5 +1,5 @@
-// Package web embeds the built admin UI (web/dist, produced by `make web`)
-// into the Go binary, so the gateway still ships as one file (ADR-0024).
+// Package web embeds the built React UI (web/dist, produced by `make web`)
+// into the Go binary, so the app ships as one self-contained file.
 package web
 
 import (
@@ -13,7 +13,7 @@ import (
 //go:embed all:dist
 var dist embed.FS
 
-// Dist returns the built UI rooted at dist/ (index.html, assets/...).
+// Dist returns the built UI rooted at dist/ (index.html, assets/…).
 func Dist() fs.FS {
 	sub, err := fs.Sub(dist, "dist")
 	if err != nil {

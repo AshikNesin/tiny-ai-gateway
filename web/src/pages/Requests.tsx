@@ -675,10 +675,8 @@ function MoreMenu({
   const stampName = new Date().toISOString().slice(0, 19).replaceAll(":", "-");
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="icon" aria-label="More actions">
-          <MoreHorizontal />
-        </Button>
+      <DropdownMenuTrigger render={<Button variant="outline" size="icon" aria-label="More actions" />}>
+        <MoreHorizontal />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuItem onSelect={onRefresh}>

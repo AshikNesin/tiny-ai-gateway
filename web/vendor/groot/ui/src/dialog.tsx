@@ -1,20 +1,23 @@
 "use client";
 
 import * as React from "react";
-import { Dialog as DialogPrimitive } from "radix-ui";
-import { motion } from "motion/react";
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { LazyMotion, domAnimation } from "motion/react";
+import * as m from "motion/react-m";
 
 import { cn } from "./lib/utils";
 import { useModalPresence } from "./motion";
 import { Button } from "./button";
 import { XIcon } from "lucide-react";
+import { useBackToClose } from "./use-back-to-close";
 
 /**
  * Modal dialog with Fluid Functionalism's motion
  * (https://www.fluidfunctionalism.com/docs/dialog): the overlay fades and the
  * panel springs in from 97% scale, then leaves on a quicker exit while it
- * stays mounted, so closing animates instead of vanishing. Radix still owns
- * focus trapping, scroll lock, dismissal and the ARIA wiring.
+ * stays mounted, so closing animates instead of vanishing. Base UI still owns
+ * focus trapping, scroll lock, dismissal and the ARIA wiring. Browser Back
+ * closes an open dialog (`useBackToClose`) unless `closeOnBack` is false.
  */
 
 /** The dimmed backdrop behind a modal panel. */
@@ -53,30 +56,43 @@ function panelMotion(open: boolean, position: "center" | "top") {
 
 /** Whether the enclosing Dialog is open: the content keeps itself mounted through the exit. */
 const DialogOpenContext = React.createContext(false);
+const DialogPointerDismissContext = React.createContext<{ current: boolean }>({ current: true });
 
 function Dialog({
   open: controlledOpen,
   defaultOpen,
   onOpenChange,
+  closeOnBack = true,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Root>) {
+}: Omit<React.ComponentProps<typeof DialogPrimitive.Root>, "onOpenChange"> & {
+  onOpenChange?: (open: boolean) => void;
+  /** Browser Back closes the open dialog instead of leaving the page. @default true */
+  closeOnBack?: boolean;
+}) {
   // The Root is always controlled so the content can follow `open` through
   // its exit; an uncontrolled dialog keeps its state here, and the caller's
   // onOpenChange is told alongside.
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen ?? false);
   const open = controlledOpen ?? uncontrolledOpen;
-  const handleOpenChange = (next: boolean) => {
+  const pointerDismiss = React.useRef(true);
+  const handleOpenChange = (next: boolean, details: DialogPrimitive.Root.ChangeEventDetails) => {
+    if (!next && details.reason === "outside-press" && !pointerDismiss.current) {
+      details.cancel();
+      return;
+    }
     setUncontrolledOpen(next);
     onOpenChange?.(next);
   };
+  const close = React.useCallback(() => {
+    setUncontrolledOpen(false);
+    onOpenChange?.(false);
+  }, [onOpenChange]);
+  useBackToClose(open && closeOnBack, close);
   return (
     <DialogOpenContext.Provider value={open}>
-      <DialogPrimitive.Root
-        data-slot="dialog"
-        open={open}
-        onOpenChange={handleOpenChange}
-        {...props}
-      />
+      <DialogPointerDismissContext.Provider value={pointerDismiss}>
+        <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange} {...props} />
+      </DialogPointerDismissContext.Provider>
     </DialogOpenContext.Provider>
   );
 }
@@ -96,9 +112,9 @@ function DialogClose({ ...props }: React.ComponentProps<typeof DialogPrimitive.C
 function DialogOverlay({
   className,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
+}: React.ComponentProps<typeof DialogPrimitive.Backdrop>) {
   return (
-    <DialogPrimitive.Overlay
+    <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
         overlayClass,
@@ -124,10 +140,9 @@ function DialogContent({
    * Escape key, or an explicit `DialogClose`.
    */
   dismissOnOutsideClick = true,
-  onPointerDownOutside,
-  onInteractOutside,
   ...props
-}: Omit<React.ComponentProps<typeof DialogPrimitive.Content>, "asChild" | "forceMount"> & {
+}: Omit<React.ComponentProps<typeof DialogPrimitive.Popup>, "render" | "className"> & {
+  className?: string;
   showCloseButton?: boolean;
   dismissOnOutsideClick?: boolean;
   /** Panel width: sm 400px, md 480px, lg 540px, xl 880px (viewport-capped). A `sm:max-w-*` class still overrides it from 640px up. @default "sm" */
@@ -139,60 +154,58 @@ function DialogContent({
   position?: "center" | "top";
 }) {
   const open = React.useContext(DialogOpenContext);
+  const pointerDismiss = React.useContext(DialogPointerDismissContext);
   const { mounted, transition, onExitComplete } = useModalPresence(open);
-
-  const handlePointerDownOutside = dismissOnOutsideClick
-    ? onPointerDownOutside
-    : (e: { preventDefault(): void }) => {
-        e.preventDefault();
-        onPointerDownOutside?.(e as Parameters<NonNullable<typeof onPointerDownOutside>>[0]);
-      };
-
-  const handleInteractOutside = dismissOnOutsideClick
-    ? onInteractOutside
-    : (e: { preventDefault(): void }) => {
-        e.preventDefault();
-        onInteractOutside?.(e as Parameters<NonNullable<typeof onInteractOutside>>[0]);
-      };
+  React.useEffect(() => {
+    pointerDismiss.current = dismissOnOutsideClick;
+  }, [pointerDismiss, dismissOnOutsideClick]);
 
   if (!mounted) return null;
 
   return (
-    <DialogPortal forceMount>
-      <DialogPrimitive.Overlay data-slot="dialog-overlay" asChild forceMount>
-        <motion.div
-          className={overlayClass}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: open ? 1 : 0 }}
-          transition={transition}
+    <LazyMotion features={domAnimation}>
+      <DialogPortal keepMounted>
+        <DialogPrimitive.Backdrop
+          data-slot="dialog-overlay"
+          render={
+            <m.div
+              className={overlayClass}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: open ? 1 : 0 }}
+              transition={transition}
+            />
+          }
         />
-      </DialogPrimitive.Overlay>
-      <DialogPrimitive.Content
-        data-slot="dialog-content"
-        asChild
-        forceMount
-        onPointerDownOutside={handlePointerDownOutside}
-        onInteractOutside={handleInteractOutside}
-        {...props}
-      >
-        <motion.div
-          className={cn(dialogPanelClass, panelPlacement(position), dialogSizes[size], className)}
-          {...panelMotion(open, position)}
-          transition={transition}
-          onAnimationComplete={onExitComplete}
+        <DialogPrimitive.Popup
+          data-slot="dialog-content"
+          {...props}
+          render={
+            <m.div
+              className={cn(
+                dialogPanelClass,
+                panelPlacement(position),
+                dialogSizes[size],
+                className,
+              )}
+              {...panelMotion(open, position)}
+              transition={transition}
+              onAnimationComplete={onExitComplete}
+            />
+          }
         >
           {children}
           {showCloseButton && (
-            <DialogPrimitive.Close data-slot="dialog-close" asChild>
-              <Button variant="ghost" className="absolute top-4 right-4" size="icon-sm">
-                <XIcon />
-                <span className="sr-only">Close</span>
-              </Button>
+            <DialogPrimitive.Close
+              data-slot="dialog-close"
+              render={<Button variant="ghost" className="absolute top-4 right-4" size="icon-sm" />}
+            >
+              <XIcon />
+              <span className="sr-only">Close</span>
             </DialogPrimitive.Close>
           )}
-        </motion.div>
-      </DialogPrimitive.Content>
-    </DialogPortal>
+        </DialogPrimitive.Popup>
+      </DialogPortal>
+    </LazyMotion>
   );
 }
 
@@ -223,23 +236,32 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 
 function DialogFooter({
   className,
+  start,
   showCloseButton = false,
   children,
   ...props
 }: React.ComponentProps<"div"> & {
+  /** Secondary actions pinned to the footer's left edge (stacked last on phones), e.g. Delete. */
+  start?: React.ReactNode;
   showCloseButton?: boolean;
 }) {
   return (
     <div
       data-slot="dialog-footer"
-      className={cn("flex shrink-0 flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)}
+      className={cn(
+        "flex shrink-0 flex-col-reverse gap-2 max-sm:*:w-full sm:flex-row sm:items-center sm:justify-end",
+        className,
+      )}
       {...props}
     >
+      {start && (
+        <div className="flex flex-col gap-2 max-sm:*:w-full sm:mr-auto sm:flex-row sm:items-center">
+          {start}
+        </div>
+      )}
       {children}
       {showCloseButton && (
-        <DialogPrimitive.Close asChild>
-          <Button variant="outline">Close</Button>
-        </DialogPrimitive.Close>
+        <DialogPrimitive.Close render={<Button variant="outline" />}>Close</DialogPrimitive.Close>
       )}
     </div>
   );

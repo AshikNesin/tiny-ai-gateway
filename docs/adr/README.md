@@ -38,7 +38,7 @@ Rules:
 | [0021](0021-config-in-sqlite.md) | Providers, models and routes live in SQLite and are edited on the admin page | Accepted |
 | [0022](0022-provider-keys-at-rest.md) | Provider keys: environment references, or pasted and stored encrypted | Accepted |
 | [0023](0023-errors-that-name-the-fix.md) | A provider refusing the gateway's key is a 502, and errors name the fix | Accepted |
-| [0024](0024-react-admin-ui.md) | The admin UI is a React app built like release-hub's, embedded in the binary | Accepted |
+| [0024](0024-react-admin-ui.md) | The admin UI is a React app built like release-hub's, embedded in the binary | Accepted (amended by 0049) |
 | [0025](0025-master-key-required.md) | The gateway does not start without `TINY_AIGW_SECRET_KEY` | Accepted (amends 0022) |
 | [0026](0026-one-port-admin-under-prefix.md) | One port; the admin side lives under `/admin/` | Accepted (supersedes 0014) |
 | [0027](0027-prices-from-models-dev.md) | Price a request from the provider's reported cost, then config, then models.dev | Accepted |
@@ -65,4 +65,5 @@ answers to the PRD's open questions on 2026-12-06.
 | [0045](0045-keyless-tailnet-caller.md) | The tailnet's own machines may call without a key, as the caller "Tailnet" | Accepted |
 | [0046](0046-app-name-header.md) | Clients may name themselves with X-App-Name | Accepted |
 | [0047](0047-remove-the-playground.md) | Remove the playground | Accepted (supersedes 0035) |
-| [0048](0048-four-packages.md) | Four packages: llm, store, gateway, tailnet | Accepted (amends 0037) |
+| [0048](0048-four-packages.md) | Four packages: llm, store, gateway, tailnet | Accepted (amends 0037; amended by 0049) |
+| [0049](0049-adopt-groot-go.md) | Take the groot UI and the SPA handler from groot-go, kept in step by its sync tool | Accepted (amends 0024 and 0048) |

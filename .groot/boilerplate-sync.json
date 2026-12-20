@@ -1,0 +1,16 @@
+{
+  "boilerplate": {
+    "name": "groot-go",
+    "repo": "https://github.com/AshikNesin/groot-go",
+    "module": "github.com/ashiknesin/groot-go"
+  },
+  "last_sync": {
+    "version": "0.1.0",
+    "commit": "0cda13144d0e45c6e0c7fea8724f70026946eec4",
+    "date": "2026-12-20T20:50:24Z"
+  },
+  "additional_exclusions": [
+    "web/vendor/groot/shell/src/store/auth.ts",
+    "web/vendor/groot/shell/src/pages/settings/sections.tsx"
+  ]
+}

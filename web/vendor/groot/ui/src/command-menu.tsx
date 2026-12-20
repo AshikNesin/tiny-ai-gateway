@@ -21,7 +21,8 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import { animate, motion, useReducedMotion } from "motion/react";
+import { LazyMotion, animate, domAnimation, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import { cn } from "./lib/utils";
 import { spring } from "../vendor/fluid/lib/springs";
 import { useIcons, type IconComponent } from "../vendor/fluid/lib/icon-context";
@@ -140,8 +141,14 @@ export function defaultCommandMenuFilter(item: CommandMenuItemData, query: strin
   return words.every((word) => haystack.includes(word));
 }
 
+/** The section that leads while typing: rows whose label starts with the
+ *  query, so typing a name and pressing Enter opens that name. */
+const BEST_MATCHES_LABEL = "Best matches";
+
 /** Groups the visible rows into sections, suggestions first while the query
- *  is empty. Exported for the unit test. */
+ *  is empty. With a query, rows whose label starts with it lead under
+ *  "Best matches", in their groups' order, when other rows match less well.
+ *  Exported for the unit test. */
 export function sectionRows(
   visible: readonly CommandMenuItemData[],
   suggestions: readonly string[] | undefined,
@@ -170,8 +177,23 @@ export function sectionRows(
       if (item) push(suggestionsLabel, "suggestions", item);
     }
   }
+  const typed = query.trim().toLowerCase();
+  const leads = new Set(
+    typed === ""
+      ? []
+      : visible
+          .filter((item) => item.label.toLowerCase().startsWith(typed))
+          .map((item) => item.value),
+  );
+  if (leads.size > 0 && leads.size < visible.length) {
+    for (const item of visible) {
+      if (leads.has(item.value)) push(BEST_MATCHES_LABEL, "best-matches", item);
+    }
+  } else {
+    leads.clear();
+  }
   for (const item of visible) {
-    if (suggested.has(item.value)) continue;
+    if (suggested.has(item.value) || leads.has(item.value)) continue;
     push(item.group ?? null, item.group ? `group:${item.group}` : "ungrouped", item);
   }
   for (const section of sections) {
@@ -525,27 +547,29 @@ const CommandMenu = forwardRef<HTMLDivElement, CommandMenuProps>(
     }, []);
 
     const root = (
-      <CommandMenuContext.Provider value={ctx}>
-        <CommandMenuFillContext.Provider value={fill}>
-          <div
-            ref={ref}
-            data-slot="command-menu"
-            className={cn("relative w-full max-h-[inherit] overflow-hidden", className)}
-            {...props}
-          >
-            <motion.div
-              className="max-h-[inherit] overflow-hidden"
-              initial={false}
-              animate={height === null ? {} : { height }}
-              transition={reduceMotion ? { duration: 0 } : spring.moderate}
+      <LazyMotion features={domAnimation}>
+        <CommandMenuContext.Provider value={ctx}>
+          <CommandMenuFillContext.Provider value={fill}>
+            <div
+              ref={ref}
+              data-slot="command-menu"
+              className={cn("relative w-full max-h-[inherit] overflow-hidden", className)}
+              {...props}
             >
-              <div ref={columnRef} className="flex max-h-[inherit] min-h-0 flex-col">
-                {children}
-              </div>
-            </motion.div>
-          </div>
-        </CommandMenuFillContext.Provider>
-      </CommandMenuContext.Provider>
+              <m.div
+                className="max-h-[inherit] overflow-hidden"
+                initial={false}
+                animate={height === null ? {} : { height }}
+                transition={reduceMotion ? { duration: 0 } : spring.moderate}
+              >
+                <div ref={columnRef} className="flex max-h-[inherit] min-h-0 flex-col">
+                  {children}
+                </div>
+              </m.div>
+            </div>
+          </CommandMenuFillContext.Provider>
+        </CommandMenuContext.Provider>
+      </LazyMotion>
     );
 
     return size ? <SizeProvider size={size}>{root}</SizeProvider> : root;
@@ -1039,6 +1063,28 @@ export interface CommandMenuItemProps extends Omit<HTMLAttributes<HTMLDivElement
   onSelect?: () => void;
 }
 
+/** Row data from the root, with any prop set on the item winning. */
+function resolveCommandMenuItem(
+  data: CommandMenuItemData | undefined,
+  value: string,
+  label: string | undefined,
+  description: string | undefined,
+  icon: IconComponent | undefined,
+  shortcut: string | undefined,
+  disabled: boolean | undefined,
+  onSelect: (() => void) | undefined,
+): CommandMenuItemData {
+  return {
+    ...(data ?? { value, label: value }),
+    ...(label !== undefined && { label }),
+    ...(description !== undefined && { description }),
+    ...(icon !== undefined && { icon }),
+    ...(shortcut !== undefined && { shortcut }),
+    ...(disabled !== undefined && { disabled }),
+    ...(onSelect !== undefined && { onSelect }),
+  };
+}
+
 // Memoized: the list re-renders as the fill travels, and a row whose props
 // did not change (the default row has only `value`) must not follow it.
 const CommandMenuItem = memo(
@@ -1071,16 +1117,16 @@ const CommandMenuItem = memo(
         () => false,
       );
 
-      const data = itemsByValue.get(value);
-      const item: CommandMenuItemData = {
-        ...(data ?? { value, label: value }),
-        ...(label !== undefined && { label }),
-        ...(description !== undefined && { description }),
-        ...(icon !== undefined && { icon }),
-        ...(shortcut !== undefined && { shortcut }),
-        ...(disabled !== undefined && { disabled }),
-        ...(onSelect !== undefined && { onSelect }),
-      };
+      const item = resolveCommandMenuItem(
+        itemsByValue.get(value),
+        value,
+        label,
+        description,
+        icon,
+        shortcut,
+        disabled,
+        onSelect,
+      );
       const Icon = item.icon;
 
       useRegisterFluidHoverItem(registerItem, index, internalRef);

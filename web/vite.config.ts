@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
+import { grootAliases } from "./vite.groot";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const outDir = path.resolve(root, "dist");
@@ -26,12 +27,9 @@ export default defineConfig({
   base: "/admin/",
   plugins: [react(), tailwindcss(), keepGitkeep()],
   resolve: {
-    // Same aliases as groot, pointed at the vendored copies (scripts/sync-groot.sh).
-    alias: [
-      { find: "@groot/ui", replacement: path.resolve(root, "vendor/groot/ui/src") },
-      { find: "@groot/shell", replacement: path.resolve(root, "vendor/groot/shell/src") },
-      { find: "@", replacement: path.resolve(root, "src") },
-    ],
+    // Same aliases as groot, pointed at the vendored copies (vite.groot.ts,
+    // synced from groot-go).
+    alias: grootAliases(root),
   },
   build: {
     outDir,
@@ -55,6 +53,8 @@ export default defineConfig({
     port: 5173,
     // Everything that is not the SPA goes to Go. changeOrigin stays false so
     // the Go side sees the browser's Host (localhost) and its loopback check passes.
+    // Not groot-go's GO_ROUTES: the gateway's admin API and metrics live
+    // under /admin (ADR-0026).
     proxy: Object.fromEntries(
       ["/admin/api", "/admin/metrics", "/health"].map((p) => [p, { target: backend }]),
     ),

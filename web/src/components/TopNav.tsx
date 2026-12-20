@@ -92,14 +92,16 @@ function PageMenu({ items, pathname }: { items: NavDestination[]; pathname: stri
   const current = items.find((i) => isNavActive(pathname, i.to));
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className="inline-flex h-8 items-center gap-1 rounded-xl bg-muted px-3 text-sm font-medium outline-none focus-visible:ring-1 focus-visible:ring-ring lg:hidden"
-        >
-          {current?.label ?? "Menu"}
-          <ChevronDown className="size-3.5 text-muted-foreground" />
-        </button>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            className="inline-flex h-8 items-center gap-1 rounded-xl bg-muted px-3 text-sm font-medium outline-none focus-visible:ring-1 focus-visible:ring-ring lg:hidden"
+          />
+        }
+      >
+        {current?.label ?? "Menu"}
+        <ChevronDown className="size-3.5 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={8} className="w-56">
         {items.map(({ to, label, icon: Icon }) => (
@@ -129,23 +131,22 @@ function AccountMenu() {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button type="button" aria-label="Account" title={name} className={cn(ICON_BTN, "ml-1")}>
-          <span className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
-            {name[0]?.toUpperCase()}
-          </span>
-        </button>
+      <DropdownMenuTrigger
+        render={<button type="button" aria-label="Account" title={name} className={cn(ICON_BTN, "ml-1")} />}
+      >
+        <span className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
+          {name[0]?.toUpperCase()}
+        </span>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
         sideOffset={8}
         className="w-56"
-        onCloseAutoFocus={(event) => {
+        finalFocus={() => {
           // The palette takes focus; handing it back to the trigger would pull it out of the dialog.
-          if (openingPalette.current) {
-            openingPalette.current = false;
-            event.preventDefault();
-          }
+          if (!openingPalette.current) return true;
+          openingPalette.current = false;
+          return false;
         }}
       >
         <DropdownMenuItem

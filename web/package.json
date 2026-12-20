@@ -6,20 +6,27 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "preview": "vite preview",
-    "sync:groot": "bash scripts/sync-groot.sh"
+    "preview": "vite preview"
   },
   "packageManager": "pnpm@10.32.1",
   "dependencies": {
+    "@base-ui/react": "1.9.0",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.15",
     "@fontsource-variable/inter": "^5.3.0",
     "@hookform/resolvers": "^7.0.6",
+    "@simplewebauthn/browser": "^14.2.0",
     "@tanstack/react-query": "^5.107.1",
+    "@uiw/react-codemirror": "^4.25.14",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
+    "console-feed": "^3.8.0",
     "dayjs": "^1.11.23",
     "lucide-react": "^1.72.0",
     "motion": "^14.13.0",
+    "nuqs": "^2.10.3",
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -36,10 +43,11 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "drizzle-orm": "^0.45.4",
     "shadcn": "^4.23.0",
     "tailwindcss": "^4.3.5",
     "tw-animate-css": "^1.4.0",
-    "typescript": "^5.9.3",
+    "typescript": "^7.1.2",
     "vite": "^8.3.8"
   }
 }

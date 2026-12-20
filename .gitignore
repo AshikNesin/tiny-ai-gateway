@@ -17,3 +17,6 @@ web/dist/*
 
 # pi extension: dev dependencies for its tests and typecheck
 integrations/pi/node_modules/
+
+# groot-go sync: the dry-run report (`make groot-check`)
+.groot/sync-report.json
