@@ -193,7 +193,7 @@ const (
 
 	bpA1 = `package a
 
-import "github.com/ashiknesin/groot-go/kit/b"
+import "github.com/ashiknesin/groot-go/groot/b"
 
 // top
 
@@ -220,16 +220,16 @@ func B() string {
 
 func boilerplateFiles() map[string]string {
 	return map[string]string{
-		"go.mod":         bpGoMod,
-		"kit/a/a.go":     bpA1,
-		"kit/b/b.go":     bpB1,
-		"kit/old/old.go": bpOld,
-		".groot/VERSION": "0.1.0\n",
-		".groot/tool.go": "package main\n\nconst self = \"github.com/ashiknesin/groot-go\"\n",
-		"CHANGELOG.md":   bpChangelog1,
-		"groot.mk":       "# groot.mk\n",
-		"app/x.go":       "package app\n",
-		"README.md":      "# groot-go\n",
+		"go.mod":           bpGoMod,
+		"groot/a/a.go":     bpA1,
+		"groot/b/b.go":     bpB1,
+		"groot/old/old.go": bpOld,
+		".groot/VERSION":   "0.1.0\n",
+		".groot/tool.go":   "package main\n\nconst self = \"github.com/ashiknesin/groot-go\"\n",
+		"CHANGELOG.md":     bpChangelog1,
+		"groot.mk":         "# groot.mk\n",
+		"app/x.go":         "package app\n",
+		"README.md":        "# groot-go\n",
 	}
 }
 

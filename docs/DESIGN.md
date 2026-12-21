@@ -1019,7 +1019,7 @@ tiny-ai-gateway/
                        config.go, config_rows.go, config_store.go, snapshot.go, catalog.go, resolve.go,
                        state.go (the live snapshot, Change, reload), secret.go, sealed.go (provider keys),
                        keys.go, keys_create.go (virtual keys), tailnet.go (keyless access, WhoIs cache),
-                       admin.go, adminconfig.go (admin API), spa.go (serves the UI with kit/spa), pool.go (HTTP clients)
+                       admin.go, adminconfig.go (admin API), spa.go (serves the UI with groot/core/spa), pool.go (HTTP clients)
     tailnet/           the tsnet node: start, stop, status, WhoIs
     pricing/           models.dev list prices and model facts: built-in models.json, lookup, optional refresh
     mockllm/           the mock provider (OpenAI, Anthropic, Gemini formats)
@@ -1027,7 +1027,7 @@ tiny-ai-gateway/
     src/               pages/ (one per screen), components/, lib/api.ts (admin API + React Query hooks)
     vendor/groot/      the groot UI kit and shell, synced from groot-go (make groot-sync, ADR-0049)
     embed.go           package web: go:embed of dist/, the build output
-  kit/                 groot-go's Go kit, synced; the gateway uses kit/spa only (ADR-0049)
+  groot/               groot-go's Go packages, synced; the gateway uses groot/core/spa only (ADR-0049)
   .groot/              groot-go's sync tool (go run ./.groot; make groot-*), and boilerplate-sync.json
   docs/                PRD.md, DESIGN.md, adr/, groot/ (groot-go's sync guide, synced)
   learn/               the course, the journal, the research
@@ -1057,7 +1057,7 @@ Dependencies (ADR-0013): the standard library on the request path, plus
 `modernc.org/sqlite`, `gopkg.in/yaml.v3`, the Prometheus client and, for the
 optional tailnet node, `tailscale.com/tsnet` (ADR-0044). The admin
 UI's JavaScript packages (`web/package.json`) are build-time only (ADR-0024).
-groot-go's kit (`kit/`, ADR-0049) adds no Go module: it needs only the
+groot-go's Go packages (`groot/`, ADR-0049) add no Go module: it needs only the
 standard library and `modernc.org/sqlite`.
 
 ## 16. Build plan

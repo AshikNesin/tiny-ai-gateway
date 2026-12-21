@@ -57,3 +57,5 @@ grows past what one sitting can read.
   groot-go, to serve the admin UI. `internal/store` still imports nothing
   else from this module, so it keeps its own migrations rather than
   `kit/sqlitedb` ([ADR-0049](0049-adopt-groot-go.md)).
+- 2026-12-21: groot-go 0.3.0 renamed those packages `groot/core/spa` and
+  `groot/core/sqlitedb`.

@@ -101,3 +101,9 @@ Adopt groot-go: the project carries groot-go's synced files (`kit/**`,
 `kit/sqlitedb` can replace `store.go`'s migrate; or a groot-go sync keeps
 conflicting with the two overrides, which would mean the gateway should run
 groot's auth or stop using the shell.
+
+## Later notes
+
+- 2026-12-21: groot-go 0.3.0 moved `kit/` to `groot/`, laid out like groot's
+  workspace: `kit/spa` is now `groot/core/spa` and `kit/sqlitedb` is
+  `groot/core/sqlitedb`. The decision is unchanged.

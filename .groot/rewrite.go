@@ -1,9 +1,9 @@
 package main
 
-// Module path rewriting. kit/ code imports other kit packages by the full
-// module path ("github.com/ashiknesin/groot-go/kit/api"). In a project
+// Module path rewriting. groot/ code imports other groot packages by the full
+// module path ("github.com/ashiknesin/groot-go/groot/core/api"). In a project
 // whose module is example.com/myapp that import must read
-// "example.com/myapp/kit/api". Sync rewrites every synced .go file on the
+// "example.com/myapp/groot/core/api". Sync rewrites every synced .go file on the
 // way in, upstream rewrites it back on the way out, and three-way merges
 // compare files in the project's form, so the rewrite never shows up as a
 // change.
@@ -15,7 +15,7 @@ import (
 
 // rewriteModule replaces module path from with to in a .go file's quoted
 // import paths ("from" and "from/..."). Other files are returned as they
-// are, and so is the sync tool's own source (.groot/): it imports no kit
+// are, and so is the sync tool's own source (.groot/): it imports no groot
 // package, and it names groot-go's module itself, which must stay
 // groot-go's in every project.
 func rewriteModule(path string, content []byte, from, to string) []byte {

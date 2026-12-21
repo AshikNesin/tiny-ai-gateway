@@ -4,7 +4,7 @@
 //	go run ./.groot check      dry run: what sync would change
 //	go run ./.groot sync       pull groot-go's changes (three-way merge)
 //	go run ./.groot resolve    resolve sync conflicts with an AI coding agent
-//	go run ./.groot upstream   send the project's kit changes back as a pull request
+//	go run ./.groot upstream   send the project's groot/ changes back as a pull request
 //	go run ./.groot version    the groot-go version last synced
 //
 // And from a groot-go checkout:
@@ -38,7 +38,7 @@ const usage = `usage: go run ./.groot <command> [flags]
   check      dry run: what sync would change (writes .groot/sync-report.json)
   sync       pull groot-go's changes into this project
   resolve    resolve sync conflicts with an AI coding agent
-  upstream   send this project's kit changes back to groot-go as a pull request
+  upstream   send this project's groot/ changes back to groot-go as a pull request
   version    print the groot-go version this project last synced
   adopt      (from a groot-go checkout) set up an existing project for sync
   init       (in a fresh groot-go clone) turn it into a new project

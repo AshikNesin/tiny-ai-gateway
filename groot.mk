@@ -50,7 +50,7 @@ groot-sync: ## pull groot-go updates (3-way merge; conflicts get markers)
 groot-resolve: ## resolve sync conflicts with an AI coding agent
 	$(GROOT) resolve
 
-groot-upstream: ## send your kit fixes back to groot-go as a pull request
+groot-upstream: ## send your groot/ fixes back to groot-go as a pull request
 	$(GROOT) upstream
 
 groot-version: ## the groot-go version this project last synced

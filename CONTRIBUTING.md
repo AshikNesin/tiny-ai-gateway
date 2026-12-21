@@ -63,7 +63,7 @@ runs through `call.go` (one request's lifecycle: auth, limits, logging) and
 | Keyless calls from the tailnet | `internal/gateway/tailnet.go`, `internal/tailnet/node.go` |
 | The admin API | `internal/gateway/admin.go`, `adminconfig.go`, `tailnet.go` |
 | The admin UI | `web/src/` (`pages/`, `lib/api.ts`) |
-| The vendored groot UI, the Go kit, `groot.mk` | Not here: they are synced from groot-go (`make groot-sync`; send fixes back with `make groot-upstream`; [docs/groot/sync.md](docs/groot/sync.md), ADR-0049) |
+| The vendored groot UI, groot-go's `groot/` packages, `groot.mk` | Not here: they are synced from groot-go (`make groot-sync`; send fixes back with `make groot-upstream`; [docs/groot/sync.md](docs/groot/sync.md), ADR-0049) |
 | CLI commands and flags | `cmd/tiny-ai-gateway/main.go` (wiring only) |
 | Database tables | `internal/store/migrations/NNN-name.sql` (add a new file; never edit an old one) |
 

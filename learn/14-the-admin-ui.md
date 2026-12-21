@@ -403,15 +403,15 @@ the last sync, recorded in `.groot/boilerplate-sync.json`), ours (the file
 here now) and theirs (groot-go's file now). A line changed only in theirs is
 taken; a line changed only in ours is kept; a line changed in both is a
 conflict, written with `<<<<<<<` markers for a person to settle. groot-go
-is the owner's Go twin of groot: it carries the same vendored UI, a small
-Go kit (`kit/`) and the tool that does this merge (`.groot/`).
+is the owner's Go twin of groot: it carries the same vendored UI, groot's
+packages in Go (`groot/`) and the tool that does this merge (`.groot/`).
 
 A worked example. The last sync recorded groot-go commit `0cda131`. Later,
 groot-go changes `ui/src/button.tsx` to fix a focus ring, and nobody here
 touched that file. `make groot-sync` finds base = ours, so it takes theirs:
 the fix arrives. Had someone here changed the same lines, the file would
 come back with markers and be listed in `.groot/needs-review/manifest.json`.
-The other direction: fix a bug in `kit/spa/spa.go` here, and
+The other direction: fix a bug in `groot/core/spa/spa.go` here, and
 `make groot-upstream` opens a pull request on groot-go with just that file.
 
 Two files are the gateway's own on purpose: `shell/src/store/auth.ts`
@@ -423,10 +423,10 @@ typecheck says so, and the override grows to match: that is how
 `isAdmin`, `setup` and `loginWithPasskey` got there (the last two only
 refuse, because the gateway never shows groot's sign-in pages).
 
-The Go side uses one kit package: `kit/spa`, the handler described in
+The Go side uses one groot-go package: `groot/core/spa`, the handler described in
 "Embedding the build in the binary", given the gateway's own CSP. The store
 keeps its own migrations, because `internal/store` may not import anything
-else from this module (ADR-0048), and the kit is part of the module.
+else from this module (ADR-0048), and `groot/` is part of the module.
 
 ## A worked example
 
@@ -460,11 +460,11 @@ Reloading the Keys page:
   (`make groot-sync`, `docs/groot/sync.md`). Do not edit it, except the two
   overrides listed in `.groot/boilerplate-sync.json`.
   `shell/src/store/auth.ts` is the admin-token store.
-- `kit/`, `.groot/`, `groot.mk`: groot-go's Go kit, its sync tool and the
+- `groot/`, `.groot/`, `groot.mk`: groot-go's Go packages, its sync tool and the
   make targets they share (ADR-0049).
 - `web/embed.go`: `go:embed all:dist`.
 - `internal/gateway/spa.go`: the gateway's CSP and "not built" page,
-  handed to `kit/spa`, which holds the handler described above;
+  handed to `groot/core/spa`, which holds the handler described above;
   `internal/gateway/spa_test.go` checks each case.
 - `internal/gateway/admin.go`: `guarded` decides which paths need the token.
 - `web/src/pages/settings/GatewaySettings.tsx` (`TailnetPage`) and

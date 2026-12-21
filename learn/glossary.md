@@ -64,7 +64,7 @@ appears in a chapter.
 | go:embed | A Go directive that copies files into the binary at compile time | 14 |
 | Golden file | A stored expected output that a test compares against exactly | 13 |
 | Goroutine | A lightweight thread managed by the Go runtime | 01 |
-| groot-go | The owner's Go boilerplate: groot's React UI vendored, a Go kit (`kit/`) and a sync tool (`.groot/`); this project pulls its changes with `make groot-sync` (ADR-0049) | 14 |
+| groot-go | The owner's Go boilerplate: groot's React UI vendored, groot's packages in Go (`groot/`) and a sync tool (`.groot/`); this project pulls its changes with `make groot-sync` (ADR-0049) | 14 |
 | gzip | A standard compression format (DEFLATE) in Go's standard library; stored bodies use it | 10 |
 | Half-open | The breaker state after its open period: one probe request is let through to test the deployment; here, the first request after a pause | 07 |
 | Hash | A one-way fingerprint of some bytes | 06 |

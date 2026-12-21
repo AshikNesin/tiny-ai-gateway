@@ -179,6 +179,11 @@ func prepare(root, from, ref string, log io.Writer) (*state, error) {
 		return nil, fmt.Errorf("last sync commit %s is not reachable in %s: fetch its full history (git fetch --unshallow), or correct last_sync.commit in %s",
 			cfg.LastSync.Commit, s.src.dir, configPath)
 	}
+	for _, c := range []string{s.baseCommit, s.targetCommit} {
+		if src, err := git(s.src.dir, "show", c+":.groot/patterns.go"); err == nil {
+			s.cls.AddSynced(syncedPatternsIn([]byte(src))...)
+		}
+	}
 	if s.base, err = s.boilerplateTree(s.baseCommit); err != nil {
 		return nil, err
 	}

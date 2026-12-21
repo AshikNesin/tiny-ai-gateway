@@ -2,7 +2,7 @@ package gateway
 
 // The admin UI is a single-page app (ADR-0024): one index.html and a folder
 // of JavaScript and CSS, built from web/ and embedded into the binary. The
-// handler that serves it comes from groot-go's kit (kit/spa, ADR-0049): real
+// handler that serves it comes from groot-go (groot/core/spa, ADR-0049): real
 // files as they are, any other path index.html, so the browser's own routes
 // (/keys, /settings/limits) survive a reload. This file keeps what is the
 // gateway's own: the page shown when the UI is not built, and the CSP.
@@ -11,7 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 
-	"github.com/ashiknesin/tiny-ai-gateway/kit/spa"
+	"github.com/ashiknesin/tiny-ai-gateway/groot/core/spa"
 )
 
 const uiNotBuilt = `<!doctype html><meta charset="utf-8"><title>tiny-ai-gateway</title>

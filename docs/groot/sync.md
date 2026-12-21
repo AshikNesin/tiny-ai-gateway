@@ -3,7 +3,7 @@
 Every project built on groot-go carries the sync tool in `.groot/` (a
 stdlib-only Go program, run as `go run ./.groot <command>` or through the
 `groot-*` make targets in `groot.mk`). It pulls groot-go's changes into the
-project, and sends the project's kit fixes back to groot-go.
+project, and sends the project's groot/ fixes back to groot-go.
 
 ## What is synced
 
@@ -11,7 +11,7 @@ project, and sends the project's kit fixes back to groot-go.
 
 | Synced (groot-go owns)                | App-owned (never touched)          |
 | ------------------------------------- | ---------------------------------- |
-| `kit/**` — the Go kit                 | `app/**`, `cmd/**`                 |
+| `groot/**` — groot's packages in Go     | `app/**`, `cmd/**`                 |
 | `.groot/**` — this tool               | `web/src/**`, `web/index.html`     |
 | `web/vendor/groot/**` — groot's UI    | `Makefile`, `Dockerfile`, `README.md` |
 | `web/embed.go`, `web/tsconfig.groot.json`, `web/vite.groot.ts` (aliases for the vendored UI), `groot.mk` | `go.mod`/`go.sum`, `web/package.json` (merged, see below) |
@@ -37,7 +37,7 @@ project's module on the way in, and `upstream` rewrites them back.
 | `make groot-sync`                    | Three-way merge from the last synced commit; conflicts get diff3 markers |
 | `go run ./.groot sync -skip-conflicts` | Clean changes only; conflicts are recorded for later (CI uses this)    |
 | `make groot-resolve`                 | Hands each conflict to a coding agent (`pi`, or `$GROOT_RESOLVE_CMD`), checks the result has no markers and that `go build ./...` passes |
-| `make groot-upstream`                | Opens a pull request on groot-go with the kit files you changed          |
+| `make groot-upstream`                | Opens a pull request on groot-go with the groot/ files you changed          |
 | `make groot-version`                 | The groot-go version and commit this project is on                       |
 
 Sync reads groot-go from `-from <dir>` or `$GROOT_GO_DIR`, else

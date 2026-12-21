@@ -1492,3 +1492,21 @@ migrations). ADR-0024 and ADR-0048 are marked amended.
 `!internal/gateway/testdata/v1.db` line in `.gitignore`, then the file).
 
 **Next:** commit the v1 fixture; run `make groot-check` now and then.
+
+## 2026-12-21: groot-go 0.3.0, kit/ is now groot/
+
+**Asked:** groot-go renamed `kit/` to `groot/`, laid out like groot's npm
+workspace (`groot/core/*` is `@groot/core/*`, plus `groot/jobs` and
+`groot/ai`); take that release.
+
+**Done:**
+- `make groot-sync` to 0.3.0, run twice as groot-go's CHANGELOG says: the
+  0.2 sync tool deleted `kit/` but did not know `groot/`; the second run,
+  with the new tool, added it.
+- `internal/gateway/spa.go` imports `groot/core/spa`. AGENTS.md, DESIGN.md,
+  CONTRIBUTING.md, the glossary and chapter 14 name the new paths; ADR-0048
+  and ADR-0049 have a dated note.
+
+**Learned:** a sync runs the project's copy of the tool, so a release that
+moves synced paths needs the target's lists; from 0.3.0 the tool reads them
+from groot-go at both commits.

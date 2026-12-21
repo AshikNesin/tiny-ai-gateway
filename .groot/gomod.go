@@ -1,6 +1,6 @@
 package main
 
-// go.mod is the project's own file, but kit/ code needs groot-go's
+// go.mod is the project's own file, but groot/ code needs groot-go's
 // dependencies and Go version. Sync raises the project to them: the go
 // directive and each direct requirement of groot-go's go.mod, when the
 // project has an older version or none. It never lowers a version or

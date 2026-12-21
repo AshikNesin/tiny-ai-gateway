@@ -33,7 +33,7 @@ func TestResolveWithAgent(t *testing.T) {
 	// The agent answers in a markdown fence, which resolve strips.
 	calls, prompt := fakeAgent(t, "printf '```go\\npackage b\\n\\nfunc B() string {\\n\\treturn \"bx2\"\\n}\\n```\\n'\n")
 
-	if out := mustRun(t, "resolve", "-project", proj, "-dry-run"); !strings.Contains(out, "1 conflict(s):\n  kit/b/b.go (conflict)\n") {
+	if out := mustRun(t, "resolve", "-project", proj, "-dry-run"); !strings.Contains(out, "1 conflict(s):\n  groot/b/b.go (conflict)\n") {
 		t.Errorf("dry run:\n%s", out)
 	}
 	if _, err := os.Stat(calls); err == nil {
@@ -41,8 +41,8 @@ func TestResolveWithAgent(t *testing.T) {
 	}
 
 	out := mustRun(t, "resolve", "-project", proj)
-	if got := readT(t, proj, "kit/b/b.go"); got != "package b\n\nfunc B() string {\n\treturn \"bx2\"\n}\n" {
-		t.Errorf("kit/b/b.go = %q", got)
+	if got := readT(t, proj, "groot/b/b.go"); got != "package b\n\nfunc B() string {\n\treturn \"bx2\"\n}\n" {
+		t.Errorf("groot/b/b.go = %q", got)
 	}
 	if exists(proj, manifestPath) {
 		t.Errorf("manifest entry not removed: %+v", loadManifestT(t, proj))
@@ -54,7 +54,7 @@ func TestResolveWithAgent(t *testing.T) {
 		t.Errorf("agent calls %q, want one", got)
 	}
 	p := readT(t, filepath.Dir(prompt), "prompt")
-	if !strings.Contains(p, "Resolve the conflicts in kit/b/b.go.") || !strings.HasSuffix(p, "--- FILE ---\n"+bMarkers) {
+	if !strings.Contains(p, "Resolve the conflicts in groot/b/b.go.") || !strings.HasSuffix(p, "--- FILE ---\n"+bMarkers) {
 		t.Errorf("prompt:\n%s", p)
 	}
 
@@ -70,16 +70,16 @@ func TestResolveRejectsAnAnswerWithMarkers(t *testing.T) {
 
 	out, err := runT(t, "resolve", "-project", proj, "-no-verify")
 	if err == nil || !strings.Contains(err.Error(), "1 conflict(s) not resolved") ||
-		!strings.Contains(err.Error(), "kit/b/b.go: the agent did not produce a valid merge (Your previous answer still contained conflict markers.") {
+		!strings.Contains(err.Error(), "groot/b/b.go: the agent did not produce a valid merge (Your previous answer still contained conflict markers.") {
 		t.Fatalf("err = %v\n%s", err, out)
 	}
 	if got := readT(t, filepath.Dir(calls), "calls"); got != "call\ncall\n" {
 		t.Errorf("agent calls %q, want two (one retry)", got)
 	}
-	if got := readT(t, proj, "kit/b/b.go"); got != bMarkers {
-		t.Errorf("kit/b/b.go changed:\n%s", got)
+	if got := readT(t, proj, "groot/b/b.go"); got != bMarkers {
+		t.Errorf("groot/b/b.go changed:\n%s", got)
 	}
-	want := ManifestEntry{Path: "kit/b/b.go", Kind: KindConflict, BaseCommit: c1, TargetCommit: c2, Markers: true}
+	want := ManifestEntry{Path: "groot/b/b.go", Kind: KindConflict, BaseCommit: c1, TargetCommit: c2, Markers: true}
 	if m := loadManifestT(t, proj); len(m.Files) != 1 || m.Files[0] != want {
 		t.Errorf("manifest = %+v", m.Files)
 	}
@@ -97,8 +97,8 @@ func TestResolveSkippedConflict(t *testing.T) {
 	if got := readT(t, filepath.Dir(prompt), "prompt"); !strings.HasSuffix(got, "--- FILE ---\n"+bMarkers) {
 		t.Errorf("prompt:\n%s", got)
 	}
-	if got := readT(t, proj, "kit/b/b.go"); got != "package b\n\nfunc B() string {\n\treturn \"bx2\"\n}\n" {
-		t.Errorf("kit/b/b.go = %q", got)
+	if got := readT(t, proj, "groot/b/b.go"); got != "package b\n\nfunc B() string {\n\treturn \"bx2\"\n}\n" {
+		t.Errorf("groot/b/b.go = %q", got)
 	}
 	if exists(proj, manifestPath) {
 		t.Error("manifest entry not removed")
@@ -120,20 +120,20 @@ func TestUpstream(t *testing.T) {
 		t.Fatal(err)
 	}
 	extra := "func Extra() string { return b.B() + \"!\" }\n"
-	writeFiles(t, proj, map[string]string{"kit/a/a.go": readT(t, proj, "kit/a/a.go") + extra})
-	commitAll(t, proj, "a kit fix")
+	writeFiles(t, proj, map[string]string{"groot/a/a.go": readT(t, proj, "groot/a/a.go") + extra})
+	commitAll(t, proj, "a groot/ fix")
 
 	// groot-go changes another file meanwhile; upstream must keep it.
-	writeFiles(t, bp, map[string]string{"kit/b/b.go": strings.Replace(bpB1, `"b1"`, `"b2"`, 1)})
+	writeFiles(t, bp, map[string]string{"groot/b/b.go": strings.Replace(bpB1, `"b1"`, `"b2"`, 1)})
 	c2 := commitAll(t, bp, "C2")
 	gitT(t, bp, "push", "--quiet", "origin", "main")
 
 	out := mustRun(t, "upstream", "-project", proj, "-from", bp, "-dry-run")
-	if !regexp.MustCompile(`(?m)^  kit/a/a\.go +\+1 -0$`).MatchString(out) {
-		t.Errorf("dry run does not list kit/a/a.go +1 -0:\n%s", out)
+	if !regexp.MustCompile(`(?m)^  groot/a/a\.go +\+1 -0$`).MatchString(out) {
+		t.Errorf("dry run does not list groot/a/a.go +1 -0:\n%s", out)
 	}
-	if strings.Contains(out, "kit/b/b.go") {
-		t.Errorf("dry run lists kit/b/b.go, which only groot-go changed:\n%s", out)
+	if strings.Contains(out, "groot/b/b.go") {
+		t.Errorf("dry run lists groot/b/b.go, which only groot-go changed:\n%s", out)
 	}
 	if refs := gitT(t, origin, "for-each-ref", "refs/heads/upstream/"); refs != "" {
 		t.Fatalf("dry run pushed: %s", refs)
@@ -149,7 +149,7 @@ func TestUpstream(t *testing.T) {
 	}
 	wantA := `package a
 
-import "github.com/ashiknesin/groot-go/kit/b"
+import "github.com/ashiknesin/groot-go/groot/b"
 
 // top
 
@@ -162,11 +162,11 @@ func A() string { return b.B() }
 func Bottom() int { return 1 }
 func Extra() string { return b.B() + "!" }
 `
-	if got := gitT(t, origin, "show", branch+":kit/a/a.go") + "\n"; got != wantA {
-		t.Errorf("upstreamed kit/a/a.go:\n%s\nwant:\n%s", got, wantA)
+	if got := gitT(t, origin, "show", branch+":groot/a/a.go") + "\n"; got != wantA {
+		t.Errorf("upstreamed groot/a/a.go:\n%s\nwant:\n%s", got, wantA)
 	}
-	if got := gitT(t, origin, "show", branch+":kit/b/b.go"); !strings.Contains(got, `return "b2"`) {
-		t.Errorf("upstream reverted groot-go's kit/b/b.go:\n%s", got)
+	if got := gitT(t, origin, "show", branch+":groot/b/b.go"); !strings.Contains(got, `return "b2"`) {
+		t.Errorf("upstream reverted groot-go's groot/b/b.go:\n%s", got)
 	}
 	if parent := gitT(t, origin, "rev-parse", branch+"^"); parent != c2 {
 		t.Errorf("branch starts at %s, want groot-go's HEAD %s", parent, c2)
@@ -174,8 +174,8 @@ func Extra() string { return b.B() + "!" }
 	if subject := gitT(t, origin, "log", "-1", "--format=%s", branch); subject != "Upstream from proj: 1 file(s)" {
 		t.Errorf("commit subject %q", subject)
 	}
-	if files := gitT(t, origin, "diff", "--name-only", c2, branch); files != "kit/a/a.go" {
-		t.Errorf("branch changes %q, want only kit/a/a.go", files)
+	if files := gitT(t, origin, "diff", "--name-only", c2, branch); files != "groot/a/a.go" {
+		t.Errorf("branch changes %q, want only groot/a/a.go", files)
 	}
 }
 
@@ -191,7 +191,7 @@ func TestUpstreamNothing(t *testing.T) {
 func TestUpstreamListsConflicts(t *testing.T) {
 	bp, proj, _, _ := conflicted(t)
 	out := mustRun(t, "upstream", "-project", proj, "-from", bp, "-dry-run")
-	if !strings.Contains(out, "Changed on both sides: run `go run ./.groot sync`, resolve, then upstream again (1):\n  kit/b/b.go\n") {
+	if !strings.Contains(out, "Changed on both sides: run `go run ./.groot sync`, resolve, then upstream again (1):\n  groot/b/b.go\n") {
 		t.Errorf("output:\n%s", out)
 	}
 }
@@ -220,9 +220,9 @@ func TestInit(t *testing.T) {
 		"Makefile":           "APP := newapp\ninclude groot.mk\n",
 		"Dockerfile":         "RUN go build -o /app ./cmd/newapp\n",
 		"web/src/lib/app.ts": "export const APP_NAME = \"newapp\";\n",
-		"kit/b/b.go":         bpB1,
+		"groot/b/b.go":       bpB1,
 		".groot/tool.go":     "package main\n\nconst self = \"github.com/ashiknesin/groot-go\"\n",
-		"kit/a/a.go":         strings.Replace(bpA1, "github.com/ashiknesin/groot-go/kit/b", "example.com/new/kit/b", 1),
+		"groot/a/a.go":       strings.Replace(bpA1, "github.com/ashiknesin/groot-go/groot/b", "example.com/new/groot/b", 1),
 	}
 	for p, w := range want {
 		if got := readT(t, clone, p); got != w {
@@ -255,14 +255,14 @@ func TestInit(t *testing.T) {
 	}
 
 	// The new project syncs from the commit it was created from.
-	writeFiles(t, fixture, map[string]string{"kit/b/b.go": strings.Replace(bpB1, `"b1"`, `"b2"`, 1)})
+	writeFiles(t, fixture, map[string]string{"groot/b/b.go": strings.Replace(bpB1, `"b1"`, `"b2"`, 1)})
 	commitAll(t, fixture, "C2")
 	mustRun(t, "sync", "-project", clone, "-from", fixture)
-	if got := readT(t, clone, "kit/b/b.go"); !strings.Contains(got, `return "b2"`) {
-		t.Errorf("kit/b/b.go after sync:\n%s", got)
+	if got := readT(t, clone, "groot/b/b.go"); !strings.Contains(got, `return "b2"`) {
+		t.Errorf("groot/b/b.go after sync:\n%s", got)
 	}
-	if r := loadReportT(t, clone); !equalMaps(kinds(r.Items), map[string]Kind{"kit/b/b.go": KindUpdate}) {
-		t.Errorf("items %v, want only kit/b/b.go updated", kinds(r.Items))
+	if r := loadReportT(t, clone); !equalMaps(kinds(r.Items), map[string]Kind{"groot/b/b.go": KindUpdate}) {
+		t.Errorf("items %v, want only groot/b/b.go updated", kinds(r.Items))
 	}
 }
 
@@ -301,7 +301,7 @@ func TestUpstreamDoesNotSendASkippedConflict(t *testing.T) {
 	if strings.Contains(out, "Can be upstreamed") {
 		t.Errorf("a skipped conflict offered for upstream:\n%s", out)
 	}
-	if !strings.Contains(out, "Changed on both sides: run `go run ./.groot sync`, resolve, then upstream again (1):\n  kit/b/b.go\n") {
+	if !strings.Contains(out, "Changed on both sides: run `go run ./.groot sync`, resolve, then upstream again (1):\n  groot/b/b.go\n") {
 		t.Errorf("output:\n%s", out)
 	}
 }

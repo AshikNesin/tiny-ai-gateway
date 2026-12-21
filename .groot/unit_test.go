@@ -10,27 +10,27 @@ func TestMatch(t *testing.T) {
 		pat, path string
 		want      bool
 	}{
-		{"kit/**", "kit/a/a.go", true},
-		{"kit/**", "kit/a.go", true},
-		{"kit/**", "kitchen/a.go", false},
-		{"kit/**", "web/kit/a.go", false},
+		{"groot/**", "groot/a/a.go", true},
+		{"groot/**", "groot/a.go", true},
+		{"groot/**", "grootish/a.go", false},
+		{"groot/**", "web/groot/a.go", false},
 		{"**/.env", ".env", true},
 		{"**/.env", "app/deep/.env", true},
 		{"**/.env", "app/.envrc", false},
 		{"**/.env.*", "web/.env.local", true},
 		{"**/*.pem", "certs/a/server.pem", true},
 		{"*.go", "main.go", true},
-		{"*.go", "kit/main.go", false},
-		{"kit/*/a.go", "kit/x/a.go", true},
-		{"kit/*/a.go", "kit/x/y/a.go", false},
+		{"*.go", "groot/main.go", false},
+		{"groot/*/a.go", "groot/x/a.go", true},
+		{"groot/*/a.go", "groot/x/y/a.go", false},
 		{"a?c", "abc", true},
 		{"a?c", "a/c", false},
-		{"kit", "kit/a/a.go", true}, // a directory name covers what is under it
-		{"kit", "kit", true},
-		{"kit", "kitten", false},
-		{"kit/", "kit/a.go", true},
-		{"./kit/a.go", "kit/a.go", true},
-		{"kit/a.go", "./kit/a.go", true},
+		{"groot", "groot/a/a.go", true}, // a directory name covers what is under it
+		{"groot", "groot", true},
+		{"groot", "grooter", false},
+		{"groot/", "groot/a.go", true},
+		{"./groot/a.go", "groot/a.go", true},
+		{"groot/a.go", "./groot/a.go", true},
 		{"docs/groot/**", "docs/groot/sync.md", true},
 		{"web/embed.go", "web/embed.go", true},
 		{"web/embed.go", "web/embed.go.bak", false},
@@ -44,22 +44,22 @@ func TestMatch(t *testing.T) {
 }
 
 func TestClassify(t *testing.T) {
-	c := NewClassifier([]string{"kit/legacy/**", ".groot/boilerplate-sync.json", "app/special.go"})
+	c := NewClassifier([]string{"groot/legacy/**", ".groot/boilerplate-sync.json", "app/special.go"})
 	tests := []struct {
 		path string
 		want Class
 	}{
-		{"kit/api/api.go", ClassSynced},
+		{"groot/api/api.go", ClassSynced},
 		{".groot/sync.go", ClassSynced},
 		{"groot.mk", ClassSynced},
 		{"web/vendor/groot/ui/button.tsx", ClassSynced},
 		{".github/workflows/groot-sync.yml", ClassSynced},
-		{"kit/legacy/old.go", ClassExcluded},             // exclusions override synced
+		{"groot/legacy/old.go", ClassExcluded},           // exclusions override synced
 		{".groot/boilerplate-sync.json", ClassImmutable}, // immutable wins over an exclusion
 		{".groot/sync-report.json", ClassImmutable},
 		{".groot/needs-review/manifest.json", ClassImmutable},
-		{"kit/secrets/.env", ClassImmutable}, // immutable wins over synced
-		{"kit/tls/server.key", ClassImmutable},
+		{"groot/secrets/.env", ClassImmutable}, // immutable wins over synced
+		{"groot/tls/server.key", ClassImmutable},
 		{"app/special.go", ClassExcluded},
 		{"app/server.go", ClassAppOwned},
 		{"go.mod", ClassAppOwned},
@@ -73,7 +73,7 @@ func TestClassify(t *testing.T) {
 			t.Errorf("Classify(%q) = %v, want %v", tc.path, got, tc.want)
 		}
 	}
-	if c.Synced("kit/legacy/old.go") || !c.Synced("kit/new.go") {
+	if c.Synced("groot/legacy/old.go") || !c.Synced("groot/new.go") {
 		t.Error("Synced disagrees with Classify")
 	}
 }
@@ -83,24 +83,24 @@ func TestRewriteModule(t *testing.T) {
 	tests := []struct {
 		name, path, in, want string
 	}{
-		{"import of a package", "kit/a/a.go",
-			"import \"github.com/ashiknesin/groot-go/kit/b\"\n",
-			"import \"example.com/proj/kit/b\"\n"},
-		{"the module itself", "kit/a/a.go",
+		{"import of a package", "groot/a/a.go",
+			"import \"github.com/ashiknesin/groot-go/groot/b\"\n",
+			"import \"example.com/proj/groot/b\"\n"},
+		{"the module itself", "groot/a/a.go",
 			"import x \"github.com/ashiknesin/groot-go\"\n",
 			"import x \"example.com/proj\"\n"},
-		{"grouped imports", "kit/a/a.go",
-			"import (\n\t\"fmt\"\n\t\"github.com/ashiknesin/groot-go/kit/b\"\n\tc \"github.com/ashiknesin/groot-go/kit/c\"\n)\n",
-			"import (\n\t\"fmt\"\n\t\"example.com/proj/kit/b\"\n\tc \"example.com/proj/kit/c\"\n)\n"},
-		{"a longer module with the same prefix", "kit/a/a.go",
-			"import \"github.com/ashiknesin/groot-go-other/kit/b\"\n",
-			"import \"github.com/ashiknesin/groot-go-other/kit/b\"\n"},
-		{"unquoted mention", "kit/a/a.go",
-			"// see github.com/ashiknesin/groot-go/kit/b\n",
-			"// see github.com/ashiknesin/groot-go/kit/b\n"},
+		{"grouped imports", "groot/a/a.go",
+			"import (\n\t\"fmt\"\n\t\"github.com/ashiknesin/groot-go/groot/b\"\n\tc \"github.com/ashiknesin/groot-go/groot/c\"\n)\n",
+			"import (\n\t\"fmt\"\n\t\"example.com/proj/groot/b\"\n\tc \"example.com/proj/groot/c\"\n)\n"},
+		{"a longer module with the same prefix", "groot/a/a.go",
+			"import \"github.com/ashiknesin/groot-go-other/groot/b\"\n",
+			"import \"github.com/ashiknesin/groot-go-other/groot/b\"\n"},
+		{"unquoted mention", "groot/a/a.go",
+			"// see github.com/ashiknesin/groot-go/groot/b\n",
+			"// see github.com/ashiknesin/groot-go/groot/b\n"},
 		{"not a .go file", "docs/groot/sync.md",
-			"import \"github.com/ashiknesin/groot-go/kit/b\"\n",
-			"import \"github.com/ashiknesin/groot-go/kit/b\"\n"},
+			"import \"github.com/ashiknesin/groot-go/groot/b\"\n",
+			"import \"github.com/ashiknesin/groot-go/groot/b\"\n"},
 		{"go.mod", "go.mod",
 			"module github.com/ashiknesin/groot-go\n",
 			"module github.com/ashiknesin/groot-go\n"},
@@ -118,8 +118,8 @@ func TestRewriteModule(t *testing.T) {
 		})
 	}
 	// And back again, as upstream does.
-	back := rewriteModule("kit/a/a.go", []byte("import \"example.com/proj/kit/b\"\n"), to, from)
-	if string(back) != "import \"github.com/ashiknesin/groot-go/kit/b\"\n" {
+	back := rewriteModule("groot/a/a.go", []byte("import \"example.com/proj/groot/b\"\n"), to, from)
+	if string(back) != "import \"github.com/ashiknesin/groot-go/groot/b\"\n" {
 		t.Errorf("rewrite back: %q", back)
 	}
 }
@@ -183,27 +183,27 @@ func TestDecide(t *testing.T) {
 }
 
 func TestReconcileOnlySyncedPathsAndCarriedBase(t *testing.T) {
-	base := Tree{"kit/a.go": []byte("b1\n"), "app/x.go": []byte("x1\n")}
-	theirs := Tree{"kit/a.go": []byte("b1\n"), "app/x.go": []byte("x2\n"), "kit/new.go": []byte("n\n")}
-	ours := Tree{"kit/a.go": []byte("o\n"), "app/x.go": []byte("x1\n")}
+	base := Tree{"groot/a.go": []byte("b1\n"), "app/x.go": []byte("x1\n")}
+	theirs := Tree{"groot/a.go": []byte("b1\n"), "app/x.go": []byte("x2\n"), "groot/new.go": []byte("n\n")}
+	ours := Tree{"groot/a.go": []byte("o\n"), "app/x.go": []byte("x1\n")}
 	synced := NewClassifier(nil).Synced
 
 	plan, err := Reconcile(base, theirs, ours, synced, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]Kind{"kit/a.go": KindLocalChange, "kit/new.go": KindAdd}
+	want := map[string]Kind{"groot/a.go": KindLocalChange, "groot/new.go": KindAdd}
 	if got := kinds(plan.Items); !equalMaps(got, want) {
 		t.Errorf("plan %v, want %v", got, want)
 	}
-	if got := plan.Of(KindAdd); len(got) != 1 || got[0] != "kit/new.go" || plan.Count(KindAdd) != 1 {
+	if got := plan.Of(KindAdd); len(got) != 1 || got[0] != "groot/new.go" || plan.Count(KindAdd) != 1 {
 		t.Errorf("Of/Count: %v", got)
 	}
 
-	// A carried base (an older groot-go version of kit/a.go) turns the
+	// A carried base (an older groot-go version of groot/a.go) turns the
 	// same trees into a conflict: groot-go's change is not lost.
 	carried := func(p string) ([]byte, bool, bool) {
-		if p == "kit/a.go" {
+		if p == "groot/a.go" {
 			return []byte("b0\n"), true, true
 		}
 		return nil, false, false
@@ -212,7 +212,7 @@ func TestReconcileOnlySyncedPathsAndCarriedBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = map[string]Kind{"kit/a.go": KindConflict, "kit/new.go": KindAdd}
+	want = map[string]Kind{"groot/a.go": KindConflict, "groot/new.go": KindAdd}
 	if got := kinds(plan.Items); !equalMaps(got, want) {
 		t.Errorf("plan with carried base %v, want %v", got, want)
 	}
