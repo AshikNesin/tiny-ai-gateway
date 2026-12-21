@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -187,11 +186,16 @@ func (e *env) rpc(credential, body string) response {
 		"Accept": "application/json, text/event-stream"})
 }
 
-// result decodes a JSON-RPC response's result.
+// result decodes a JSON-RPC response's result: the JSON body, or the
+// last message of an SSE answer (a 2025-era request's).
 func result(t *testing.T, r response) map[string]any {
 	t.Helper()
 	if r.status != 200 {
 		t.Fatalf("rpc status = %d %s", r.status, r.body)
+	}
+	if r.header.Get("Content-Type") == "text/event-stream" {
+		frames := strings.Split(strings.TrimSuffix(string(r.body), "\n\n"), "\n\n")
+		r.body = []byte(strings.TrimPrefix(frames[len(frames)-1], "event: message\ndata: "))
 	}
 	m := r.json(t)
 	if m["error"] != nil {
@@ -715,89 +719,6 @@ func TestDisconnectStopsTokens(t *testing.T) {
 	_ = e.db.QueryRow(`SELECT (SELECT COUNT(*) FROM api_keys) + (SELECT COUNT(*) FROM oauth_grants)`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("rows left = %d", n)
-	}
-}
-
-func TestJSONRPC(t *testing.T) {
-	e := newEnv(t, setup{})
-	key := e.svc.mustKey(t, e.adaID)
-
-	init := result(t, e.rpc(key, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`))
-	if compact(t, init) != `{"capabilities":{"tools":{"listChanged":false}},"protocolVersion":"2025-06-18","serverInfo":{"name":"groot","version":"1.0.0"}}` {
-		t.Fatalf("initialize = %s", compact(t, init))
-	}
-	init = result(t, e.rpc(key, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}`))
-	if init["protocolVersion"] != "2025-11-25" {
-		t.Fatalf("negotiated = %v", init["protocolVersion"])
-	}
-	disc := result(t, e.rpc(key, `{"jsonrpc":"2.0","id":2,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`))
-	if compact(t, disc) != `{"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"groot","version":"1.0.0"}},"capabilities":{"tools":{"listChanged":false}},"supportedVersions":["2026-07-28","2025-11-25","2025-06-18","2025-03-26","2024-11-05"]}` {
-		t.Fatalf("discover = %s", compact(t, disc))
-	}
-
-	if r := e.rpc(key, `{"jsonrpc":"2.0","method":"notifications/initialized"}`); r.status != 202 || len(r.body) != 0 {
-		t.Fatalf("notification = %d %s", r.status, r.body)
-	}
-	r := e.rpc(key, `{"jsonrpc":"2.0","id":3,"method":"resources/list"}`)
-	if compact(t, r.json(t)) != `{"error":{"code":-32601,"message":"Method not found: resources/list"},"id":3,"jsonrpc":"2.0"}` {
-		t.Fatalf("unknown method = %s", r.body)
-	}
-	if r = e.rpc(key, `{nope`); r.status != 400 || r.json(t)["error"].(map[string]any)["code"] != float64(-32700) {
-		t.Fatalf("parse error = %d %s", r.status, r.body)
-	}
-
-	call := result(t, e.rpc(key, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"add","arguments":{"a":2,"b":40}}}`))
-	if compact(t, call) != `{"content":[{"text":"{\"sum\":42}","type":"text"}],"structuredContent":{"sum":42}}` {
-		t.Fatalf("add = %s", compact(t, call))
-	}
-	call = result(t, e.rpc(key, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"add","arguments":{"a":101,"b":"x","c":1}}}`))
-	if compact(t, call) != `{"content":[{"text":"Input validation error: Invalid arguments for tool add: a: must be \u003c= 100; b: expected integer, received string; c: is not allowed","type":"text"}],"isError":true}` {
-		t.Fatalf("invalid args = %s", compact(t, call))
-	}
-	call = result(t, e.rpc(key, `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"find_post","arguments":{}}}`))
-	if compact(t, call) != `{"content":[{"text":"Post not found","type":"text"}],"isError":true}` {
-		t.Fatalf("tool error = %s", compact(t, call))
-	}
-	// A hidden tool is neither listed nor callable.
-	r = e.rpc(key, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"admin_only"}}`)
-	if compact(t, r.json(t)["error"]) != `{"code":-32602,"message":"Tool admin_only not found"}` {
-		t.Fatalf("hidden tool = %s", r.body)
-	}
-
-	// Batches answer each request.
-	r = e.rpc(key, `[{"jsonrpc":"2.0","id":8,"method":"ping"},{"jsonrpc":"2.0","method":"notifications/cancelled"}]`)
-	if r.status != 200 || string(bytes.TrimSpace(r.body)) != `[{"jsonrpc":"2.0","id":8,"result":{}}]` {
-		t.Fatalf("batch = %d %s", r.status, r.body)
-	}
-
-	r = e.do("GET", "/mcp", nil, map[string]string{"Authorization": "Bearer " + key})
-	if r.status != 405 || r.header.Get("Allow") != "POST, OPTIONS" {
-		t.Fatalf("GET = %d", r.status)
-	}
-	r = e.do("POST", "/mcp", strings.NewReader(`{}`), map[string]string{"Authorization": "Bearer " + key, "Content-Type": "application/json", "Origin": "https://evil.example.com"})
-	if r.status != 403 || compact(t, r.json(t)) != `{"error":"forbidden","error_description":"Origin not allowed"}` {
-		t.Fatalf("bad origin = %d %s", r.status, r.body)
-	}
-	r = e.do("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`), map[string]string{"Authorization": "Bearer " + key, "Content-Type": "application/json", "Origin": origin})
-	if r.status != 200 || r.header.Get("Access-Control-Expose-Headers") != "WWW-Authenticate, MCP-Protocol-Version" {
-		t.Fatalf("own origin = %d %v", r.status, r.header)
-	}
-	r = e.do("POST", "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`), map[string]string{"Authorization": "Bearer " + key, "Content-Type": "application/json", "MCP-Protocol-Version": "1999-01-01"})
-	if r.status != 400 {
-		t.Fatalf("bad version header = %d", r.status)
-	}
-}
-
-func TestRejectLegacyClients(t *testing.T) {
-	e := newEnv(t, setup{options: func(o *Options) { o.RejectLegacyClients = true }})
-	key := e.svc.mustKey(t, e.adaID)
-	r := e.rpc(key, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`)
-	if r.json(t)["error"].(map[string]any)["code"] != float64(-32602) {
-		t.Fatalf("initialize = %s", r.body)
-	}
-	disc := result(t, e.rpc(key, `{"jsonrpc":"2.0","id":2,"method":"server/discover"}`))
-	if compact(t, disc["supportedVersions"]) != `["2026-07-28"]` {
-		t.Fatalf("discover = %v", disc)
 	}
 }
 

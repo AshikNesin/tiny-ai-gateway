@@ -262,13 +262,7 @@ func (s *Service) serveEndpoint(w http.ResponseWriter, r *http.Request) error {
 	if err != nil || !ok {
 		return err
 	}
-	if r.Method != http.MethodPost {
-		// Stateless: no standalone SSE stream (GET) and no session to end (DELETE).
-		w.Header().Set("Allow", "POST, OPTIONS")
-		rpcFail(w, http.StatusMethodNotAllowed, -32000, "Method not allowed.")
-		return nil
-	}
-	s.serveRPC(w, r, caller)
+	s.serveMCP(w, r, caller)
 	return nil
 }
 

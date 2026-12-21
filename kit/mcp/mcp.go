@@ -4,7 +4,7 @@
 //
 // RegisterPublic serves, at the app's root:
 //
-//	POST {cfg.MCP.Path}                                 Streamable HTTP, JSON-RPC 2.0 (Bearer access token or API key)
+//	POST {cfg.MCP.Path}                                 Streamable HTTP, JSON-RPC 2.0 (Bearer access token or API key); other methods 405
 //	GET  /.well-known/oauth-protected-resource[{path}]  RFC 9728 protected-resource metadata
 //	GET  /.well-known/oauth-authorization-server        RFC 8414 authorization-server metadata
 //	GET  /oauth/authorize                               authorization code + PKCE S256 → 302 /connect?request=… (rate limited)
@@ -24,11 +24,16 @@
 //	GET    {prefix}/mcp/authorizations/{id} a pending request, for the consent page
 //	POST   {prefix}/mcp/authorizations/{id} {approve} → {redirectTo}
 //
-// The endpoint is hand-written: stateless, every POST answered on its
-// own with application/json. It speaks the 2026-07-28 revision
-// (server/discover, protocol version in each request's _meta) and, unless
-// Options.RejectLegacyClients, 2025-era clients that open with initialize.
-// Apps add tools with Service.AddTool.
+// The endpoint answers on the wire as groot's does: groot serves it with
+// createMcpHandler from @modelcontextprotocol/server 2.4.0, and this
+// package ports what that handler does (transport.go, classify.go,
+// server.go). It speaks the 2026-07-28 revision (server/discover,
+// subscriptions/listen, the protocol version in each request's _meta;
+// JSON answers, or SSE once a tool sends a notification) and, unless
+// Options.RejectLegacyClients, 2025-era clients statelessly (initialize;
+// every request answered over SSE). Apps add tools with Service.AddTool,
+// tell listening clients of a change with Service.NotifyToolsChanged, and
+// send progress from a tool with Notify.
 package mcp
 
 import (
@@ -77,6 +82,7 @@ type Service struct {
 	now   func() time.Time
 	http  *http.Client
 	tools []Tool
+	bus   listenBus // subscriptions/listen streams
 }
 
 // New returns the MCP service.
