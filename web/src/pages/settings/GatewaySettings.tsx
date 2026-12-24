@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { Download, ExternalLink, Loader2 } from "lucide-react";
 import { Button } from "@groot/ui/button";
 import { Checkbox } from "@groot/ui/checkbox";
@@ -261,9 +262,14 @@ function NodeCard() {
           </dl>
         )}
         {url && st?.state === "running" && (
-          <Field label="Base URL on the tailnet">
-            <CopyField value={`${url}/v1`} what="Base URL" />
-          </Field>
+          <div className="space-y-2">
+            <Field label="Base URL on the tailnet">
+              <CopyField value={`${url}/v1`} what="Base URL" />
+            </Field>
+            <Link to="/connect" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+              Use this address on Connect →
+            </Link>
+          </div>
         )}
         {tn && (tn.spend_usd_month > 0 || tn.inflight > 0) && (
           <Text variant="meta">
@@ -328,8 +334,9 @@ function TailnetSettingsCard() {
       <CardHeader>
         <CardTitle>Access</CardTitle>
         <CardDescription>
-          Keyless calls run as the built-in caller Tailnet, with the limits below. A call that sends a key is always
-          checked as that key. The public port always needs a key.
+          Keyless calls run as the built-in caller Tailnet, with the limits below. A valid virtual key still runs as
+          that key; when keyless is on, blank or unrecognized keys fall back to Tailnet. The public port always needs a
+          key.
         </CardDescription>
       </CardHeader>
       <form
@@ -342,8 +349,8 @@ function TailnetSettingsCard() {
           {check("enabled", "Join the tailnet", "Run the gateway's own tailnet node and serve the API there.")}
           {check(
             "keyless",
-            "Let my machines call without a key",
-            "Only machines of this tailnet; machines shared in from other tailnets still need a key.",
+            "Let tailnet machines call without a key",
+            "Any machine on the tailnet (including shared nodes) that passes the allow/deny lists below.",
           )}
           {check(
             "log_bodies",

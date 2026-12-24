@@ -15,7 +15,19 @@ const FOLDED = 6;
  * already holds this gateway's address, `apiKey` and `model`, so the steps
  * are copy and paste.
  */
-export function ConnectAgents({ apiKey, model }: { apiKey: string; model: string }) {
+export function ConnectAgents({
+  apiKey,
+  model,
+  baseUrl,
+  viaTailnet = false,
+  keyless = false,
+}: {
+  apiKey: string;
+  model: string;
+  baseUrl?: string;
+  viaTailnet?: boolean;
+  keyless?: boolean;
+}) {
   const [picked, setPicked] = useState(AGENTS[0].id);
   const [query, setQuery] = useState("");
   const [all, setAll] = useState(false);
@@ -28,7 +40,7 @@ export function ConnectAgents({ apiKey, model }: { apiKey: string; model: string
       ? matches
       : AGENTS.filter((a, i) => i < FOLDED || a.id === picked);
   const agent = AGENTS.find((a) => a.id === picked) ?? AGENTS[0];
-  const ctx: AgentContext = { base: baseURL(), key: apiKey, model };
+  const ctx: AgentContext = { base: baseUrl ?? baseURL(), key: apiKey, model, viaTailnet, keyless };
 
   return (
     <div className="min-w-0 space-y-4">
@@ -63,7 +75,14 @@ export function ConnectAgents({ apiKey, model }: { apiKey: string; model: string
                   a.id === picked && "border-primary bg-primary/5 text-primary hover:bg-primary/10",
                 )}
               >
-                <a.icon className="size-5" />
+                <div className="flex w-full items-center justify-between gap-2">
+                  <a.icon className="size-5 shrink-0" />
+                  {a.badge && (
+                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      {a.badge}
+                    </span>
+                  )}
+                </div>
                 <span className="font-medium">{a.name}</span>
               </button>
             ))}

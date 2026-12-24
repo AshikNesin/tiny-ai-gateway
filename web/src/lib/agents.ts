@@ -21,6 +21,10 @@ export interface AgentContext {
   key: string;
   /** A model name the gateway accepts: a route, a model, or provider/model. */
   model: string;
+  /** True when the selected endpoint is the tailnet listener. */
+  viaTailnet: boolean;
+  /** True when keyless tailnet access is enabled on the selected endpoint. */
+  keyless: boolean;
 }
 
 /** One numbered step: what to do, and usually something to paste. */
@@ -34,6 +38,8 @@ export interface AgentStep {
 export interface Agent {
   id: string;
   name: string;
+  /** Optional short tag shown on the tile (e.g. "Extension", "Plugin"). */
+  badge?: string;
   icon: AgentIcon;
   steps: (c: AgentContext) => AgentStep[];
 }
@@ -108,12 +114,13 @@ export const AGENTS: Agent[] = [
   },
   {
     id: "pi",
-    name: "Pi",
+    name: "Pi CLI",
+    badge: "Extension",
     icon: PiLogo,
     steps: (c) => [
       {
         title: "Install the extension",
-        body: "It adds the gateway as a provider in Pi and lists every model your key may use, with its context window, thinking and price.",
+        body: "Registers tiny-ai-gateway as a native Pi provider and lists every model automatically with its context window, thinking levels, image support, and price.",
         snippet: { label: "Terminal", text: "pi install git:github.com/AshikNesin/tiny-ai-gateway" },
         link: {
           label: "Extension README",
@@ -121,16 +128,20 @@ export const AGENTS: Agent[] = [
         },
       },
       {
-        title: "Point it at the gateway",
-        body: "Set these before starting Pi, or run /login tiny-ai-gateway inside Pi and paste the same two values.",
+        title: c.keyless ? "Connect (auto-discovered, keyless)" : "Connect to the gateway",
+        body: c.keyless
+          ? `Run /login tiny-ai-gateway inside Pi — it auto-discovers ${c.base} on your tailnet. Press Enter for the URL and leave the key blank for keyless Tailnet access. For scripts or pi -p, export the URL:`
+          : `Run /login tiny-ai-gateway inside Pi (it auto-discovers ${c.base} on your tailnet or localhost), or set these in your shell:`,
         snippet: {
           label: "Terminal",
-          text: `export TINY_AIGW_BASE_URL=${c.base}\nexport TINY_AIGW_API_KEY=${c.key}`,
+          text: c.keyless
+            ? `export TINY_AIGW_BASE_URL=${c.base}`
+            : `export TINY_AIGW_BASE_URL=${c.base}\nexport TINY_AIGW_API_KEY=${c.key}`,
         },
       },
       {
-        title: "Pick the model",
-        body: "Run /model inside Pi and type tiny-ai-gateway, or start it with the flag below. To make it the default, set defaultProvider and defaultModel in ~/.pi/agent/settings.json.",
+        title: "Pick a model",
+        body: "Run /model inside Pi and type tiny-ai-gateway, or launch directly with a model:",
         snippet: { label: "Terminal", text: `pi --model tiny-ai-gateway/${c.model}` },
       },
     ],
@@ -138,11 +149,12 @@ export const AGENTS: Agent[] = [
   {
     id: "pi-roam",
     name: "Pi Roam",
+    badge: "Plugin",
     icon: PiLogo,
     steps: (c) => [
       {
         title: "Install the Pi Roam plugin",
-        body: "Pi Roam's built-in Compatible endpoint does not call GET /v1/models, so it shows \"No models available\" until you add each model by hand. This plugin registers tiny-ai-gateway as a native model provider and discovers every model automatically.",
+        body: "Pi Roam's built-in Compatible endpoint does not call GET /v1/models (so it shows \"No models available\" until you add models by hand). This plugin implements Pi Roam's native ModelProvider interface and discovers all models automatically.",
         snippet: { label: "Terminal", text: "pi-roam plugin install git:github.com/AshikNesin/tiny-ai-gateway" },
         link: {
           label: "Plugin README",
@@ -150,12 +162,22 @@ export const AGENTS: Agent[] = [
         },
       },
       {
-        title: "Add the provider in Pi Roam",
-        body: "Open Global → Settings → + New → Model provider → tiny-ai-gateway. Paste the gateway URL below, then choose Virtual key (tgw_...) or Keyless (Tailnet) if connecting over your tailnet.",
-        snippet: {
-          label: "Settings",
-          text: `Gateway URL: ${c.base}\nVirtual key: ${c.key}`,
-        },
+        title: c.keyless ? "Add tiny-ai-gateway (auto-discovered, keyless)" : "Add tiny-ai-gateway in Settings",
+        body: c.keyless
+          ? `Open Global → Settings → + New → Model provider → tiny-ai-gateway. The plugin auto-discovers ${c.base} on your tailnet and prefills the URL — click Keyless (Tailnet) and then Make.`
+          : `Open Global → Settings → + New → Model provider → tiny-ai-gateway. The plugin auto-discovers ${c.base} if reachable, or paste these values and choose Virtual key:`,
+        ...(c.keyless
+          ? {}
+          : {
+              snippet: {
+                label: "Provider settings",
+                text: `Gateway URL: ${c.base}\nVirtual key: ${c.key}`,
+              },
+            }),
+      },
+      {
+        title: "Use your models",
+        body: "All routes and models appear immediately on the Connected screen with limits, thinking, and pricing, and refresh automatically every 4 hours (or via Refresh models in Settings).",
       },
     ],
   },
@@ -346,10 +368,9 @@ export const AGENTS: Agent[] = [
         title: "Check it from a terminal",
         snippet: {
           label: "curl",
-          text: `curl ${c.base}/v1/chat/completions \\
-  -H "Authorization: Bearer ${c.key}" \\
-  -H "Content-Type: application/json" \\
-  -d '{"model": "${c.model}", "messages": [{"role": "user", "content": "Hello"}]}'`,
+          text: c.keyless
+            ? `curl ${c.base}/v1/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${c.model}", "messages": [{"role": "user", "content": "Hello"}]}'`
+            : `curl ${c.base}/v1/chat/completions \\\n  -H "Authorization: Bearer ${c.key}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${c.model}", "messages": [{"role": "user", "content": "Hello"}]}'`,
         },
       },
     ],
