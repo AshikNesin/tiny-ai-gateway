@@ -94,7 +94,7 @@ const NO_ACCOUNTS = "The gateway has no accounts: sign in with the admin token."
  * directly, not src/lib/api.ts, so the two modules do not import each other.
  */
 async function probe(token: string): Promise<void> {
-  const res = await fetch("/admin/api/keys", {
+  const res = await fetch("/backstage/api/keys", {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (res.ok) return;
@@ -104,7 +104,7 @@ async function probe(token: string): Promise<void> {
     status: res.status,
     code: `HTTP_${res.status}`,
     message: fromServer ? (body.error as string) : res.statusText,
-    url: "/admin/api/keys",
+    url: "/backstage/api/keys",
     fromServer,
   });
 }

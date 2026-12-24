@@ -3,7 +3,7 @@
 // who is calling (a gateway key, or the built-in Tailnet caller), limits
 // and budgets, routing with retries and fallbacks, provider key health,
 // the request log, and the HTTP handlers: the unified API, passthrough,
-// and the admin API and UI under /admin/, all on one port (ADR-0026).
+// and the admin API and UI under /backstage/, all on one port (ADR-0026, ADR-0052).
 // Wire formats live in package llm, SQL in package store.
 // See docs/DESIGN.md and learn/01-http-and-proxies.md.
 package gateway
@@ -168,18 +168,18 @@ func (s *Server) prune(ctx context.Context) {
 	}
 }
 
-// Handler is the gateway's one route table (ADR-0026). Everything under
-// /admin/ is the admin side: it is handed to adminHandler with the prefix
-// cut off, so its routes read /api/keys, /metrics, /debug/pprof/.
+// Handler is the gateway's one route table (ADR-0026, ADR-0052). Everything
+// under /backstage/ is the admin side: it is handed to adminHandler with the
+// prefix cut off, so its routes read /api/keys, /metrics, /debug/pprof/.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
 
-	// The admin API, UI, metrics and profiler. "admin" is a reserved
+	// The admin API, UI, metrics and profiler. "backstage" is a reserved
 	// provider name, so the passthrough pattern below never sees it.
-	mux.Handle("/admin/", http.StripPrefix("/admin", s.adminHandler()))
-	mux.Handle("GET /admin", http.RedirectHandler("/admin/", http.StatusMovedPermanently))
-	mux.Handle("GET /{$}", http.RedirectHandler("/admin/", http.StatusFound))
+	mux.Handle("/backstage/", http.StripPrefix("/backstage", s.adminHandler()))
+	mux.Handle("GET /backstage", http.RedirectHandler("/backstage/", http.StatusMovedPermanently))
+	mux.Handle("GET /{$}", http.RedirectHandler("/backstage/", http.StatusFound))
 
 	// Unified API: any provider behind it, in OpenAI's format or in
 	// Anthropic's (ADR-0019).

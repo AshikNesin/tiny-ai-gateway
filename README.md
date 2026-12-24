@@ -101,7 +101,7 @@ tailnet node, see [Reach it over your tailnet](#reach-it-over-your-tailnet).
 
 ### 3. Open the admin page
 
-Open http://127.0.0.1:8080/admin/ (in Docker, http://localhost:8080/admin/
+Open http://127.0.0.1:8080/backstage/ (in Docker, http://localhost:8080/backstage/
 and sign in with the admin token). A checklist walks you through the rest:
 
 1. Turn on a provider, if none is on yet.
@@ -298,7 +298,7 @@ with no price.
   under that name, so one key shared by several tools still shows who spent
   what. Filter with `app:my-script` on the Requests page.
 - Each request is also one JSON line on stdout (`-log-requests`, on by
-  default), and Prometheus metrics are at `/admin/metrics`.
+  default), and Prometheus metrics are at `/backstage/metrics`.
 
 Prompts and responses are never stored or logged, unless you turn on body
 storage for one key (`keys bodies ID on`, or on the Keys page); those

@@ -155,7 +155,7 @@ models: [{name: sonnet, provider: anthropic, upstream_model: claude-x, price: {i
 	if _, err := buildSnapshot(&File{Providers: []ProviderFile{{Name: "v1", Kind: llm.KindOpenAI}}}, nil, nil); err == nil {
 		t.Fatal("reserved name accepted")
 	}
-	if _, err := buildSnapshot(&File{Providers: []ProviderFile{{Name: "admin", Kind: llm.KindOpenAI}}}, nil, nil); err == nil {
+	if _, err := buildSnapshot(&File{Providers: []ProviderFile{{Name: "backstage", Kind: llm.KindOpenAI}}}, nil, nil); err == nil {
 		t.Fatal("admin accepted as a provider name")
 	}
 }

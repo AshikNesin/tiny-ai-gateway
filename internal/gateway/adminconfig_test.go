@@ -17,7 +17,7 @@ import (
 // and decodes the JSON answer.
 func (g *gw) adminCall(t *testing.T, method, path, body string) (int, map[string]any) {
 	t.Helper()
-	req := httptest.NewRequest(method, "/admin"+path, strings.NewReader(body))
+	req := httptest.NewRequest(method, "/backstage"+path, strings.NewReader(body))
 	req.RemoteAddr, req.Host = "127.0.0.1:5000", "localhost:8080"
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -105,7 +105,7 @@ func TestAdminEditModelsAndRoutes(t *testing.T) {
 	if g.st.Load().Defaults.KeyLimits.RPM != 900 {
 		t.Fatal("settings not applied")
 	}
-	req := httptest.NewRequest("GET", "/admin/api/config/export", nil)
+	req := httptest.NewRequest("GET", "/backstage/api/config/export", nil)
 	req.RemoteAddr, req.Host = "127.0.0.1:5000", "localhost"
 	w := httptest.NewRecorder()
 	g.admin.ServeHTTP(w, req)
@@ -222,7 +222,7 @@ func TestAdminUnpricedAndTest(t *testing.T) {
 func TestAdminRefusesCrossSiteRequests(t *testing.T) {
 	g := newGateway(t)
 	send := func(host, ctype string) int {
-		req := httptest.NewRequest("POST", "/admin/api/reload", strings.NewReader("{}"))
+		req := httptest.NewRequest("POST", "/backstage/api/reload", strings.NewReader("{}"))
 		req.RemoteAddr, req.Host = "127.0.0.1:5000", host
 		if ctype != "" {
 			req.Header.Set("Content-Type", ctype)

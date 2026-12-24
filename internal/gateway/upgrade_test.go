@@ -92,7 +92,7 @@ func TestUpgradeFromV1(t *testing.T) {
 	t.Cleanup(ms.Close)
 	h := s.Handler()
 	admin := func(method, path, body string) int {
-		req := httptest.NewRequest(method, "/admin"+path, strings.NewReader(body))
+		req := httptest.NewRequest(method, "/backstage"+path, strings.NewReader(body))
 		req.RemoteAddr, req.Host = "127.0.0.1:5000", "localhost:8080"
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()

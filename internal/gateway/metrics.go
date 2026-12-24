@@ -5,7 +5,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 )
 
-// metrics are exposed at /admin/metrics, behind the admin token. Labels only take
+// metrics are exposed at /backstage/metrics, behind the admin token. Labels only take
 // values from the config (route, provider) or small fixed sets, so the
 // number of series stays bounded. See learn/10-observability.md.
 type metrics struct {

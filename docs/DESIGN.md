@@ -52,7 +52,7 @@ Decisions at a glance:
 | Tailnet | Optional embedded tsnet node; the tailnet's own machines may call without a key, as the caller Tailnet | [0044](adr/0044-embedded-tailnet-node.md), [0045](adr/0045-keyless-tailnet-caller.md) |
 | Which app called | The `X-App-Name` header, stored as a label | [0046](adr/0046-app-name-header.md) |
 | Code layout | Four packages: `llm`, `store`, `gateway`, `tailnet` | [0048](adr/0048-four-packages.md) |
-| Listeners | One port; admin API, UI, metrics and profiler under `/admin/` | [0026](adr/0026-one-port-admin-under-prefix.md) (supersedes [0014](adr/0014-two-listeners.md)) |
+| Listeners | One port; admin API, UI, metrics and profiler under `/backstage/` | [0026](adr/0026-one-port-admin-under-prefix.md) (supersedes [0014](adr/0014-two-listeners.md)) |
 | Process | `learn/` and ADRs are part of done | [0015](adr/0015-learn-and-adrs-are-part-of-done.md) |
 
 ## 2. Design principles
@@ -109,7 +109,7 @@ There are two planes in one process:
 
 The process listens on one port (ADR-0026, default `:8080`). LLM traffic uses
 `/v1/*` and `/{provider}/*`; the admin API, UI, metrics and profiler live
-under `/admin/`, behind the admin token.
+under `/backstage/`, behind the admin token.
 
 When the tailnet node is on (ADR-0044), the same handler is also served on
 the tailnet: `http://tiny-ai-gateway/` (port 80) and, when the tailnet has
@@ -166,9 +166,9 @@ forwarded as received, and a tap on the response extracts usage.
 
 ## 5. API surface
 
-Routes marked *admin* are served under `/admin/`: `Server.Handler` cuts the
+Routes marked *admin* are served under `/backstage/`: `Server.Handler` cuts the
 prefix off and hands them to the admin route table, so `/api/keys` below is
-`/admin/api/keys` on the wire. `/admin` and `/` redirect to `/admin/`.
+`/backstage/api/keys` on the wire. `/backstage` and `/` redirect to `/backstage/`.
 
 | Route | Side | Purpose |
 | --- | --- | --- |
@@ -179,7 +179,7 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `GET /v1/models` | data | Routes and models the calling key may use, the names on its allowlist, then `provider/model` for every model each enabled provider serves: the provider's own model list (cached 10 minutes, 3 s timeout, a failure remembered for a minute) merged with the pricing catalog. Other `provider/model` names work too. Models of a disabled provider (one with a `problem`, section 8) are left out. Each entry carries what the gateway knows, each field left out when unknown (ADR-0041): `format` (the provider's wire format: `openai`, `anthropic`, `gemini`), `upstream` (first target's `provider/model`), `context_length` and `max_output_tokens` (the smallest across a route's targets and fallbacks), `reasoning` and `input_modalities` (only if every target has them and the config did not turn them off), `pricing` (USD per million tokens: configured, else list price). |
 | `/v1/*` (anything else) | data | 405 for a known path with the wrong method, otherwise 404 naming the four unified routes and the passthrough prefix. Without it, `/v1/responses` would be read as a provider named `v1`. |
 | `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). A path name can also be an alias that `passthrough:` points at another provider (section 8.3). |
-| `GET /health` | data, admin | Liveness check (`/health` and `/admin/health`). |
+| `GET /health` | data, admin | Liveness check (`/health` and `/backstage/health`). |
 | `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/requests`, `/settings/keys`) survive a reload. |
 | `/api/*` | admin | Keys (`PUT /api/keys/{id}` edits name, models, limits and budget, keeping the secret, ADR-0038; `PATCH /api/keys/{id}` turns body storage on or off), usage summary (`GET /api/usage?since=&group=`, group by `model`, `key`, `provider`, `route`, `app`, `machine` or `day`), recent requests (`GET /api/requests?limit=&key=&app=&client=&since=`, ADR-0031), a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config with deployment and provider key health, reload. |
 | `GET /api/tailnet`, `PUT /api/tailnet` | admin | The tailnet node's state (off, starting, needs_login with the login link, running with its name, tailnet and addresses, error) and the Tailnet caller's spend; `PUT` saves Settings > Tailnet alone (ADR-0044, ADR-0045). |
@@ -703,9 +703,9 @@ missing token gets 401). The admin page asks for it once and keeps it.
 admin API answers only requests from this machine (403 otherwise): a
 loopback address, a loopback `Host`, and no forwarding header (`Forwarded`, `X-Forwarded-For`,
 `X-Forwarded-Host`, `X-Real-IP`), because a reverse proxy on the same machine
-connects from loopback. Only `/admin/api/`, `/admin/metrics` and
-`/admin/debug/` are guarded; the UI's files hold nothing secret. The UI checks the token
-with `GET /admin/api/keys`, asks for it only when that answers 401, and keeps it in
+connects from loopback. Only `/backstage/api/`, `/backstage/metrics` and
+`/backstage/debug/` are guarded; the UI's files hold nothing secret. The UI checks the token
+with `GET /backstage/api/keys`, asks for it only when that answers 401, and keeps it in
 the browser's local storage.
 
 **Keyless calls from the tailnet** (ADR-0045). A request that arrives on the
@@ -923,7 +923,7 @@ gzip-compresses the bodies (ADR-0034) and stores both in one transaction. The qu
 (256 MiB): over it the body is dropped and counted
 (`tinygw_body_dropped_total`), the row is kept. Bodies never go to stdout.
 
-**Metrics** (`/admin/metrics`, Prometheus format, `internal/gateway/metrics.go`):
+**Metrics** (`/backstage/metrics`, Prometheus format, `internal/gateway/metrics.go`):
 `tinygw_requests_total`, `tinygw_request_duration_seconds`,
 `tinygw_time_to_first_token_seconds`, `tinygw_tokens_total`,
 `tinygw_cost_usd_total`, `tinygw_upstream_attempts_total`,
@@ -932,7 +932,7 @@ gzip-compresses the bodies (ADR-0034) and stores both in one transaction. The qu
 `tinygw_usage_queue_length`, plus Go runtime and process metrics. Labels are
 mode, route, provider, status code and error class. Key id is never a label:
 one time series per key would grow without bound. Per-key detail lives in
-SQLite. Deployment and key health is in `/admin/api/config`, not in metrics.
+SQLite. Deployment and key health is in `/backstage/api/config`, not in metrics.
 
 **Traces.** OpenTelemetry spans with GenAI attribute names, optional, off by
 default, after v1 unless needed sooner.
@@ -968,7 +968,7 @@ default, after v1 unless needed sooner.
   passthrough, the provider's error body is returned unchanged.
 - **Transport.** TLS is terminated by a reverse proxy in front. Set
   `TINY_AIGW_ADMIN_TOKEN` on any gateway others can reach; a proxy can also
-  refuse `/admin/` outright.
+  refuse `/backstage/` outright.
 - **The tailnet** (ADR-0044, ADR-0045). Off unless turned on. The node's
   state (its machine key) is in `/data/tailscale`, mode 0700; whoever reads
   it can act as the gateway's machine on the tailnet. tsnet's log upload to
@@ -1049,12 +1049,12 @@ What is borrowed from release-hub and what differs:
 
 | Borrowed from release-hub | Different here |
 | --- | --- |
-| `http.ServeMux` with method patterns; one canonical route table | One port, two route tables: LLM traffic, and the admin side under `/admin/` (ADR-0026) |
+| `http.ServeMux` with method patterns; one canonical route table | One port, two route tables: LLM traffic, and the admin side under `/backstage/` (ADR-0026) |
 | `modernc.org/sqlite`, WAL, embedded numbered migrations | SQLite is written only by a background batcher; hand-written SQL instead of sqlc |
 | Flags with environment overrides | Topology in SQLite, edited on the admin page and hot-reloaded |
 | `Options` struct injected into `New` | Four `internal/` packages (ADR-0048) instead of one `srv` package |
 | Multi-stage Dockerfile, `CGO_ENABLED=0`, `/health` | Distroless or scratch runtime image |
-| React UI from the groot kit, built by pnpm, embedded with `go:embed` (ADR-0024) | The admin API stays plain JSON (`/admin/api/...`) instead of the shell's `/api/v1` envelope; the token store replaces sessions |
+| React UI from the groot kit, built by pnpm, embedded with `go:embed` (ADR-0024) | The admin API stays plain JSON (`/backstage/api/...`) instead of the shell's `/api/v1` envelope; the token store replaces sessions |
 | `log/slog` | One JSON line per request with a fixed field set |
 
 Dependencies (ADR-0013): the standard library on the request path, plus
@@ -1081,7 +1081,7 @@ one's numbers are measured.
 | M6 | Gemini adapter | Passes the same golden and SDK conformance suites | Whether the abstraction holds |
 | M7 | Reliability | Retries with budget and jitter, fallbacks, per-deployment breakers, 429 cooldowns; chaos tests from the mock pass | Failure taxonomy, commit point, state machines |
 | M8 | Rate limits and budgets | GCRA per key (rpm, tpm, concurrency) with reserve-then-settle; monthly budgets enforced | Rate-limit algorithms, eventual consistency in accounting |
-| M9 | Metrics | Prometheus metrics on the admin side (`/admin/metrics`); a stalled sink never blocks; drop counters | Cardinality, proving the hot path never waits |
+| M9 | Metrics | Prometheus metrics on the admin side (`/backstage/metrics`); a stalled sink never blocks; drop counters | Cardinality, proving the hot path never waits |
 | M10 | Admin API and UI | Create and revoke keys, browse usage and spend in the embedded UI | Control plane and data plane |
 | M11 | Hardening and performance pass | SSRF dialer, header allowlists, body limits, redaction tests; pprof-driven allocation cuts; section 18 targets measured and recorded | Proxy security, profiling, `GOMEMLIMIT` |
 

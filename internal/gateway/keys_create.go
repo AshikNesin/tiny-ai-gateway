@@ -8,7 +8,7 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/store"
 )
 
-// CreateRequest describes a new key: the body of POST /admin/api/keys and
+// CreateRequest describes a new key: the body of POST /backstage/api/keys and
 // the flags of `keys create`.
 type KeyCreate struct {
 	Name           string   `json:"name"`
@@ -43,7 +43,7 @@ func CreateKey(d *store.DB, snap *Snapshot, in KeyCreate) (string, store.KeyReco
 	return full, rec, nil
 }
 
-// UpdateRequest is the body of PUT /admin/api/keys/{id}: the settings of a
+// UpdateRequest is the body of PUT /backstage/api/keys/{id}: the settings of a
 // key that can change without a new secret. A nil limit means the
 // gateway's default; a nil budget, no budget.
 type KeyUpdate struct {

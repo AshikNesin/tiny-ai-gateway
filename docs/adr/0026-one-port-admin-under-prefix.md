@@ -1,6 +1,6 @@
 # 0026. One port; the admin side lives under `/admin/`
 
-- Status: Accepted
+- Status: Accepted (amended by 0052: prefix renamed to `/backstage/`)
 - Date: 2026-12-11
 - Learn: [12 Security](../../learn/12-security.md), [14 The admin UI](../../learn/14-the-admin-ui.md)
 - Supersedes: [0014](0014-two-listeners.md)

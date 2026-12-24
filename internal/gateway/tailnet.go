@@ -245,7 +245,7 @@ func (s *Server) applyTailnet() {
 	}
 }
 
-// tailnetView is GET /admin/api/tailnet: Settings > Tailnet's live part.
+// tailnetView is GET /backstage/api/tailnet: Settings > Tailnet's live part.
 type tailnetView struct {
 	Available bool           `json:"available"` // this binary has a node (false in tests and some builds)
 	Forced    bool           `json:"forced"`    // on by flag or environment; the toggle cannot turn it off

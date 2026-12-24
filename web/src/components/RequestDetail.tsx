@@ -96,7 +96,7 @@ export function Unit({ v, unit }: { v: ReactNode; unit: string }) {
 }
 
 /** A request's address, for the Share button. */
-export const requestLink = (id: string) => `${window.location.origin}/admin/requests?id=${encodeURIComponent(id)}`;
+export const requestLink = (id: string) => `${window.location.origin}/backstage/requests?id=${encodeURIComponent(id)}`;
 
 type View = "details" | "conversation" | "raw";
 

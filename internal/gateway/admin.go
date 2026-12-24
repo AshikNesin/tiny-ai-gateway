@@ -17,8 +17,8 @@ import (
 	"github.com/ashiknesin/tiny-ai-gateway/internal/store"
 )
 
-// adminHandler is the admin side's route table, served under /admin/
-// (ADR-0026). Handler strips the /admin prefix before it gets here.
+// adminHandler is the admin side's route table, served under /backstage/
+// (ADR-0026, ADR-0052). Handler strips the /backstage prefix before it gets here.
 func (s *Server) adminHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
@@ -86,7 +86,7 @@ func (s *Server) adminAuth(next http.Handler) http.Handler {
 			if !loopbackHost(r.Host) || forwarded(r) {
 				_, port, _ := net.SplitHostPort(r.Host)
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "without TINY_AIGW_ADMIN_TOKEN the admin page answers only on localhost: " +
-					"open it via http://localhost:" + cmp.Or(port, "PORT") + "/admin/, or set TINY_AIGW_ADMIN_TOKEN on the gateway to sign in from anywhere"})
+					"open it via http://localhost:" + cmp.Or(port, "PORT") + "/backstage/, or set TINY_AIGW_ADMIN_TOKEN on the gateway to sign in from anywhere"})
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -113,7 +113,7 @@ func forwarded(r *http.Request) bool {
 	return false
 }
 
-// guarded reports whether an admin path (after /admin) needs the admin token.
+// guarded reports whether an admin path (after /backstage) needs the admin token.
 func guarded(p string) bool {
 	return strings.HasPrefix(p, "/api/") || p == "/metrics" || strings.HasPrefix(p, "/debug/")
 }

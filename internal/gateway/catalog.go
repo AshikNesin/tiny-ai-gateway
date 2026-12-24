@@ -28,7 +28,7 @@ var Catalog = map[string]Known{
 
 // reservedNames cannot be provider names: they are paths the gateway
 // itself serves (the unified API, /health, the admin side).
-var reservedNames = map[string]bool{"v1": true, "health": true, "admin": true}
+var reservedNames = map[string]bool{"v1": true, "health": true, "backstage": true}
 
 // envKey returns "env:NAME" for the first variable of k that is set.
 func (k Known) envKey() (string, bool) {

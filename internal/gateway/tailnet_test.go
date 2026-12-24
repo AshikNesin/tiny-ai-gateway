@@ -336,7 +336,7 @@ func TestXAppName(t *testing.T) {
 	if rows[2].App != "pi" || rows[1].App != "" || rows[0].App != "cline" {
 		t.Fatalf("apps: %q %q %q", rows[2].App, rows[1].App, rows[0].App)
 	}
-	req := httptest.NewRequest("GET", "/admin/api/requests?app=pi", nil)
+	req := httptest.NewRequest("GET", "/backstage/api/requests?app=pi", nil)
 	req.RemoteAddr, req.Host = "127.0.0.1:5000", "localhost:8080"
 	w := httptest.NewRecorder()
 	g.admin.ServeHTTP(w, req)

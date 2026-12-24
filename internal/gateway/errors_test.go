@@ -60,7 +60,7 @@ func TestKeyErrorsExplain(t *testing.T) {
 func TestEmptyListsAreArrays(t *testing.T) {
 	g := newGateway(t)
 	for path, want := range map[string]string{"/api/requests": "[]", "/api/usage?since=1h": `"rows":[]`} {
-		req := httptest.NewRequest("GET", "/admin"+path, nil)
+		req := httptest.NewRequest("GET", "/backstage"+path, nil)
 		req.RemoteAddr, req.Host = "127.0.0.1:5000", "localhost:8080"
 		w := httptest.NewRecorder()
 		g.admin.ServeHTTP(w, req)

@@ -19,7 +19,7 @@ import type {
 } from "./types";
 
 /** Where the admin API lives on the gateway (ADR-0026). Paths below start at /api. */
-const ADMIN = "/admin";
+const ADMIN = "/backstage";
 
 /**
  * Call the admin API. Errors are the shell's ApiError, with the gateway's own

@@ -3,7 +3,7 @@ import type { ConfigAll } from "./types";
 
 /**
  * The gateway's base URL. The page is served by the gateway itself, under
- * /admin/ (ADR-0026), so its own origin is the address clients use, also
+ * /backstage/ (ADR-0026, ADR-0052), so its own origin is the address clients use, also
  * behind a reverse proxy.
  */
 export function baseURL(): string {

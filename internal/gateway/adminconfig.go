@@ -622,7 +622,7 @@ func (s *Server) adminTestModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := s.newCall(r, "admin_test")
-	c.row.Path = "/admin" + r.URL.Path
+	c.row.Path = "/backstage" + r.URL.Path
 	c.useCaller(&Caller{ID: AdminKeyID, Name: "Admin"})
 	c.row.Route, c.row.Provider, c.row.UpstreamModel, c.model = name, m.Provider.Name, m.Upstream, m
 	c.row.Attempts = 1

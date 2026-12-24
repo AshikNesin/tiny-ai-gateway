@@ -22,9 +22,9 @@ function keepGitkeep(): Plugin {
 }
 
 export default defineConfig({
-  // The gateway serves the UI under /admin/ (ADR-0026), so every asset URL
+  // The gateway serves the UI under /backstage/ (ADR-0026, ADR-0052), so every asset URL
   // in the build starts with it.
-  base: "/admin/",
+  base: "/backstage/",
   plugins: [react(), tailwindcss(), keepGitkeep()],
   resolve: {
     // Same aliases as groot, pointed at the vendored copies (vite.groot.ts,
@@ -54,9 +54,9 @@ export default defineConfig({
     // Everything that is not the SPA goes to Go. changeOrigin stays false so
     // the Go side sees the browser's Host (localhost) and its loopback check passes.
     // Not groot-go's GO_ROUTES: the gateway's admin API and metrics live
-    // under /admin (ADR-0026).
+    // under /backstage (ADR-0026, ADR-0052).
     proxy: Object.fromEntries(
-      ["/admin/api", "/admin/metrics", "/health"].map((p) => [p, { target: backend }]),
+      ["/backstage/api", "/backstage/metrics", "/health"].map((p) => [p, { target: backend }]),
     ),
   },
 });

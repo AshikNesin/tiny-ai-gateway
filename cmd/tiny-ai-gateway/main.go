@@ -55,7 +55,7 @@ Flags may go before or after other arguments. Every command takes
 Environment:
   TINY_AIGW_SECRET_KEY   required by serve: encrypts provider keys pasted on
                          the admin page. Make one: openssl rand -base64 32
-  TINY_AIGW_ADMIN_TOKEN  password for the admin page at /admin/. Without it the
+  TINY_AIGW_ADMIN_TOKEN  password for the admin page at /backstage/. Without it the
                          admin page answers only on this machine (localhost), so
                          set it when the gateway runs in Docker or on a server.
   ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY
@@ -65,7 +65,7 @@ In Docker:
   docker run -p 8080:8080 -v aigw:/data \
     -e TINY_AIGW_SECRET_KEY=... -e TINY_AIGW_ADMIN_TOKEN=... \
     -e ANTHROPIC_API_KEY=... tiny-ai-gateway
-  then open http://localhost:8080/admin/ and sign in with the admin token.
+  then open http://localhost:8080/backstage/ and sign in with the admin token.
 `
 
 // errHelp means a usage text was printed on request; errFlags, that the
@@ -240,7 +240,7 @@ func dbExists(path string) bool {
 func serve(args []string) error {
 	fl := newFlags("serve", "serve [flags]")
 	cfgPath, dbPath := configFlag(fl), dbFlag(fl)
-	addr := fl.String("addr", env("ADDR", ":8080"), "listen address; the admin page is at /admin/ (TINY_AIGW_ADDR)")
+	addr := fl.String("addr", env("ADDR", ":8080"), "listen address; the admin page is at /backstage/ (TINY_AIGW_ADDR)")
 	logRequests := fl.Bool("log-requests", envBool("LOG_REQUESTS", true), "print one JSON line per request (TINY_AIGW_LOG_REQUESTS)")
 	pricesEvery := fl.Duration("pricing-refresh", envDuration("PRICING_REFRESH", 0),
 		"download fresh list prices this often, e.g. 24h; 0 = use the prices built into the binary (TINY_AIGW_PRICING_REFRESH)")
@@ -325,7 +325,7 @@ func serve(args []string) error {
 
 	// No WriteTimeout: it would cut long streams. Per-write deadlines are
 	// set while streaming instead (learn/03-streaming-and-sse.md).
-	// One server for everything; the admin side is under /admin/ (ADR-0026).
+	// One server for everything; the admin side is under /backstage/ (ADR-0026, ADR-0052).
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
 	errc := make(chan error, 1)

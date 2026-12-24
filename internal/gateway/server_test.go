@@ -506,7 +506,7 @@ func TestAdminAPI(t *testing.T) {
 		g.admin.ServeHTTP(w, req)
 		return w
 	}
-	w := call("POST", "/admin/api/keys", `{"name":"from-admin","rpm":10}`)
+	w := call("POST", "/backstage/api/keys", `{"name":"from-admin","rpm":10}`)
 	var created struct {
 		Key    string `json:"key"`
 		Record struct {
@@ -520,22 +520,22 @@ func TestAdminAPI(t *testing.T) {
 	if r := g.post(t, "/v1/chat/completions", created.Key, chatBody("fast", false)); r.StatusCode != 200 {
 		t.Fatalf("new key unusable: %d", r.StatusCode)
 	}
-	if w := call("DELETE", "/admin/api/keys/"+created.Record.ID, ""); w.Code != 200 {
+	if w := call("DELETE", "/backstage/api/keys/"+created.Record.ID, ""); w.Code != 200 {
 		t.Fatalf("revoke: %d", w.Code)
 	}
 	if r := g.post(t, "/v1/chat/completions", created.Key, chatBody("fast", false)); r.StatusCode != 401 {
 		t.Fatalf("revoked key works: %d", r.StatusCode)
 	}
 	g.lastRow(t)
-	for _, p := range []string{"/admin/api/usage?since=1h", "/admin/api/requests", "/admin/api/config", "/admin/metrics", "/admin/", "/admin/keys", "/admin/debug/pprof/"} {
+	for _, p := range []string{"/backstage/api/usage?since=1h", "/backstage/api/requests", "/backstage/api/config", "/backstage/metrics", "/backstage/", "/backstage/keys", "/backstage/debug/pprof/"} {
 		if w := call("GET", p, ""); w.Code != 200 {
 			t.Errorf("%s: %d %s", p, w.Code, w.Body)
 		}
 	}
-	if w := call("GET", "/admin/api/config", ""); strings.Contains(w.Body.String(), "sk-oai") {
+	if w := call("GET", "/backstage/api/config", ""); strings.Contains(w.Body.String(), "sk-oai") {
 		t.Fatal("provider key leaked in /api/config")
 	}
-	req := httptest.NewRequest("GET", "/admin/api/keys", nil)
+	req := httptest.NewRequest("GET", "/backstage/api/keys", nil)
 	req.RemoteAddr = "203.0.113.5:5000"
 	rw := httptest.NewRecorder()
 	g.admin.ServeHTTP(rw, req)
@@ -544,7 +544,7 @@ func TestAdminAPI(t *testing.T) {
 	}
 	// A reverse proxy on the same machine connects from loopback, but the
 	// request is someone else's.
-	req = httptest.NewRequest("GET", "/admin/api/keys", nil)
+	req = httptest.NewRequest("GET", "/backstage/api/keys", nil)
 	req.RemoteAddr, req.Host = "127.0.0.1:5000", "127.0.0.1:8080"
 	req.Header.Set("X-Forwarded-For", "203.0.113.5")
 	rw = httptest.NewRecorder()
@@ -558,7 +558,7 @@ func TestAdminAPI(t *testing.T) {
 // "admin" never reaches the passthrough as a provider name.
 func TestAdminPrefix(t *testing.T) {
 	g := newGateway(t)
-	for path, want := range map[string]string{"/": "/admin/", "/admin": "/admin/"} {
+	for path, want := range map[string]string{"/": "/backstage/", "/backstage": "/backstage/"} {
 		w := httptest.NewRecorder()
 		g.admin.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code/100 != 3 || w.Header().Get("Location") != want {

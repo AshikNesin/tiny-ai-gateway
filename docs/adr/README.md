@@ -40,7 +40,7 @@ Rules:
 | [0023](0023-errors-that-name-the-fix.md) | A provider refusing the gateway's key is a 502, and errors name the fix | Accepted |
 | [0024](0024-react-admin-ui.md) | The admin UI is a React app built like release-hub's, embedded in the binary | Accepted (amended by 0049) |
 | [0025](0025-master-key-required.md) | The gateway does not start without `TINY_AIGW_SECRET_KEY` | Accepted (amends 0022) |
-| [0026](0026-one-port-admin-under-prefix.md) | One port; the admin side lives under `/admin/` | Accepted (supersedes 0014) |
+| [0026](0026-one-port-admin-under-prefix.md) | One port; the admin side lives under `/admin/` | Accepted (supersedes 0014; amended by 0052) |
 | [0027](0027-prices-from-models-dev.md) | Price a request from the provider's reported cost, then config, then models.dev | Accepted |
 | [0028](0028-opt-in-body-storage.md) | Store request and response bodies only for keys that opt in | Accepted (amended by 0032) |
 | [0029](0029-connect-page.md) | A Connect page with per-agent setup steps, built in the browser | Accepted (amended by 0030) |
@@ -69,3 +69,4 @@ answers to the PRD's open questions on 2026-12-06.
 | [0049](0049-adopt-groot-go.md) | Take the groot UI and the SPA handler from groot-go, kept in step by its sync tool | Accepted (amends 0024 and 0048) |
 | [0050](0050-pi-roam-plugin.md) | A Pi Roam plugin in this repository implementing `pi.providers.model-provider` | Accepted |
 | [0051](0051-tailnet-keyless-fallback.md) | Ignore blank or invalid API keys on the keyless tailnet listener | Accepted (amends 0045) |
+| [0052](0052-backstage-admin-prefix.md) | Rename the admin route prefix from `/admin/` to `/backstage/` | Accepted (amends 0026) |

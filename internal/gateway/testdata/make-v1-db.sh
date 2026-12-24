@@ -37,8 +37,8 @@ gw=$!
 for _ in $(seq 50); do curl -fs http://127.0.0.1:18080/health >/dev/null && break; sleep 0.2; done
 
 # A provider whose key was pasted on the admin page: stored sealed (enc:).
-version=$(curl -fs http://127.0.0.1:18080/admin/api/config/all | grep -o "\"version\":[0-9]*" | cut -d: -f2)
-curl -fs -X PUT -H 'Content-Type: application/json' http://127.0.0.1:18080/admin/api/config/providers/pasted \
+version=$(curl -fs http://127.0.0.1:18080/backstage/api/config/all | grep -o "\"version\":[0-9]*" | cut -d: -f2)
+curl -fs -X PUT -H 'Content-Type: application/json' http://127.0.0.1:18080/backstage/api/config/providers/pasted \
   -d "{\"version\":$version,\"provider\":{\"kind\":\"openai_compatible\",\"base_url\":\"http://127.0.0.1:19999/v1\",\"allow_private\":true,\"keys\":[{\"paste\":\"sk-pasted-fixture\"}]}}" >/dev/null
 
 key=$("$work/bin/tiny-ai-gateway" keys create -db "$db" -name fixture -budget 5 -models fast,smart,pasted/mock_tokens3 | grep -o 'tgw_[A-Za-z0-9_]*')

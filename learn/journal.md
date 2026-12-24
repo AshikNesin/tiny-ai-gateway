@@ -1555,6 +1555,10 @@ from `GET /v1/models` and both virtual-key and keyless tailnet auth work.
   (not people), and `CheckSchedule.run` rejects when its object ends so its
   background promise should catch shutdown errors cleanly.
 
+- Renamed the admin route prefix from `/admin/` to `/backstage/` across Go
+  routing, reserved provider names, Vite `base`, React Router `basename`, API
+  clients, tests, and docs (ADR-0052, amending ADR-0026).
+
 **Next:** Run `pi-roam plugin install ./integrations/pi-roam` (or from git
 once pushed) and connect `tiny-ai-gateway.tail8073d.ts.net` with Keyless
 (Tailnet) or a virtual key.
