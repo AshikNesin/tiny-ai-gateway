@@ -1510,3 +1510,44 @@ workspace (`groot/core/*` is `@groot/core/*`, plus `groot/jobs` and
 **Learned:** a sync runs the project's copy of the tool, so a release that
 moves synced paths needs the target's lists; from 0.3.0 the tool reads them
 from groot-go at both commits.
+
+
+## 2026-12-24: Official Pi Roam plugin (ADR-0050)
+
+**Asked:** Figure out why connecting `tiny-ai-gateway` in Pi Roam showed
+"No models available", then build an official Pi Roam plugin to fix it.
+
+**Done:**
+- Investigated `earendil-works/pi/apps/roam`: Pi Roam's built-in Compatible
+  endpoint (`pi.providers.compatible`) hardcodes `getModels: () => []` and
+  never calls `GET /v1/models`; it also requires typing an API key, which
+  conflicts with keyless tailnet access (ADR-0045).
+- Built `integrations/pi-roam/` (`ashiknesin.tiny-ai-gateway`), implementing
+  `pi.providers.model-provider` across server (`server.ts`, `store.ts`,
+  `flow.ts`, `discover.ts`), worker (`worker.ts`), and web (`web.tsx`,
+  `make.tsx`, `settings.tsx`) facets, reusing the gateway model-mapping logic
+  in `gateway.ts` and auto-discovering `tiny-ai-gateway` on the Tailnet, env,
+  and localhost.
+- Added the same Tailnet/localhost auto-discovery (`integrations/pi/discover.ts`)
+  and keyless `/login` support to the `pi` CLI extension (`integrations/pi/index.ts`).
+- Added `"chord": { "plugins": ["integrations/pi-roam"] }` to the root
+  `package.json` so `pi-roam plugin install git:github.com/AshikNesin/tiny-ai-gateway`
+  works from the repository URL.
+- Added a Pi Roam entry on the admin Connect page (`web/src/lib/agents.ts`),
+  wrote `docs/adr/0050-pi-roam-plugin.md`, and updated `learn/15-coding-agents.md`,
+  `docs/DESIGN.md`, and `README.md`.
+
+**Decisions:** ADR-0050 — ship a native Pi Roam plugin in `integrations/pi-roam/`
+rather than documenting manual `models.json` entries, so models auto-discover
+from `GET /v1/models` and both virtual-key and keyless tailnet auth work.
+
+**Learned:**
+- In Pi Roam's `saveSignInCredential`, sign-ins started from a Make form (or
+  an unbound `SignInForm`) use `binding: "unbound"`, not `"thing"`.
+- On a `ModelProvider` thing, `authorize` is gated to the agent `use` tick
+  (not people), and `CheckSchedule.run` rejects when its object ends so its
+  background promise should catch shutdown errors cleanly.
+
+**Next:** Run `pi-roam plugin install ./integrations/pi-roam` (or from git
+once pushed) and connect `tiny-ai-gateway.tail8073d.ts.net` with Keyless
+(Tailnet) or a virtual key.

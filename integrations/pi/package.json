@@ -9,7 +9,7 @@
     "url": "git+https://github.com/AshikNesin/tiny-ai-gateway.git",
     "directory": "integrations/pi"
   },
-  "files": ["index.ts", "gateway.ts", "README.md"],
+  "files": ["index.ts", "gateway.ts", "discover.ts", "README.md"],
   "pi": {
     "extensions": ["./index.ts"]
   },

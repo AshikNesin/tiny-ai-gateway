@@ -1,9 +1,12 @@
 {
   "name": "tiny-ai-gateway",
   "private": true,
-  "description": "Lets `pi install git:github.com/AshikNesin/tiny-ai-gateway` find the pi extension in integrations/pi. The gateway itself is Go; see README.md.",
-  "keywords": ["pi-package"],
+  "description": "Lets `pi install` and `pi-roam plugin install` find the pi extension (integrations/pi) and Pi Roam plugin (integrations/pi-roam). The gateway itself is Go; see README.md.",
+  "keywords": ["pi-package", "pi-roam-plugin"],
   "pi": {
     "extensions": ["./integrations/pi/index.ts"]
+  },
+  "chord": {
+    "plugins": ["integrations/pi-roam"]
   }
 }

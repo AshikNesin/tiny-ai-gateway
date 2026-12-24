@@ -49,12 +49,13 @@ Either log in inside pi:
 /login tiny-ai-gateway
 ```
 
-pi asks for the gateway URL (`http://localhost:8080` if you leave it empty;
-a trailing `/v1` is fine) and a virtual key (`tgw_...`, from the admin
-page's Keys tab or `tiny-ai-gateway keys create`). It checks both by
-listing the models, then stores them in `~/.pi/agent/auth.json`. After a
-login pi says "no default model is configured for provider": pick one with
-`/model`.
+pi automatically discovers a running `tiny-ai-gateway` on your Tailnet (via
+`tailscale status --json` or MagicDNS `tiny-ai-gateway`) or `127.0.0.1:8080`
+and prefills its URL. Press Enter to accept it, then paste a virtual key
+(`tgw_...`) or leave the key blank for keyless Tailnet access (ADR-0045). It
+checks both by listing the models, then stores them in `~/.pi/agent/auth.json`.
+After a login pi says "no default model is configured for provider": pick one
+with `/model`.
 
 Or set the environment, which also works for `pi -p` and scripts:
 

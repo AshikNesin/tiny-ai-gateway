@@ -136,6 +136,30 @@ export const AGENTS: Agent[] = [
     ],
   },
   {
+    id: "pi-roam",
+    name: "Pi Roam",
+    icon: PiLogo,
+    steps: (c) => [
+      {
+        title: "Install the Pi Roam plugin",
+        body: "Pi Roam's built-in Compatible endpoint does not call GET /v1/models, so it shows \"No models available\" until you add each model by hand. This plugin registers tiny-ai-gateway as a native model provider and discovers every model automatically.",
+        snippet: { label: "Terminal", text: "pi-roam plugin install git:github.com/AshikNesin/tiny-ai-gateway" },
+        link: {
+          label: "Plugin README",
+          href: "https://github.com/AshikNesin/tiny-ai-gateway/tree/main/integrations/pi-roam",
+        },
+      },
+      {
+        title: "Add the provider in Pi Roam",
+        body: "Open Global → Settings → + New → Model provider → tiny-ai-gateway. Paste the gateway URL below, then choose Virtual key (tgw_...) or Keyless (Tailnet) if connecting over your tailnet.",
+        snippet: {
+          label: "Settings",
+          text: `Gateway URL: ${c.base}\nVirtual key: ${c.key}`,
+        },
+      },
+    ],
+  },
+  {
     id: "opencode",
     name: "OpenCode",
     icon: OpenCodeLogo,

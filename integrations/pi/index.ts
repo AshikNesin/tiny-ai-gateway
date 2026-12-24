@@ -28,6 +28,7 @@ import {
 import { anthropicMessagesApi, openAICompletionsApi } from "@earendil-works/pi-ai/compat";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { discoverGateways } from "./discover.ts";
 import {
 	addIncludeReasoning,
 	type CatalogLookup,
@@ -110,21 +111,39 @@ export function createGatewayProvider(): Provider {
 				name: "tiny-ai-gateway virtual key",
 				login: async (interaction) => {
 					const envUrl = URL_ENV.map((n) => process.env[n]).find((v) => v?.trim());
+					const found = await discoverGateways({ signal: interaction.signal }).catch(() => []);
+					const detected = found[0];
+					if (detected) {
+						const detail = detected.keyless
+							? `keyless ready, ${detected.modelCount} models`
+							: "virtual key required";
+						interaction.notify({
+							type: "info",
+							message: `tiny-ai-gateway: found ${detected.url} (${detected.source}, ${detail}).`,
+						});
+					}
+					const defaultUrl = envUrl || detected?.url || DEFAULT_BASE_URL;
 					const entered = await interaction.prompt({
 						type: "text",
 						message: "tiny-ai-gateway URL",
-						placeholder: envUrl ?? DEFAULT_BASE_URL,
+						placeholder: defaultUrl,
 					});
-					const baseUrl = normalizeBaseUrl(entered.trim() || envUrl || DEFAULT_BASE_URL);
+					const baseUrl = normalizeBaseUrl(entered.trim() || defaultUrl);
+					const matched = found.find((g) => g.url === baseUrl);
 					const apiKey = (
-						await interaction.prompt({ type: "secret", message: "Virtual key (tgw_...)" })
+						await interaction.prompt({
+							type: "secret",
+							message: matched?.keyless
+								? "Virtual key (leave blank for keyless Tailnet)"
+								: "Virtual key (tgw_..., or leave blank for keyless Tailnet)",
+						})
 					).trim();
-					if (!apiKey) throw new Error("tiny-ai-gateway needs a virtual key.");
-					// Check both now, so a typo shows up here and not on the first prompt.
+					// Check URL and credentials now, so a typo shows up here and not on the first prompt.
 					const list = await fetchGatewayModels({ baseUrl, apiKey }, interaction.signal);
 					fromLogin = toPiModels(list, baseUrl, lookupBuiltin);
 					lastFetch = Date.now();
-					interaction.notify({ type: "info", message: `tiny-ai-gateway: ${list.length} models available.` });
+					const mode = apiKey ? "" : " (keyless Tailnet)";
+					interaction.notify({ type: "info", message: `tiny-ai-gateway: ${list.length} models available${mode}.` });
 					return { type: "api_key", key: apiKey, env: { [URL_CREDENTIAL_ENV]: baseUrl } };
 				},
 				check: async ({ ctx, credential }) => {

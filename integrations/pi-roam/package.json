@@ -1,0 +1,29 @@
+{
+	"name": "tiny-ai-gateway-pi-roam",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"description": "Pi Roam model provider plugin for tiny-ai-gateway.",
+	"keywords": [
+		"pi-roam-plugin"
+	],
+	"license": "MIT",
+	"scripts": {
+		"format": "biome check --write .",
+		"typecheck": "tsc --noEmit",
+		"check": "tsc --noEmit && biome check . && pi-roam plugin check .",
+		"test": "node --import @earendil-works/pi-roam/v1/testing/register --test \"test/*.test.ts\""
+	},
+	"exports": {
+		"./contract.ts": "./contract.ts"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.10.0"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.4.9",
+		"@earendil-works/pi-roam": "^1.10.0",
+		"@types/node": "^22.0.0",
+		"typescript": "^5.9.3"
+	}
+}

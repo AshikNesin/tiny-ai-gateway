@@ -220,6 +220,17 @@ pi. Claude models go through `/v1/messages` (prompt caching and thinking as
 with pi's own Anthropic provider); the rest through `/v1/chat/completions`.
 See [integrations/pi/README.md](integrations/pi/README.md).
 
+For **Pi Roam**, install the native plugin (Pi Roam's built-in Compatible
+endpoint does not call `GET /v1/models`):
+
+```bash
+pi-roam plugin install git:github.com/AshikNesin/tiny-ai-gateway
+```
+
+Then add **tiny-ai-gateway** under Global → Settings → + New → Model provider
+with your gateway URL and either a virtual key (`tgw_...`) or **Keyless
+(Tailnet)**. See [integrations/pi-roam/README.md](integrations/pi-roam/README.md).
+
 ### Other agents
 
 The Connect page on the admin site has step-by-step setups, filled in with

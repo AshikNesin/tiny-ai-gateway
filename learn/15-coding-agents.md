@@ -146,9 +146,51 @@ routes:
 - `integrations/pi/index.ts`: the pi provider: `/login`, `refreshModels`
   and the stream functions that hand each request to pi's own clients.
 - `integrations/pi/gateway.test.ts`: the mapping and configuration tests.
-- `package.json` at the root: only a `pi` manifest, so
-  `pi install git:github.com/AshikNesin/tiny-ai-gateway` finds the
-  extension.
+- `package.json` at the root: holds both `pi` (for `pi install`) and
+  `chord.plugins` (for `pi-roam plugin install`), so one repository URL
+  installs both integrations.
+
+## Pi Roam: why Compatible endpoint lists no models
+
+Pi Roam runs a server (`server.ts`), a per-session worker (`worker.ts`), and
+a browser UI (`web.tsx`). Its built-in **Compatible endpoint**
+(`pi.providers.compatible`) intentionally never calls `GET /v1/models` — it
+returns `getModels: () => []` and expects every model to be entered by hand
+in Settings or `models.json`. It also requires an API key, which fails
+against the gateway's keyless tailnet listener (ADR-0045).
+
+`integrations/pi-roam/` implements Pi Roam's `pi.providers.model-provider`
+interface directly (ADR-0050):
+
+- `integrations/pi-roam/flow.ts`: offers two sign-in methods — Virtual key
+  (`tgw_...`) and Keyless (Tailnet) — stored in Pi Roam `Secrets`.
+- `integrations/pi-roam/server.ts` & `store.ts`: calls `GET /v1/models`
+  eagerly when the provider is created (so models appear immediately on the
+  Connected screen), caches the catalog in Chord SQLite, refreshes every
+  4 hours or on demand, and serves model definitions to session workers via
+  `ModelDefinitions`.
+- `integrations/pi-roam/worker.ts`: routes `anthropic-messages` models to
+  `/v1/messages` and all others to `/v1/chat/completions` with
+  `include_reasoning: true`.
+- `integrations/pi-roam/discover.ts`: probes `TINY_AIGW_BASE_URL`, online
+  Tailscale peers named `tiny-ai-gateway*` (via `tailscale status --json` or
+  MagicDNS), and `127.0.0.1:8080` with `/health` and a keyless `/v1/models`
+  check so the Make form prefills the URL and tells you if keyless is ready.
+- `integrations/pi-roam/make.tsx`, `settings.tsx`, `web.tsx`: the Make form
+  and Settings panel.
+
+### Try it (Pi Roam)
+
+```sh
+pi-roam plugin install ./integrations/pi-roam
+```
+
+Or run its integration tests (which boot a real Pi Roam `testServer` against
+a local stand-in gateway for both Virtual key and Keyless Tailnet modes):
+
+```sh
+pnpm --dir integrations/pi-roam test
+```
 
 ## Try it
 

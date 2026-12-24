@@ -15,8 +15,9 @@ web/node_modules/
 web/dist/*
 !web/dist/.gitkeep
 
-# pi extension: dev dependencies for its tests and typecheck
+# pi and pi-roam integrations: dev dependencies for tests and typecheck
 integrations/pi/node_modules/
+integrations/pi-roam/node_modules/
 
 # groot-go sync: the dry-run report (`make groot-check`)
 .groot/sync-report.json

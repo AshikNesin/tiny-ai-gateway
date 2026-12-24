@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "ashiknesin.tiny-ai-gateway",
+	"version": "0.1.0",
+	"title": "tiny-ai-gateway",
+	"description": "Connects Pi Roam to tiny-ai-gateway, discovering every model your key or tailnet caller may use from GET /v1/models.",
+	"icon": "lan",
+	"requires": ["pi.auth", "pi.providers", "pi.secrets"]
+}

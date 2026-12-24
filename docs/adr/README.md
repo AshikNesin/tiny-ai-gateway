@@ -67,3 +67,4 @@ answers to the PRD's open questions on 2026-12-06.
 | [0047](0047-remove-the-playground.md) | Remove the playground | Accepted (supersedes 0035) |
 | [0048](0048-four-packages.md) | Four packages: llm, store, gateway, tailnet | Accepted (amends 0037; amended by 0049) |
 | [0049](0049-adopt-groot-go.md) | Take the groot UI and the SPA handler from groot-go, kept in step by its sync tool | Accepted (amends 0024 and 0048) |
+| [0050](0050-pi-roam-plugin.md) | A Pi Roam plugin in this repository implementing `pi.providers.model-provider` | Accepted |

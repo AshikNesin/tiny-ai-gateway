@@ -1033,7 +1033,9 @@ tiny-ai-gateway/
   learn/               the course, the journal, the research
   website/             the project website: a static Astro site, its own npm package (ADR-0020)
   integrations/pi/     the pi coding agent extension, TypeScript, its own npm package (ADR-0041); the root
-                       package.json only points `pi install git:...` at it
+                       package.json points `pi install git:...` at it
+  integrations/pi-roam/  the Pi Roam plugin implementing `pi.providers.model-provider` (ADR-0050); the root
+                       package.json's `chord.plugins` points `pi-roam plugin install git:...` at it
   gateway.example.yaml  an example to import with `config import`
   examples/lab.yaml  the mock-provider lab that `make lab` runs (learn/00)
   Dockerfile  Makefile (includes groot.mk)  AGENTS.md  CONTRIBUTING.md
