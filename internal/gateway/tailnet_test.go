@@ -149,7 +149,10 @@ func TestTailnetKeylessOff(t *testing.T) {
 	if w.Code != 401 || !strings.Contains(w.Body.String(), "keyless access from the tailnet is off") {
 		t.Fatalf("keyless off: %d %s", w.Code, w.Body)
 	}
-	// A key still works over the tailnet.
+	// A key still works over the tailnet, and a bad key is rejected while keyless is off.
+	if w := g.tailnetPost(t, "100.64.0.5", "unused", chatBody("fast", false)); w.Code != 401 {
+		t.Fatalf("bad key with keyless off: %d %s", w.Code, w.Body)
+	}
 	if w := g.tailnetPost(t, "100.64.0.5", g.key, chatBody("fast", false)); w.Code != 200 {
 		t.Fatalf("key over tailnet: %d %s", w.Code, w.Body)
 	}
@@ -158,9 +161,10 @@ func TestTailnetKeylessOff(t *testing.T) {
 	}
 }
 
-// The public listener never runs keyless, and a presented key never falls
-// back to keyless.
-func TestTailnetNeverReplacesAKey(t *testing.T) {
+// The public listener always requires a valid key. On the tailnet listener
+// with keyless access on, a valid key still runs as that key, while a blank,
+// placeholder, or wrong key is ignored and runs as the Tailnet caller (ADR-0051).
+func TestTailnetKeylessFallback(t *testing.T) {
 	g, _ := newTailnetGateway(t, `{"enabled":true,"keyless":true}`)
 	if r := g.post(t, "/v1/chat/completions", "", chatBody("fast", false)); r.StatusCode != 401 {
 		t.Fatalf("public listener without a key: %d", r.StatusCode)
@@ -173,14 +177,26 @@ func TestTailnetNeverReplacesAKey(t *testing.T) {
 	if w.Code != 401 {
 		t.Fatalf("public listener from a tailnet address: %d", w.Code)
 	}
+	// Wrong, dummy, and blank keys on the tailnet listener fall through to keyless.
 	bad := "tgw_abcd1234_" + strings.Repeat("x", 43)
-	if w := g.tailnetPost(t, "100.64.0.5", bad, chatBody("fast", false)); w.Code != 401 || !strings.Contains(w.Body.String(), "invalid API key") {
-		t.Fatalf("bad key over tailnet: %d %s", w.Code, w.Body)
+	for i, key := range []string{"   ", "unused", "sk-placeholder", bad} {
+		w := g.tailnetPost(t, "100.64.0.5", key, chatBody("fast", false))
+		if w.Code != 200 {
+			t.Fatalf("tailnet with key %q: %d %s", key, w.Code, w.Body)
+		}
+		if row := g.rows(t, i+1)[0]; row.KeyID != TailnetCallerID || row.Client != "laptop (owner@example.com)" {
+			t.Fatalf("tailnet with key %q logged as %q / %q", key, row.KeyID, row.Client)
+		}
 	}
+	// Shared/foreign machines are still refused even when they send a dummy key.
+	if w := g.tailnetPost(t, "100.64.0.7", "unused", chatBody("fast", false)); w.Code != 403 {
+		t.Fatalf("shared machine with dummy key: %d %s", w.Code, w.Body)
+	}
+	// A valid virtual key still runs as that key, not as the Tailnet caller.
 	if w := g.tailnetPost(t, "100.64.0.5", g.key, chatBody("fast", false)); w.Code != 200 {
 		t.Fatalf("good key over tailnet: %d", w.Code)
 	}
-	if row := g.lastRow(t); row.KeyID == TailnetCallerID || row.Client != "" {
+	if row := g.rows(t, 5)[0]; row.KeyID == TailnetCallerID || row.Client != "" {
 		t.Fatalf("keyed request logged as %q / %q", row.KeyID, row.Client)
 	}
 }

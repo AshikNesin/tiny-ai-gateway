@@ -1,6 +1,6 @@
 # 0045. The tailnet's own machines may call without a key, as the caller "Tailnet"
 
-- Status: Accepted
+- Status: Accepted (amended by 0051)
 - Date: 2026-12-19
 - Learn: [06 Auth and virtual keys](../../learn/06-auth-and-virtual-keys.md), section "Keyless calls from the tailnet"
 

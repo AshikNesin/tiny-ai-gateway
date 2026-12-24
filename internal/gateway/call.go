@@ -100,14 +100,28 @@ func (rj *rejection) setHeaders(w http.ResponseWriter) {
 	}
 }
 
-// authenticate finds out who is calling. A request that presents a key is
-// checked as a key, wherever it came from. One with no key is the Tailnet
-// caller if it came over the tailnet from one of the tailnet's own
-// machines and keyless access is on; anywhere else it is refused.
+// authenticate finds out who is calling. A valid gateway key always runs as
+// that key. On the tailnet listener with keyless access enabled, a missing,
+// blank, or unrecognized key falls through to the Tailnet caller (ADR-0051)
+// so SDKs and tools that require a placeholder API key work out of the box.
+// The public listener always requires a valid key.
 func (c *call) authenticate(r *http.Request, allowQuery bool) *rejection {
 	c.row.App = appName(r.Header.Get("X-App-Name"))
 	secret := keyFromRequest(r, allowQuery)
-	if secret == "" && viaTailnet(r) {
+	if secret != "" {
+		k, err := checkKey(c.snap, secret, c.start)
+		if err == nil {
+			c.useCaller(k)
+			return nil
+		}
+		if !viaTailnet(r) || !c.snap.Tailnet.Keyless {
+			c.s.m.rejected.WithLabelValues("auth").Inc()
+			rj := reject(keyErrStatus(err), "authentication_error", err.Error())
+			rj.final = true
+			return rj
+		}
+	}
+	if viaTailnet(r) {
 		caller, client, err := c.s.tailnetCaller(r.Context(), c.snap, r.RemoteAddr)
 		if err != nil {
 			c.s.m.rejected.WithLabelValues("auth").Inc()

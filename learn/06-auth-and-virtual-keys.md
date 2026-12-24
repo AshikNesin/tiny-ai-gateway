@@ -185,9 +185,12 @@ owned by a tag rather than a person).
 
 Two rules make it safe to add:
 
-- **A key is never replaced.** A request that sends a key is checked as that
-  key, on any listener. A wrong key is a 401, not a quiet fall back to
-  keyless, so a mistake shows up.
+- **A valid key still wins; a blank or invalid key falls back to keyless
+  (ADR-0051).** If a client sends a valid `tgw_...` key over the tailnet, it
+  runs as that key. If it sends no key, a blank key, or a placeholder/wrong
+  key while keyless access is on, the gateway ignores the key and runs as
+  `Tailnet` — so SDKs that require a non-empty API key field work without
+  special headers. With keyless off, an invalid key is still a 401.
 - **Only the tailnet listener can be keyless.** The handler for the tailnet
   listener is wrapped (`ViaTailnet`) to mark its requests. The public port
   has no mark, so a request there without a key is a 401 whatever address

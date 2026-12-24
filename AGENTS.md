@@ -39,7 +39,8 @@ A change is finished only when all of these are true:
 - Nothing on the request path may block on logging, metrics or SQLite
   (ADR-0011). Every buffer, queue and body has a size limit.
 - The public port always needs a key; only the tailnet listener may run a
-  request without one, and a presented key is never replaced (ADR-0045).
+  request keyless, and a valid presented key still runs as that key while a
+  blank or invalid key falls back to keyless when enabled (ADR-0045, ADR-0051).
 - Never log provider keys, virtual key secrets, prompts or responses. The one
   exception is `request_bodies`, for keys that opted in (ADR-0028); bodies
   never go to stdout or slog.

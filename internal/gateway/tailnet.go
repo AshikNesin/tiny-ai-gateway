@@ -11,8 +11,10 @@ package gateway
 // "Tailnet", with that caller's models, limits and budget. The machine's
 // name goes into the request log's client column.
 //
-// A request that presents a key is always checked as a key and never falls
-// back to keyless; a request on the public listener always needs a key.
+// A valid virtual key always runs as that key; on the tailnet listener with
+// keyless access on, a missing, blank, or invalid key is ignored and falls
+// through to the Tailnet caller (ADR-0051). The public listener always needs
+// a valid key.
 
 import (
 	"context"

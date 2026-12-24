@@ -721,7 +721,8 @@ under `tailnet`. The machine's short name, plus the owner's login for a
 machine that is not tagged, goes into the request log's `client` column.
 
 Two rules hold on every listener: a request that sends a key is checked as
-that key and never falls back to keyless, and the public port never runs a
+that key; when keyless access is enabled on the tailnet listener, a missing,
+blank, or invalid key falls through to the `Tailnet` caller (ADR-0051). The public port never runs a
 request without a key. WhoIs answers are cached 30 seconds per IP address
 (`whoisCache`, `internal/gateway/tailnet.go`); the node itself is
 `internal/tailnet` (ADR-0044).
@@ -974,7 +975,8 @@ default, after v1 unless needed sooner.
   Tailscale is turned off. Keyless access trusts the tailnet's WhoIs, and
   only for requests that came in on the tailnet listener: shared-in machines,
   machines outside this tailnet's MagicDNS suffix and denied addresses need
-  a key. A key is never replaced by keyless access.
+  a key. A valid key still runs as that key; on the keyless tailnet listener,
+  a blank or invalid key falls back to keyless access (ADR-0051).
 - **Provider keys at rest** (ADR-0022). Prefer `env:` or `file:` references.
   A key pasted on the admin page is sealed with AES-256-GCM (key: SHA-256 of
   `TINY_AIGW_SECRET_KEY`, a random 12-byte nonce per value) and stored as
@@ -1113,7 +1115,7 @@ an MCP server like release-hub's.
 | Adapter translation | Requests translate to each wire format; streams and responses translate back | `internal/llm/provider_test.go` |
 | End to end | The real server, over real HTTP, against the mock provider: every provider, auth, limits, fallback, passthrough, cancel | `internal/gateway/server_test.go` and the other `_test.go` files there |
 | Upgrade | A database written by the gateway before the rewrite opens with no manual step: keys, sealed provider keys, config, spend, history and bodies | `internal/gateway/upgrade_test.go`, fixture from `testdata/make-v1-db.sh` |
-| Keyless tailnet | Shared-in and foreign machines refused, allow and deny lists, a key never replaced, the public port always keyed, the Tailnet caller's limits and budget, WhoIs caching (a fake tailnet) | `internal/gateway/tailnet_test.go`, `internal/tailnet/node_test.go` |
+| Keyless tailnet | Shared-in and foreign machines refused, allow and deny lists, valid key kept / invalid or blank key falls back to keyless when enabled, the public port always keyed, the Tailnet caller's limits and budget, WhoIs caching (a fake tailnet) | `internal/gateway/tailnet_test.go`, `internal/tailnet/node_test.go` |
 | Golden files per adapter (not yet) | A request and a recorded provider stream translate to exactly the expected bytes | `internal/llm/testdata/` |
 | Fuzzing | The SSE parser never panics or grows without bound; splitting a stream at any byte yields the same events | `internal/llm/sse_test.go` |
 | SDK conformance (not yet) | The official OpenAI and Anthropic SDKs work against the gateway, including error classes and mid-stream errors | `test/conformance` |
