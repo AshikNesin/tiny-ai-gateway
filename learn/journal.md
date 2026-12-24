@@ -1530,10 +1530,12 @@ from groot-go at both commits.
   and localhost.
 - Added the same Tailnet/localhost auto-discovery (`integrations/pi/discover.ts`)
   and keyless `/login` support to the `pi` CLI extension (`integrations/pi/index.ts`).
-- Updated `internal/gateway/call.go` (`authenticate`) and `tailnet_test.go`
-  (ADR-0051, amending ADR-0045): on the tailnet listener with keyless access
-  on, a blank or invalid API key is ignored and falls back to the `Tailnet`
-  caller (while a valid `tgw_...` key still runs as that key, and the public
+- Updated `internal/gateway/call.go` (`authenticate`), `internal/gateway/tailnet.go`,
+  `internal/tailnet/node.go`, and `tailnet_test.go` (ADR-0051, amending ADR-0045):
+  on the tailnet listener with keyless access on, a blank or invalid API key is
+  ignored and falls back to the `Tailnet` caller, and shared-in tailnet machines
+  are admitted as long as `WhoIs` identifies them and they pass the allow/deny
+  lists (while a valid `tgw_...` key still runs as that key, and the public
   listener still always requires a valid key).
 - Added `"chord": { "plugins": ["integrations/pi-roam"] }` to the root
   `package.json` so `pi-roam plugin install git:github.com/AshikNesin/tiny-ai-gateway`

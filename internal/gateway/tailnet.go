@@ -158,12 +158,12 @@ func (p TailnetPolicy) admits(a netip.Addr) error {
 var (
 	errKeylessOff = errors.New("missing API key: send a gateway key (tgw_...); keyless access from the tailnet is off " +
 		"(turn it on under Settings > Tailnet)")
-	errNotOwnTailnet = errors.New("this machine is not part of the gateway's tailnet")
 )
 
 // tailnetCaller identifies a keyless request that came over the tailnet.
 // It returns the Tailnet caller and the machine to log as its client, or a
-// refusal that says why.
+// refusal that says why. Any peer known to WhoIs (including shared-in
+// machines) is admitted if it passes the allow and deny lists (ADR-0051).
 func (s *Server) tailnetCaller(ctx context.Context, snap *Snapshot, remoteAddr string) (*Caller, string, error) {
 	pol := snap.Tailnet
 	if s.tailnet == nil || !pol.Keyless {
@@ -181,14 +181,10 @@ func (s *Server) tailnetCaller(ctx context.Context, snap *Snapshot, remoteAddr s
 		return nil, "", fmt.Errorf("could not tell which tailnet machine this is (%v); send a gateway key instead", err)
 	}
 	machine := strings.TrimSuffix(peer.Name, ".")
-	if peer.Shared {
-		return nil, "", fmt.Errorf("%s is shared into this tailnet from another one; keyless access is only for the tailnet's own machines, so send a gateway key", machine)
-	}
-	suffix := strings.Trim(s.tailnet.Status().MagicDNSSuffix, ".")
-	if suffix == "" || !strings.HasSuffix(machine, "."+suffix) {
-		return nil, "", fmt.Errorf("%w (%s); send a gateway key", errNotOwnTailnet, machine)
-	}
 	client, _, _ := strings.Cut(machine, ".")
+	if client == "" {
+		client = ap.Addr().Unmap().String()
+	}
 	if !peer.Tagged && peer.Login != "" {
 		client += " (" + peer.Login + ")"
 	}

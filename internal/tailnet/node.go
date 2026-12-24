@@ -253,8 +253,15 @@ func peerOf(who *apitype.WhoIsResponse) (gateway.TailnetPeer, error) {
 	if who == nil || who.Node == nil {
 		return gateway.TailnetPeer{}, errors.New("no machine at that address")
 	}
+	name := who.Node.Name
+	if name == "" {
+		name = who.Node.ComputedName
+	}
+	if name == "" && who.Node.Hostinfo.Valid() {
+		name = who.Node.Hostinfo.Hostname()
+	}
 	p := gateway.TailnetPeer{
-		Name:   who.Node.Name,
+		Name:   name,
 		Tagged: who.Node.IsTagged(),
 		// A machine shared in from another tailnet: its owner is someone
 		// else (Sharer), or it is in the map only because its owner was

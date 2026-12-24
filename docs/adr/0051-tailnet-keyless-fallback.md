@@ -24,8 +24,12 @@ On the **tailnet listener**, when **keyless access is enabled**:
    that virtual key (preserving per-key budgets, allowlists, and logs).
 2. If the request carries **no key, a blank key, or an invalid/unrecognized
    key**, ignore the presented key and authenticate as the keyless `Tailnet`
-   caller (still enforcing the tailnet allow/deny lists, WhoIs, non-shared
-   check, and MagicDNS suffix check from ADR-0045).
+   caller.
+3. **Allow shared tailnet nodes** (machines shared into or out of the
+   tailnet, such as cloud VMs) as long as `WhoIs` identifies the peer and
+   its IP passes the allow and deny lists in Settings > Tailnet. If `WhoIs`
+   returns no DNS name, fall back to `ComputedName`, `Hostinfo.Hostname()`,
+   or the peer's Tailscale IP for the request log's `client` column.
 
 Unchanged rules:
 

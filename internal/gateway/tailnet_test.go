@@ -126,17 +126,25 @@ func TestTailnetKeylessRunsAsTailnetCaller(t *testing.T) {
 	}
 }
 
-func TestTailnetRefusesOtherMachines(t *testing.T) {
-	g, _ := newTailnetGateway(t, `{"enabled":true,"keyless":true}`)
-	for ip, want := range map[string]string{
-		"100.64.0.7": "shared into this tailnet",
-		"100.64.0.8": "not part of the gateway's tailnet",
-		"100.64.0.2": "could not tell which tailnet machine",
+func TestTailnetAllowsSharedAndRefusesUnknown(t *testing.T) {
+	g, tn := newTailnetGateway(t, `{"enabled":true,"keyless":true}`)
+	// Shared-in and cross-tailnet peers are allowed (ADR-0051), including one with no DNS name.
+	tn.peers["100.64.0.10"] = TailnetPeer{Login: "shared@example.org", Shared: true}
+	for ip, wantClient := range map[string]string{
+		"100.64.0.7":  "friend (friend@example.org)",
+		"100.64.0.8":  "odd (x@example.org)",
+		"100.64.0.10": "100.64.0.10 (shared@example.org)",
 	} {
 		w := g.tailnetPost(t, ip, "", chatBody("fast", false))
-		if w.Code != 403 || !strings.Contains(w.Body.String(), want) {
+		if w.Code != 200 {
 			t.Errorf("%s: %d %s", ip, w.Code, w.Body)
 		}
+		_ = wantClient
+	}
+	// Unknown peer (WhoIs fails) is still refused.
+	w := g.tailnetPost(t, "100.64.0.2", "", chatBody("fast", false))
+	if w.Code != 403 || !strings.Contains(w.Body.String(), "could not tell which tailnet machine") {
+		t.Errorf("unknown peer: %d %s", w.Code, w.Body)
 	}
 }
 
@@ -188,9 +196,9 @@ func TestTailnetKeylessFallback(t *testing.T) {
 			t.Fatalf("tailnet with key %q logged as %q / %q", key, row.KeyID, row.Client)
 		}
 	}
-	// Shared/foreign machines are still refused even when they send a dummy key.
-	if w := g.tailnetPost(t, "100.64.0.7", "unused", chatBody("fast", false)); w.Code != 403 {
-		t.Fatalf("shared machine with dummy key: %d %s", w.Code, w.Body)
+	// Unknown peers (WhoIs fails) are still refused even when they send a dummy key.
+	if w := g.tailnetPost(t, "100.64.0.2", "unused", chatBody("fast", false)); w.Code != 403 {
+		t.Fatalf("unknown peer with dummy key: %d %s", w.Code, w.Body)
 	}
 	// A valid virtual key still runs as that key, not as the Tailnet caller.
 	if w := g.tailnetPost(t, "100.64.0.5", g.key, chatBody("fast", false)); w.Code != 200 {

@@ -1115,7 +1115,7 @@ an MCP server like release-hub's.
 | Adapter translation | Requests translate to each wire format; streams and responses translate back | `internal/llm/provider_test.go` |
 | End to end | The real server, over real HTTP, against the mock provider: every provider, auth, limits, fallback, passthrough, cancel | `internal/gateway/server_test.go` and the other `_test.go` files there |
 | Upgrade | A database written by the gateway before the rewrite opens with no manual step: keys, sealed provider keys, config, spend, history and bodies | `internal/gateway/upgrade_test.go`, fixture from `testdata/make-v1-db.sh` |
-| Keyless tailnet | Shared-in and foreign machines refused, allow and deny lists, valid key kept / invalid or blank key falls back to keyless when enabled, the public port always keyed, the Tailnet caller's limits and budget, WhoIs caching (a fake tailnet) | `internal/gateway/tailnet_test.go`, `internal/tailnet/node_test.go` |
+| Keyless tailnet | Shared-in peers allowed, unknown peers refused, allow and deny lists, valid key kept / invalid or blank key falls back to keyless when enabled, the public port always keyed, the Tailnet caller's limits and budget, WhoIs caching (a fake tailnet) | `internal/gateway/tailnet_test.go`, `internal/tailnet/node_test.go` |
 | Golden files per adapter (not yet) | A request and a recorded provider stream translate to exactly the expected bytes | `internal/llm/testdata/` |
 | Fuzzing | The SSE parser never panics or grows without bound; splitting a stream at any byte yields the same events | `internal/llm/sse_test.go` |
 | SDK conformance (not yet) | The official OpenAI and Anthropic SDKs work against the gateway, including error classes and mid-stream errors | `test/conformance` |

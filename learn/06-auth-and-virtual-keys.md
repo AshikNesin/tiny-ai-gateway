@@ -201,9 +201,10 @@ Two rules make it safe to add:
 `authenticate` sees no key and the tailnet mark; `tailnetCaller` checks that
 keyless is on, that `100.64.0.5` is allowed, asks WhoIs (cached for 30
 seconds per address, so the next call skips it) and gets `laptop.tail1234.ts.net.`,
-owner `you@example.com`, not shared. The suffix matches, so the request runs
-as Tailnet with client `laptop (you@example.com)`. A friend's machine shared
-into your tailnet gets a 403 that says it needs a key.
+owner `you@example.com`. The request runs as Tailnet with client
+`laptop (you@example.com)`. Shared-in tailnet machines are also admitted
+(ADR-0051) and controlled by the allow/deny lists; an unknown peer where
+WhoIs fails still gets a 403.
 
 ## In this codebase
 
