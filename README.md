@@ -4,7 +4,7 @@ A self-hosted AI gateway in one Go binary and one SQLite file, built for a singl
 
 [![Watch the 60-second demo of tiny-ai-gateway](docs/screenshots/demo-poster.png)](docs/screenshots/demo.webm)
 
-*Click to watch the 60-second product walkthrough ([`demo.webm`](docs/screenshots/demo.webm)): providers, creating a budgeted virtual key, Connect recipes, and live streamed requests updating spend in real time.*
+*Click to watch the 60-second 1080p product demo ([`demo.webm`](docs/screenshots/demo.webm)): overview & healthy providers, creating a budgeted virtual key, Connect recipes, and live streamed requests updating spend in real time.*
 
 <details>
 <summary>Admin UI screenshots: Overview, Requests, Keys, and Connect</summary>
