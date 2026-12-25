@@ -16,6 +16,9 @@ import type {
   TailnetView,
   TestResult,
   UsageRow,
+  WorkerInfo,
+  WorkerToken,
+  CreatedWorkerToken,
 } from "./types";
 
 /** Where the admin API lives on the gateway (ADR-0026). Paths below start at /api. */
@@ -65,6 +68,8 @@ export const keys = {
   status: ["status"] as const,
   tailnet: ["tailnet"] as const,
   providerModels: (name: string) => ["provider-models", name] as const,
+  workers: ["workers"] as const,
+  workerTokens: ["worker-tokens"] as const,
 };
 
 /** Everything a configuration change invalidates. */
@@ -144,6 +149,20 @@ export const useTailnet = () =>
 export const useStatus = () =>
   useQuery({ queryKey: keys.status, queryFn: () => api<Status>("GET", "/api/config"), ...LIVE });
 
+/** Workers currently (or recently) registered, refreshed live. */
+export const useWorkers = () =>
+  useQuery({
+    queryKey: keys.workers,
+    queryFn: async () => (await api<WorkerInfo[] | null>("GET", "/api/workers")) ?? [],
+    ...LIVE,
+  });
+
+export const useWorkerTokens = () =>
+  useQuery({
+    queryKey: keys.workerTokens,
+    queryFn: async () => (await api<WorkerToken[] | null>("GET", "/api/workers/tokens")) ?? [],
+  });
+
 /**
  * The changes. Configuration saves carry the version the page loaded: if the
  * configuration changed since (another tab, the CLI), the gateway answers 409
@@ -176,6 +195,8 @@ export const gw = {
   saveTailnet: (version: number, tailnet: TailnetSettings) =>
     api<{ version: number }>("PUT", "/api/tailnet", { tailnet, version }),
   testModel: (name: string) => api<TestResult>("POST", `/api/config/models/${enc(name)}/test`, {}),
+  createWorkerToken: (name: string) => api<CreatedWorkerToken>("POST", "/api/workers/tokens", { name }),
+  revokeWorkerToken: (id: string) => api("DELETE", `/api/workers/tokens/${enc(id)}`),
 
   /** The whole configuration as YAML, saved as a file. */
   exportConfig: async () => {

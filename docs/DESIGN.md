@@ -51,7 +51,8 @@ Decisions at a glance:
 | Dependencies | Standard library first; tsnet for the tailnet | [0013](adr/0013-dependency-policy.md), [0044](adr/0044-embedded-tailnet-node.md) |
 | Tailnet | Optional embedded tsnet node; the tailnet's own machines may call without a key, as the caller Tailnet; optional outbound exit-node routing with direct fallback | [0044](adr/0044-embedded-tailnet-node.md), [0045](adr/0045-keyless-tailnet-caller.md), [0053](adr/0053-tailscale-exit-node.md) |
 | Which app called | The `X-App-Name` header, stored as a label | [0046](adr/0046-app-name-header.md) |
-| Code layout | Four packages: `llm`, `store`, `gateway`, `tailnet` | [0048](adr/0048-four-packages.md) |
+| Code layout | Five packages: `llm`, `store`, `gateway`, `tailnet`, `worker` (amended by 0054) | [0048](adr/0048-four-packages.md), [0054](adr/0054-agent-worker-bridge.md) |
+| Antigravity workers | Outbound `tiny-ai-worker` speaks ACP to the signed-in CLI; gateway exposes `agent_worker` providers with `tgww_...` worker tokens and `plan` pricing | [0054](adr/0054-agent-worker-bridge.md) |
 | Listeners | One port; admin API, UI, metrics and profiler under `/backstage/` | [0026](adr/0026-one-port-admin-under-prefix.md) (supersedes [0014](adr/0014-two-listeners.md)) |
 | Process | `learn/` and ADRs are part of done | [0015](adr/0015-learn-and-adrs-are-part-of-done.md) |
 
@@ -95,7 +96,9 @@ flowchart TB
   end
 
   U <-->|real provider key| P[LLM providers<br/>OpenAI-compatible, Anthropic, Gemini]
-  Q -->|batched insert| DB[(SQLite<br/>keys, request log, spend)]
+  U <-->|SSE control + NDJSON job events| W[tiny-ai-worker<br/>dial out, separate machine]
+  W <-->|ACP over stdio| CLI[agy acp --stdio<br/>signed-in CLI]
+  Q -->|batched insert| DB[(SQLite<br/>keys, request log, spend, worker tokens)]
   DB -.keys on load and change.-> S
 ```
 
@@ -332,13 +335,45 @@ other pair goes through the canonical schema.
 | `OpenAI` | `internal/llm/openai.go` | OpenAI, OpenRouter, and any OpenAI-compatible server (Groq, vLLM, Ollama, ...) |
 | `Anthropic` | `internal/llm/anthropic.go` | Anthropic Messages API |
 | `Gemini` | `internal/llm/gemini.go` | Gemini AI Studio, including embeddings |
+| `Worker` | `internal/llm/worker.go` | `agent_worker` providers backed by `tiny-ai-worker` (Antigravity CLI over ACP); text only, no client tools |
 | Bedrock, Vertex, Azure | not built | AWS event-stream framing, SigV4, OAuth refresh: after v1 |
 
 An OpenAI-compatible provider needs no code, only config, with one known
 quirk flag (`quirks: {no_stream_options: true}` for servers that reject
 `stream_options`).
 
-### 6.4 When a provider cannot do what was asked
+### 6.4 Worker-backed models (Antigravity)
+
+A provider of kind `agent_worker` (ADR-0054) has no base URL and no API key.
+`internal/llm/worker.go` turns a canonical chat request into a `WorkerJob`
+(text messages, system text, optional reasoning effort and max tokens) and
+turns the worker's event stream (`start`, `delta`, `reasoning_delta`,
+`usage`, `finish`, `error`) back into canonical stream events. Images and
+client-side tools are rejected as `bad_request`.
+
+`cmd/tiny-ai-worker` runs on the machine with the signed-in Antigravity CLI.
+It spawns `agy acp --stdio`, speaks ACP JSON-RPC over stdio, and dials out to
+the gateway's `/backstage/workers/...` endpoints (no inbound port): register,
+an SSE control stream for job and cancel commands, heartbeats, and one
+streaming NDJSON upload per job. The gateway accepts a dedicated hashed,
+revocable worker token (`tgww_...`), keeps online workers in an in-memory
+registry (`internal/gateway/workers.go`), and models the worker as an
+`http.RoundTripper` (`workerTransport`) in the client pool so routes, retries,
+fallbacks and the first-byte commit point are unchanged. `RoundTrip` waits
+for the worker's `start` event before returning headers, so failures before
+`start` are retryable; `cancel` commands are pushed on the SSE stream when the
+client disconnects.
+
+One ACP session serves one prompt; prior turns are flattened into a transcript
+and system text uses ACP's `systemPrompt.append` when advertised. Safe
+defaults: plan mode, tool permissions cancelled unless `-allow-tools`,
+read-only workspace-confined file reads (1 MiB cap), bounded concurrency,
+timeouts and queues. Tokens reported by ACP `turnUsage` are recorded; cost is
+`price_source = "plan"`, `cost_usd = 0` (subscription plan, not metered API).
+Tests use a fake ACP server and an httptest gateway (`internal/worker`), plus
+gateway token/registry/transport/full-flow tests (`internal/gateway/workers_test.go`).
+
+### 6.5 When a provider cannot do what was asked
 
 | Situation | Policy | Example |
 | --- | --- | --- |
@@ -620,7 +655,7 @@ CREATE TABLE requests (
   input_tokens     INTEGER, output_tokens INTEGER,
   cached_tokens    INTEGER, reasoning_tokens INTEGER,
   cost_usd         REAL,
-  price_source     TEXT NOT NULL DEFAULT '',  -- 003: config | provider | models.dev | none (ADR-0027)
+  price_source     TEXT NOT NULL DEFAULT '',  -- 003: config | provider | models.dev | none; 0054 adds plan (ADR-0027, ADR-0054)
   usage_estimated  INTEGER NOT NULL DEFAULT 0,
   error_type       TEXT,
   client_cancelled INTEGER NOT NULL DEFAULT 0,
@@ -659,6 +694,15 @@ CREATE TABLE config_meta (
   version       INTEGER NOT NULL,  -- bumped by every save; 0 = never saved
   updated_at    TEXT,
   imported_from TEXT               -- the YAML file imported on first start
+);
+
+-- 007-worker-tokens.sql: worker credentials (ADR-0054)
+CREATE TABLE worker_tokens (
+  id          TEXT PRIMARY KEY,   -- short public id
+  secret_hash BLOB NOT NULL,      -- SHA-256 of the tgww_ secret
+  name        TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  revoked_at  TEXT
 );
 ```
 
@@ -708,6 +752,15 @@ connects from loopback. Only `/backstage/api/`, `/backstage/metrics` and
 `/backstage/debug/` are guarded; the UI's files hold nothing secret. The UI checks the token
 with `GET /backstage/api/keys`, asks for it only when that answers 401, and keeps it in
 the browser's local storage.
+
+**Worker tokens** (ADR-0054) are separate: `tgww_<id>_<secret>`, stored as
+SHA-256 in `worker_tokens`, created/revoked with `tiny-ai-gateway workers
+create|list|revoke` or on the Providers page. They authenticate only
+`/backstage/workers/...` (register, SSE control, heartbeat, job event upload),
+never `/backstage/api/...` or `/v1/*`; the admin token is not accepted on
+worker endpoints. Revoking a token closes its worker's control streams and
+fails its jobs. The worker registry itself is in memory and rebuilt as
+workers reconnect with backoff.
 
 **Keyless calls from the tailnet** (ADR-0045). A request that arrives on the
 tailnet listener with no key is let in as the built-in caller `Tailnet` (id
@@ -864,6 +917,7 @@ from Settings > Tailnet.
 | OpenAI-compatible | `usage` in the body; in streams, a final chunk when `include_usage` is set |
 | Anthropic | Input in `message_start`, cumulative output in `message_delta` |
 | Gemini | `usageMetadata`, authoritative on the last event |
+| Worker (`agent_worker`) | `turnUsage` from ACP session updates and the prompt result when the agent reports it |
 
 If a client cancels mid-stream, output tokens are estimated from the bytes
 sent and the record is marked `usage_estimated`.
@@ -888,7 +942,10 @@ stored in `requests.price_source` (ADR-0027):
    (`TINY_AIGW_PRICING_REFRESH`, default off) re-downloads it in the
    background and swaps an atomic pointer. Neither drops a model: one the
    download no longer lists keeps its last price (`Table.Keep`, ADR-0042).
-4. `none`: $0, listed on the Models page as having no price.
+4. `plan`: $0 for `agent_worker` models that run on the owner's agent
+   subscription (ADR-0054); tokens are recorded for visibility, and the
+   unpriced warning treats `plan` as priced.
+5. `none`: $0, listed on the Models page as having no price.
 
 **Pipeline.**
 
@@ -996,13 +1053,16 @@ default, after v1 unless needed sooner.
 
 ## 15. Code layout
 
-Four packages (ADR-0048), plus pricing and the mock:
+Five packages (ADR-0048, amended by ADR-0054), plus pricing and the mock:
 
 ```
 tiny-ai-gateway/
   cmd/
-    tiny-ai-gateway/   serve | check | keys create|list|revoke|bodies | config import|export | help; flags with
-                       TINY_AIGW_* env overrides; signals; starts the tailnet node. Wiring only
+    tiny-ai-gateway/   serve | check | keys create|list|revoke|bodies | workers create|list|revoke |
+                       config import|export | help; flags with TINY_AIGW_* env overrides; signals;
+                       starts the tailnet node. Wiring only
+    tiny-ai-worker/    outbound ACP worker for the signed-in Antigravity CLI (ADR-0054); flags with
+                       TINY_AIGW_WORKER_* env
     mockllm/           the mock provider as a program
     pricegen/          rebuilds internal/pricing/models.json from models.dev (make prices)
     loadgen/           open-loop load generator (p50/p99)
@@ -1010,10 +1070,10 @@ tiny-ai-gateway/
     llm/               wire formats; imports nothing else in this module
                        types.go (canonical schema), errors.go (error classes, the gateway's error bodies),
                        openai_request.go, openai_response.go, messages.go (client formats),
-                       provider.go, openai.go, anthropic.go, gemini.go, tap.go, models.go (adapters, model lists),
+                       provider.go, openai.go, anthropic.go, gemini.go, worker.go, tap.go, models.go (adapters, model lists),
                        sse.go (incremental reader, fuzzed), client.go, watch.go (SSRF-safe client, timeouts)
-    store/             SQLite: store.go (Open, migrations), keys.go, requests.go, bodies.go, config.go;
-                       migrations/NNN-name.sql, embedded
+    store/             SQLite: store.go (Open, migrations), keys.go, worker_tokens.go, requests.go, bodies.go,
+                       config.go; migrations/NNN-name.sql, embedded
     gateway/           the gateway itself:
                        server.go (Options, New, Run, the route table), call.go (request lifecycle, auth),
                        run.go (retries and fallback), send.go (one upstream attempt), unified.go, passthrough.go,
@@ -1021,8 +1081,11 @@ tiny-ai-gateway/
                        recorder.go (the async request log and SQLite writer), bodies.go, metrics.go,
                        config.go, config_rows.go, config_store.go, snapshot.go, catalog.go, resolve.go,
                        state.go (the live snapshot, Change, reload), secret.go, sealed.go (provider keys),
-                       keys.go, keys_create.go (virtual keys), tailnet.go (keyless access, WhoIs cache),
+                       keys.go, keys_create.go (virtual keys), worker_tokens.go, workers.go (worker registry,
+                       protocol endpoints, workerTransport), tailnet.go (keyless access, WhoIs cache),
                        admin.go, adminconfig.go (admin API), spa.go (serves the UI with groot/core/spa), pool.go (HTTP clients)
+    worker/            the Antigravity worker: acp.go (ACP JSON-RPC client over stdio), worker.go (probe, register,
+                       SSE control, heartbeats, NDJSON job upload); imports only internal/llm
     tailnet/           the tsnet node: start, stop, status, WhoIs
     pricing/           models.dev list prices and model facts: built-in models.json, lookup, optional refresh
     mockllm/           the mock provider (OpenAI, Anthropic, Gemini formats)
@@ -1053,7 +1116,7 @@ What is borrowed from release-hub and what differs:
 | `http.ServeMux` with method patterns; one canonical route table | One port, two route tables: LLM traffic, and the admin side under `/backstage/` (ADR-0026) |
 | `modernc.org/sqlite`, WAL, embedded numbered migrations | SQLite is written only by a background batcher; hand-written SQL instead of sqlc |
 | Flags with environment overrides | Topology in SQLite, edited on the admin page and hot-reloaded |
-| `Options` struct injected into `New` | Four `internal/` packages (ADR-0048) instead of one `srv` package |
+| `Options` struct injected into `New` | Five `internal/` packages (ADR-0048, amended by ADR-0054) instead of one `srv` package |
 | Multi-stage Dockerfile, `CGO_ENABLED=0`, `/health` | Distroless or scratch runtime image |
 | React UI from the groot kit, built by pnpm, embedded with `go:embed` (ADR-0024) | The admin API stays plain JSON (`/backstage/api/...`) instead of the shell's `/api/v1` envelope; the token store replaces sessions |
 | `log/slog` | One JSON line per request with a fixed field set |
@@ -1063,7 +1126,8 @@ Dependencies (ADR-0013): the standard library on the request path, plus
 optional tailnet node, `tailscale.com/tsnet` (ADR-0044). The admin
 UI's JavaScript packages (`web/package.json`) are build-time only (ADR-0024).
 groot-go's Go packages (`groot/`, ADR-0049) add no Go module: it needs only the
-standard library and `modernc.org/sqlite`.
+standard library and `modernc.org/sqlite`. `tiny-ai-worker` and its ACP
+client use only the standard library (ADR-0054).
 
 ## 16. Build plan
 
@@ -1094,6 +1158,11 @@ one's numbers are measured.
 - M11: no `sync.Pool` (not needed at measured load) and no soak test yet.
 - `/p/{provider}/*` became `/{provider}/*` (ADR-0018).
 
+**Antigravity worker, 26 Dec 2026:** an outbound `cmd/tiny-ai-worker` speaks
+ACP to the signed-in Antigravity CLI and connects to the gateway as an
+`agent_worker` provider, with hashed worker tokens and `plan` pricing
+(ADR-0054; package count is five).
+
 **Rewrite, 19 Dec 2026:** the packages were folded into four (ADR-0048),
 the retry budget was dropped (ADR-0043), the
 playground was removed (ADR-0047), and the tailnet node, keyless tailnet
@@ -1117,6 +1186,7 @@ an MCP server like release-hub's.
 | End to end | The real server, over real HTTP, against the mock provider: every provider, auth, limits, fallback, passthrough, cancel | `internal/gateway/server_test.go` and the other `_test.go` files there |
 | Upgrade | A database written by the gateway before the rewrite opens with no manual step: keys, sealed provider keys, config, spend, history and bodies | `internal/gateway/upgrade_test.go`, fixture from `testdata/make-v1-db.sh` |
 | Keyless tailnet | Shared-in peers allowed, unknown peers refused, allow and deny lists, valid key kept / invalid or blank key falls back to keyless when enabled, the public port always keyed, the Tailnet caller's limits and budget, WhoIs caching (a fake tailnet) | `internal/gateway/tailnet_test.go`, `internal/tailnet/node_test.go` |
+| Antigravity worker | Worker token CRUD and scoping, registry submit/busy/cancel/stale sweep, `agent_worker` snapshot and `plan` pricing, full fake gateway flow (SSE job + NDJSON events), first-event error is retryable; ACP handshake/prompt/cancel/config/usage and workspace confinement against a fake ACP server | `internal/gateway/workers_test.go`, `internal/worker/acp_test.go`, `internal/worker/worker_test.go` |
 | Golden files per adapter (not yet) | A request and a recorded provider stream translate to exactly the expected bytes | `internal/llm/testdata/` |
 | Fuzzing | The SSE parser never panics or grows without bound; splitting a stream at any byte yields the same events | `internal/llm/sse_test.go` |
 | SDK conformance (not yet) | The official OpenAI and Anthropic SDKs work against the gateway, including error classes and mid-stream errors | `test/conformance` |

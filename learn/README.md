@@ -42,6 +42,7 @@ code landed. A chapter marked *built* matches code you can read; each one's
 | 13 | [Testing](13-testing.md) | Golden files, fuzzing and SDK conformance | M3 onward | built |
 | 14 | [The admin UI](14-the-admin-ui.md) | How a single-page app is built, embedded in a Go binary and kept fresh | after v1 | built |
 | 15 | [Coding agents as clients](15-coding-agents.md) | What an agent must know about a model, and how the gateway tells pi | after v1 | built |
+| 16 | [Agent workers](16-agent-workers.md) | How a signed-in CLI is bridged to the gateway through an outbound ACP worker, and why its price is `plan` | after v1 | built |
 
 Also here:
 

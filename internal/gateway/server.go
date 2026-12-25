@@ -76,6 +76,7 @@ type Server struct {
 	tailnetExitNodeForced string
 	pool                  *clientPool
 	outbound              *outboundRouter
+	workers               *workerRegistry
 	whois                 whoisCache
 
 	inflightBody atomic.Int64 // bytes of request bodies held in memory
@@ -104,7 +105,9 @@ func New(o Options) (*Server, error) {
 		s.prices = pricing.NewCatalog()
 	}
 	s.outbound = newOutboundRouter(s)
+	s.workers = newWorkerRegistry(s.now)
 	s.pool = newClientPoolWith(s.outbound.WrapDialer)
+	s.pool.worker = &workerTransport{reg: s.workers}
 	if hook, ok := s.tailnet.(routeChangeHook); ok {
 		hook.SetOnRouteChange(func() {
 			s.outbound.onTailnetRouteChange()
@@ -132,6 +135,7 @@ func New(o Options) (*Server, error) {
 func (s *Server) Run(ctx context.Context) {
 	s.applyTailnet() // after New, so the node's handler is ready by now
 	go s.watch(ctx)
+	go s.workers.run(ctx)
 	go s.prune(ctx)
 	s.rec.Run(ctx)
 }

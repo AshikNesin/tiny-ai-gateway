@@ -238,7 +238,9 @@ function Metrics({ r }: { r: RequestRow }) {
   return (
     <dl className="flex flex-wrap gap-x-8 gap-y-2">
       <Metric label="Cost" title={priceNote[r.price_source]}>
-        {r.price_source === "none" || (!r.cost_usd && !r.price_source) ? (
+        {r.price_source === "plan" ? (
+          <span className="text-muted-foreground" title={priceNote.plan}>plan</span>
+        ) : r.price_source === "none" || (!r.cost_usd && !r.price_source) ? (
           <span className="text-muted-foreground" title="No price known">–</span>
         ) : (
           usd(r.cost_usd)

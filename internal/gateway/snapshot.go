@@ -274,21 +274,31 @@ func buildSnapshot(f *File, keys []store.KeyRecord, clientFor ClientFunc) (*Snap
 			Timeouts: mergeTimeouts(baseTimeouts, pf.Timeouts), NoStreamOptions: pf.Quirks.NoStreamOptions}
 		switch pf.Kind {
 		case llm.KindOpenAI, llm.KindAnthropic, llm.KindGemini:
+		case llm.KindWorker:
+			// Workers dial out to the gateway; there is no upstream URL.
+			// base_url and keys are ignored.
+			p.BaseURL = ""
 		default:
-			bad("provider %q: kind must be %s, %s or %s", pf.Name, llm.KindOpenAI, llm.KindAnthropic, llm.KindGemini)
+			bad("provider %q: kind must be %s, %s, %s or %s", pf.Name, llm.KindOpenAI, llm.KindAnthropic, llm.KindGemini, llm.KindWorker)
 		}
-		p.BaseURL = strings.TrimRight(pf.BaseURL, "/")
-		if p.BaseURL == "" {
-			p.BaseURL = map[string]string{llm.KindOpenAI: "https://api.openai.com/v1", llm.KindAnthropic: "https://api.anthropic.com",
-				llm.KindGemini: "https://generativelanguage.googleapis.com"}[pf.Kind]
-		}
-		if u, err := url.Parse(p.BaseURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
-			bad("provider %q: base_url must be an http(s) URL without credentials", pf.Name)
-		} else if u.Scheme == "http" && !pf.AllowPrivate {
-			bad("provider %q: plain http is only allowed for a private address: set allow_private (\"Private network\" on the admin page) or use https", pf.Name)
+		if pf.Kind != llm.KindWorker {
+			p.BaseURL = strings.TrimRight(pf.BaseURL, "/")
+			if p.BaseURL == "" {
+				p.BaseURL = map[string]string{llm.KindOpenAI: "https://api.openai.com/v1", llm.KindAnthropic: "https://api.anthropic.com",
+					llm.KindGemini: "https://generativelanguage.googleapis.com"}[pf.Kind]
+			}
+			if u, err := url.Parse(p.BaseURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+				bad("provider %q: base_url must be an http(s) URL without credentials", pf.Name)
+			} else if u.Scheme == "http" && !pf.AllowPrivate {
+				bad("provider %q: plain http is only allowed for a private address: set allow_private (\"Private network\" on the admin page) or use https", pf.Name)
+			}
 		}
 		var problems []string
-		for j, kr := range pf.Keys {
+		keyList := pf.Keys
+		if pf.Kind == llm.KindWorker {
+			keyList = nil
+		}
+		for j, kr := range keyList {
 			sec, err := resolveSecret(kr.Ref)
 			if errors.Is(err, errBadRef) {
 				bad("provider %q key %d: %v", pf.Name, j+1, err)
@@ -307,8 +317,9 @@ func buildSnapshot(f *File, keys []store.KeyRecord, clientFor ClientFunc) (*Snap
 			}
 			p.Keys = append(p.Keys, ProviderKey{Index: j, Secret: sec, Weight: w})
 		}
-		if len(pf.Keys) == 0 {
-			// Local servers such as Ollama need no key.
+		if len(keyList) == 0 {
+			// Local servers such as Ollama need no key; a worker
+			// provider has no upstream key at all.
 			p.Keys = []ProviderKey{{Index: 0, Weight: 1}}
 		}
 		if len(problems) > 0 {

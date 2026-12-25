@@ -59,3 +59,12 @@ grows past what one sitting can read.
   `kit/sqlitedb` ([ADR-0049](0049-adopt-groot-go.md)).
 - 2026-12-21: groot-go 0.3.0 renamed those packages `groot/core/spa` and
   `groot/core/sqlitedb`.
+
+
+## Later note (2026-12-26, ADR-0054)
+
+ADR-0054 adds a fifth package, `internal/worker` (the Antigravity ACP
+worker), and `cmd/tiny-ai-worker`. It imports only `internal/llm` and the
+standard library; `internal/llm` and `internal/store` keep their rule of
+importing nothing else from this module, and the gateway does not import
+`internal/worker`.

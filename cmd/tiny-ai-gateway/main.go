@@ -46,6 +46,9 @@ Usage:
   tiny-ai-gateway keys list [-json]          list keys
   tiny-ai-gateway keys revoke ID             revoke a key (ID or the full tgw_ key)
   tiny-ai-gateway keys bodies ID on|off      store a key's request and response bodies
+  tiny-ai-gateway workers create -name NAME  create a token for tiny-ai-worker
+  tiny-ai-gateway workers list [-json]       list worker tokens
+  tiny-ai-gateway workers revoke ID          revoke a worker token
   tiny-ai-gateway version                    print the version
 
 Run tiny-ai-gateway help COMMAND (e.g. help keys create) for its flags.
@@ -112,6 +115,8 @@ func run(cmd string, args []string) error {
 		return check(args)
 	case cmd == "keys":
 		return keys(args)
+	case cmd == "workers":
+		return workers(args)
 	case cmd == "config":
 		return configCmd(args)
 	}
@@ -652,6 +657,117 @@ func configCmd(args []string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown config command %q (export, import)", sub)
+}
+
+const workersUsage = `Usage:
+  tiny-ai-gateway workers create -name NAME [flags]  create a token for tiny-ai-worker
+  tiny-ai-gateway workers list [-json]               list worker tokens
+  tiny-ai-gateway workers revoke ID                  revoke a worker token
+Every workers command takes -db PATH (TINY_AIGW_DB).
+`
+
+func workers(args []string) error {
+	if len(args) == 0 || isHelp(args[0]) {
+		fmt.Print(workersUsage)
+		if len(args) == 0 {
+			return errFlags
+		}
+		return errHelp
+	}
+	sub, args := args[0], args[1:]
+	switch sub {
+	case "create":
+		fl := newFlags("workers create", "workers create -name NAME [-db PATH]")
+		dbPath := dbFlag(fl)
+		name := fl.String("name", "", "a label for the worker using this token (required)")
+		rest, err := parse(fl, args)
+		if err != nil {
+			return err
+		}
+		if len(rest) > 0 {
+			return fmt.Errorf("workers create takes flags only, got %q", rest[0])
+		}
+		d, err := openDB(*dbPath)
+		if err != nil {
+			return err
+		}
+		defer d.Close()
+		full, rec, err := gateway.CreateWorkerToken(d, *name)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Created worker token %s (%s). Store it now; it cannot be shown again:\n\n  %s\n\n", rec.ID, rec.Name, full)
+		fmt.Println("Start the worker with -token or TINY_AIGW_WORKER_TOKEN set to it.")
+		return nil
+	case "list":
+		fl := newFlags("workers list", "workers list [-json] [-db PATH]")
+		dbPath := dbFlag(fl)
+		asJSON := fl.Bool("json", false, "print JSON")
+		if _, err := parse(fl, args); err != nil {
+			return err
+		}
+		d, err := openDB(*dbPath)
+		if err != nil {
+			return err
+		}
+		defer d.Close()
+		ts, err := d.ListWorkerTokens()
+		if err != nil {
+			return err
+		}
+		if ts == nil {
+			ts = []store.WorkerTokenRecord{}
+		}
+		if *asJSON {
+			return json.NewEncoder(os.Stdout).Encode(ts)
+		}
+		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tNAME\tCREATED\tSTATUS")
+		for _, t := range ts {
+			status := "active"
+			if t.RevokedAt != nil {
+				status = "revoked"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", t.ID, t.Name, t.CreatedAt.Local().Format("2006-01-02 15:04"), status)
+		}
+		return tw.Flush()
+	case "revoke":
+		fl := newFlags("workers revoke", "workers revoke ID [-db PATH]")
+		dbPath := dbFlag(fl)
+		rest, err := parse(fl, args)
+		if err != nil {
+			return err
+		}
+		if len(rest) != 1 {
+			return errors.New("usage: workers revoke ID")
+		}
+		id := rest[0]
+		if strings.HasPrefix(id, "tgww_") {
+			parts := strings.SplitN(id, "_", 3)
+			if len(parts) == 3 {
+				id = parts[1]
+			}
+		}
+		d, err := openDB(*dbPath)
+		if err != nil {
+			return err
+		}
+		defer d.Close()
+		err = d.RevokeWorkerToken(id)
+		if errors.Is(err, store.ErrAlreadyRevoked) {
+			fmt.Println(id, "was already revoked; nothing changed")
+			return nil
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("no worker token with id %q (see: workers list)", id)
+		}
+		if err != nil {
+			return err
+		}
+		fmt.Println("revoked worker token", id, "(a running gateway notices within about a second)")
+		return nil
+	}
+	return fmt.Errorf("unknown workers command %q (create, list, revoke)", sub)
 }
 
 const keysUsage = `Usage:

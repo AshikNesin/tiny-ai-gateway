@@ -60,7 +60,7 @@ export interface RequestRow {
   /** The counts were estimated from bytes: the provider reported none. */
   usage_estimated: boolean;
   cost_usd: number;
-  /** config | provider | models.dev | none; empty for old rows and rows with no tokens. */
+  /** config | provider | models.dev | none | plan; empty for old rows and rows with no tokens. */
   price_source: string;
   error_type: string;
   error_message: string;
@@ -123,6 +123,57 @@ export interface AvailableModel {
   id: string;
   /** The models.dev list price, when known. */
   price?: Price;
+}
+
+export interface WorkerModel {
+  id: string;
+  name?: string;
+}
+
+export interface WorkerLimits {
+  concurrency?: number;
+}
+
+export interface WorkerCapabilities {
+  system_prompt_append?: boolean;
+  turn_usage?: boolean;
+  modes?: boolean;
+  config_options?: boolean;
+  [extra: string]: unknown;
+}
+
+/** A worker as the registry saw it, connected or recently offline. */
+export interface WorkerInfo {
+  id: string;
+  token_id: string;
+  name: string;
+  version?: string;
+  workspace?: string;
+  agent?: string;
+  agent_version?: string;
+  tier?: string;
+  models: WorkerModel[];
+  limits: WorkerLimits;
+  capabilities: WorkerCapabilities;
+  connected: boolean;
+  active: number;
+  connected_at?: string;
+  last_seen: string;
+}
+
+/** One worker token; only its id and name are shown after creation. */
+export interface WorkerToken {
+  id: string;
+  name: string;
+  created_at: string;
+  revoked_at?: string;
+}
+
+/** POST /api/workers/tokens: the secret is in `token`, shown once. */
+export interface CreatedWorkerToken {
+  token: string;
+  record: WorkerToken;
+  note: string;
 }
 
 export interface ProviderModels {
@@ -298,5 +349,5 @@ export interface TestResult {
   error?: string;
   output_tokens?: number;
   cost_usd?: number;
-  price_source?: string; // provider, config, models.dev or none (ADR-0027)
+  price_source?: string; // provider, config, models.dev, plan or none (ADR-0027)
 }

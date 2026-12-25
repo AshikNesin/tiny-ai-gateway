@@ -24,6 +24,7 @@ Give your apps and coding agents revocable virtual keys (`tgw_...`) instead of r
 - **Non-blocking streaming & resilience** — Unbuffered SSE streaming, fallback routes, retries, circuit breaking, and async SQLite cost/TTFT logging.
 - **Embedded admin UI (`/backstage/`)** — Spend overview, live searchable requests, key management, and copy-paste agent Connect recipes.
 - **Optional Tailnet (`tsnet`)** — Built-in Tailscale node with optional keyless access, IP/CIDR rules, and outbound exit-node routing (with automatic direct fallback).
+- **Antigravity workers** — Bridge a signed-in Antigravity CLI (`agy`) on your own machine through `tiny-ai-worker` over ACP, with revocable worker tokens and `plan` pricing (ADR-0054).
 
 ## Quick start
 
@@ -58,6 +59,28 @@ curl -s http://localhost:8080/v1/chat/completions \
 ```
 
 Open **`/backstage/connect`** or see **[docs/clients.md](docs/clients.md)** for Claude Code, Pi CLI / Pi Roam, OpenAI & Anthropic SDKs, and model naming.
+
+## Antigravity worker (optional)
+
+If you have the Antigravity CLI signed in on a machine (`agy login`), run the
+companion worker there. It dials **out** to the gateway (no inbound port or
+tailnet route needed); auth stays with `agy login`.
+
+```bash
+# On the gateway: create a worker token (or use Providers in the admin UI)
+./bin/tiny-ai-gateway workers create -name mac
+
+# On the machine with the Antigravity CLI signed in:
+./bin/tiny-ai-worker -gateway https://gw.example.com -token tgww_... -workspace ~/work
+```
+
+Then add an `agent_worker` provider on the admin Providers page (the model
+picker suggests the worker's live models) and route a model to it. Worker
+models are priced as your agent plan (`price_source = "plan"`, cost $0), not
+per token. Safe defaults: plan mode, tool permissions cancelled unless
+`-allow-tools`, read-only file reads confined to `-workspace`. See
+[docs/operations.md](docs/operations.md) and
+[learn/16-agent-workers.md](learn/16-agent-workers.md).
 
 ## Docs
 
