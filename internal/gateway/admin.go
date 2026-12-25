@@ -35,6 +35,7 @@ func (s *Server) adminHandler() http.Handler {
 	mux.HandleFunc("GET /api/tailnet", s.adminTailnet)
 	mux.HandleFunc("PUT /api/tailnet", s.adminPutTailnet)
 	s.adminConfigRoutes(mux)
+	s.workerRoutes(mux)
 	mux.Handle("GET /metrics", promhttp.HandlerFor(s.m.reg, promhttp.HandlerOpts{}))
 	mux.HandleFunc("GET /debug/pprof/", pprof.Index)
 	mux.HandleFunc("GET /debug/pprof/cmdline", pprof.Cmdline)
@@ -115,6 +116,9 @@ func forwarded(r *http.Request) bool {
 
 // guarded reports whether an admin path (after /backstage) needs the admin token.
 func guarded(p string) bool {
+	if strings.HasPrefix(p, "/workers/") {
+		return false // worker tokens guard these routes themselves (ADR-0054)
+	}
 	return strings.HasPrefix(p, "/api/") || p == "/metrics" || strings.HasPrefix(p, "/debug/")
 }
 

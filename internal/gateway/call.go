@@ -414,6 +414,7 @@ const (
 	PriceConfig    = "config"     // a price in the configuration
 	PriceModelsDev = "models.dev" // the list price from the pricing catalog
 	PriceNone      = "none"       // no price anywhere: recorded as $0
+	PricePlan      = "plan"       // a worker subscription plan: recorded as $0 (ADR-0054)
 )
 
 // cost prices one request. The sources are tried in order (ADR-0027):
@@ -423,6 +424,11 @@ const (
 func (s *Server) cost(provider, upstream string, m *Model, u llm.Usage) (float64, string) {
 	if u.CostUSD > 0 {
 		return u.CostUSD, PriceProvider
+	}
+	if m != nil && m.Provider != nil && m.Provider.Kind == llm.KindWorker {
+		// An agent worker runs on a subscription plan (for example Google
+		// AI Pro), not per-token API pricing. Tokens are still recorded.
+		return 0, PricePlan
 	}
 	if m != nil && m.Price.IsSet() {
 		// Cache prices the config left out come from the catalog.
@@ -437,6 +443,9 @@ func (s *Server) cost(provider, upstream string, m *Model, u llm.Usage) (float64
 // hasPrice reports whether a model would be priced without the provider's
 // help: by the configuration or by the pricing catalog.
 func (s *Server) hasPrice(provider, upstream string, m *Model) bool {
+	if m != nil && m.Provider != nil && m.Provider.Kind == llm.KindWorker {
+		return true // plan-priced, not unpriced by mistake
+	}
 	if m != nil && m.Price.IsSet() {
 		return true
 	}

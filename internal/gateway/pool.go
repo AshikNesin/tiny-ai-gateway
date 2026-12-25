@@ -12,9 +12,11 @@ import (
 // when the provider's network settings did not change, so warm connections
 // are kept.
 type clientPool struct {
-	mu       sync.Mutex
-	clients  map[string]*http.Client // by poolKey
-	dialWrap llm.DialWrapper
+	mu           sync.Mutex
+	clients      map[string]*http.Client // by poolKey
+	dialWrap     llm.DialWrapper
+	worker       http.RoundTripper
+	workerClient *http.Client
 }
 
 // newClientPool returns an empty pool.
@@ -30,9 +32,17 @@ func newClientPoolWith(dialWrap llm.DialWrapper) *clientPool {
 // buildSnapshot and only called while a snapshot is built, never on the
 // request path.
 func (p *clientPool) ClientFor(pr *Provider) *http.Client {
-	key := fmt.Sprintf("%s|%s|%t|%s", pr.Name, pr.BaseURL, pr.AllowPrivate, pr.Timeouts.Connect)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if pr.Kind == llm.KindWorker {
+		// Worker requests are answered by the gateway's worker registry,
+		// not an upstream HTTP server.
+		if p.workerClient == nil && p.worker != nil {
+			p.workerClient = &http.Client{Transport: p.worker}
+		}
+		return p.workerClient
+	}
+	key := fmt.Sprintf("%s|%s|%t|%s", pr.Name, pr.BaseURL, pr.AllowPrivate, pr.Timeouts.Connect)
 	if c := p.clients[key]; c != nil {
 		return c
 	}

@@ -65,6 +65,8 @@ func For(kind string) Adapter {
 		return Anthropic{}
 	case KindGemini:
 		return Gemini{}
+	case KindWorker:
+		return Worker{}
 	}
 	return OpenAI{}
 }
@@ -78,6 +80,8 @@ func Format(kind string) string {
 		return FormatAnthropic
 	case KindGemini:
 		return "gemini" // no client speaks it on the unified API
+	case KindWorker:
+		return FormatOpenAI // normalized to OpenAI-shaped responses
 	}
 	return FormatOpenAI
 }

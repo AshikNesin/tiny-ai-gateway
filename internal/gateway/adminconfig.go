@@ -138,7 +138,7 @@ func (s *Server) adminConfigAll(w http.ResponseWriter, r *http.Request) {
 		"used_models":      usedModels(snap, seen),
 		"provider_models":  s.providerModels(snap),
 		"catalog":          catalogView(),
-		"provider_kinds":   []string{llm.KindOpenAI, llm.KindAnthropic, llm.KindGemini},
+		"provider_kinds":   []string{llm.KindOpenAI, llm.KindAnthropic, llm.KindGemini, llm.KindWorker},
 		"fallback_classes": llm.FallbackClasses,
 	})
 }
@@ -259,6 +259,20 @@ func (s *Server) adminProviderModels(w http.ResponseWriter, r *http.Request) {
 	p := s.st.Load().Providers[name]
 	if p == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such provider in the running config (save it first)"})
+		return
+	}
+	if p.Kind == llm.KindWorker {
+		// Worker models come from the workers that are online now; there is
+		// no upstream to ask (ADR-0054).
+		ids := s.workers.models()
+		if ids == nil {
+			ids = []string{}
+		}
+		out := make([]availableModel, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, availableModel{ID: id})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"source": "provider", "error": "", "models": out})
 		return
 	}
 	var key Secret
