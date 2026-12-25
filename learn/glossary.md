@@ -53,6 +53,7 @@ appears in a chapter.
 | DNS rebinding | A hostname that resolves to a safe address when checked and an internal one when used | 12 |
 | Dynamic catalog | A model list an agent fetches from a service at run time and caches, instead of one shipped inside the agent | 15 |
 | Edge | The client-facing side of the gateway; an edge encoder writes one client format | 04 |
+| Exit node | A Tailscale peer that forwards internet-bound traffic for other devices on the tailnet; the gateway can route upstream LLM calls through one with automatic fallback to direct outbound (ADR-0053) | 12 |
 | Fail open | Keep doing the main job when a supporting system breaks | 10 |
 | Fallback | Moving a request to a different route after its route is exhausted | 07 |
 | Flush | Forcing buffered response bytes onto the network now | 03 |

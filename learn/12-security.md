@@ -249,6 +249,44 @@ What this changes for safety:
 - **Logs stay ours.** `TS_NO_LOGS_NO_SUPPORT` is set by default, so the
   embedded node does not upload its logs to Tailscale.
 
+#### Outbound exit node
+
+An **exit node** is a machine on your tailnet that forwards internet-bound
+traffic on behalf of other tailnet devices. With `tailnet.exit_node` (or
+`TINY_AIGW_TAILSCALE_EXIT_NODE` / `--tailscale-exit-node`), the gateway can
+route its outbound upstream LLM API calls through an exit node via the embedded
+`tsnet` node ([ADR-0053](../docs/adr/0053-tailscale-exit-node.md)):
+
+- **How it works.** When the tailnet node is running, `internal/tailnet`
+  discovers peers advertising `ExitNodeOption == true`, resolves the configured
+  selector (`auto`, hostname, MagicDNS name, Tailscale IP, or `StableNodeID`),
+  and sets `ExitNodeID` on `tsnet` via `LocalClient.EditPrefs`. Every
+  provider's `http.Transport` dials through a wrapper (`internal/gateway/exitnode.go`)
+  that uses `tsnet.Server.Dial` when an online exit node is active.
+- **Automatic direct fallback.** Tailscale normally fails closed when an exit
+  node disappears (installing a blackhole route). Here, the gateway prefers
+  availability: if the tailnet node is off, no matching exit node is online, or
+  dialing through `tsnet` fails at connection time while the request is still
+  alive, the dialer falls back to the standard host `net.Dialer` and reports
+  `active_path: "direct"` with the fallback reason in **Settings → Tailnet**
+  and `GET /backstage/api/tailnet`. When the route changes (exit node turned
+  on/off, switched, degraded, or recovered), `clientPool.CloseIdleConnections()`
+  drops stale keep-alive sockets so new requests switch immediately.
+- **Worked example.** Set `exit_node: "home-pi"` on a VPS gateway. While
+  `home-pi` is online, a request to `https://api.anthropic.com` dials
+  `api.anthropic.com:443` via `tsnet.Server.Dial`, exiting through `home-pi`.
+  If `home-pi` reboots mid-session, the next dial fails in `tsnet`, logs a
+  warning, enters a 30-second direct-fallback cooldown, and redials directly
+  from the VPS so the chat completion still returns 200. Meanwhile, a local
+  Ollama provider at `http://127.0.0.1:11434` always bypasses the exit node and
+  dials loopback directly.
+- **SSRF note.** Loopback hosts (`localhost`, `127.0.0.1`, `::1`) bypass the
+  exit node so local providers keep working and `allow_private: false` still
+  blocks them. Literal non-public IPs on `allow_private: false` providers are
+  rejected before touching `tsnet`. For public hostnames dialed via `tsnet`,
+  DNS resolves inside `tsnet`'s resolver rather than the host's `Dialer.Control`;
+  direct fallback always enforces `blockPrivate` on resolved IPs.
+
 ## In this codebase
 
 - `internal/llm/client.go`: the guarded dialer (`blockPrivate` runs on
@@ -262,9 +300,12 @@ What this changes for safety:
   one (`forwarded` spots a reverse proxy); the JSON content-type check (CSRF)
   and the `Host` check (DNS rebinding).
 - `internal/gateway/sealed.go`: AES-GCM sealing of pasted provider keys.
-- `internal/tailnet/node.go`: the tsnet node (state directory, auth key,
-  listeners on 80 and 443, WhoIs); `internal/gateway/tailnet.go`: the
-  tailnet mark (`ViaTailnet`) and the checks on a keyless caller.
+- `internal/tailnet/node.go`, `internal/tailnet/exitnode.go`: the tsnet node
+  (state directory, auth key, listeners on 80 and 443, WhoIs, exit-node
+  discovery, `EditPrefs`, and guarded `DialContext`);
+  `internal/gateway/tailnet.go`, `internal/gateway/exitnode.go`: the tailnet
+  mark (`ViaTailnet`), keyless caller checks, and the outbound exit-node
+  `DialContext` wrapper with automatic direct fallback.
 
 ## Try it
 
@@ -289,10 +330,18 @@ What this changes for safety:
    gets 403. Now start the gateway with `TINY_AIGW_ADMIN_TOKEN=test` and send
    the same request with `-H 'Authorization: Bearer test'`: 200.
 7. Start with `TINY_AIGW_TAILSCALE=1` and no `TS_AUTHKEY`, then
-   `curl -s localhost:8080/admin/api/tailnet`. The node is `needs_login`
+   `curl -s localhost:8080/backstage/api/tailnet`. The node is `needs_login`
    with a login URL, and `ls data/tailscale` shows the state it keeps. On the
    public port, a request with no key still gets 401 while the node runs:
-   `go test ./internal/gateway -run TestTailnetNeverReplacesAKey -v`.
+   `go test ./internal/gateway -run TestTailnetKeylessFallback -v`.
+8. Configure an exit node in **Settings → Tailnet** (or pass
+   `TINY_AIGW_TAILSCALE_EXIT_NODE=auto`) while the tailnet node is off, then
+   `curl -s localhost:8080/backstage/api/tailnet | jq .exit_node`: expect
+   `status: "fallback_direct"`, `active_path: "direct"`, and
+   `reason: "tailnet node is off"`, while LLM calls continue succeeding via
+   direct outbound. Turn the tailnet node on with an advertised exit node
+   online and check again: expect `status: "connected"` and
+   `active_path: "exit_node"`.
 
 ## Check yourself
 

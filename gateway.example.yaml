@@ -85,6 +85,7 @@ defaults:
 # tailnet:
 #   enabled: true
 #   keyless: true
+#   exit_node: auto            # "", "auto", or peer hostname / MagicDNS name / IP / node ID (falls back to direct)
 #   allow: [100.64.0.0/10]     # IPs or CIDR prefixes; empty = every machine
 #   deny: [100.101.102.103]    # wins over allow
 #   models: [smart, fast]      # empty = every model

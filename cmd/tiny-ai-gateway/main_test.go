@@ -45,6 +45,24 @@ func TestEnvBool(t *testing.T) {
 	}
 }
 
+func TestTailscaleExitNodeFlagAndEnv(t *testing.T) {
+	t.Setenv("TINY_AIGW_TAILSCALE_EXIT_NODE", "auto")
+	fl := newFlags("serve", "serve")
+	exitNode := fl.String("tailscale-exit-node", env("TAILSCALE_EXIT_NODE", ""), "")
+	if _, err := parse(fl, nil); err != nil {
+		t.Fatal(err)
+	}
+	if *exitNode != "auto" {
+		t.Fatalf("env default = %q, want auto", *exitNode)
+	}
+	if _, err := parse(fl, []string{"--tailscale-exit-node", "home-pi"}); err != nil {
+		t.Fatal(err)
+	}
+	if *exitNode != "home-pi" {
+		t.Fatalf("flag override = %q, want home-pi", *exitNode)
+	}
+}
+
 func TestKeyIDAcceptsFullKey(t *testing.T) {
 	id := "abcd1234"
 	full := "tgw_" + id + "_" + strings.Repeat("x", 43)

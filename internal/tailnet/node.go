@@ -45,12 +45,19 @@ type Node struct {
 	o Options
 
 	toggle sync.Mutex // one start or stop at a time
+	exitMu sync.Mutex // serializes exit-node reconciliation RPCs
 	mu     sync.Mutex // guards the fields below
 	srv    *tsnet.Server
 	lc     *local.Client
 	cancel context.CancelFunc
 	done   chan struct{}
 	st     gateway.TailnetStatus // what is known; refreshed while not running
+
+	exitSelector  string                 // desired exit-node selector ("", "auto", hostname, DNS name, IP, node ID)
+	appliedExitID string                 // StableNodeID last applied via EditPrefs
+	exitState     gateway.ExitNodeStatus // cached live exit-node state + discovered peers
+	exitWake      chan struct{}          // wakes the reconcile loop on selector changes
+	onRouteChange func()                 // called when active exit-node route changes
 }
 
 // New makes a Node that is off.
@@ -60,7 +67,91 @@ func New(o Options) *Node {
 		// The gateway keeps everything on the owner's machines.
 		os.Setenv("TS_NO_LOGS_NO_SUPPORT", "true")
 	}
-	return &Node{o: o, st: gateway.TailnetStatus{State: "off", Hostname: o.Hostname}}
+	st := gateway.TailnetStatus{State: "off", Hostname: o.Hostname}
+	return &Node{
+		o:         o,
+		st:        st,
+		exitState: offlineExitNodeStatus("", st),
+		exitWake:  make(chan struct{}, 1),
+	}
+}
+
+// SetOnRouteChange registers a callback invoked whenever the node's active
+// outbound exit-node route changes (connected, switched, or fell back to direct).
+func (n *Node) SetOnRouteChange(fn func()) {
+	n.mu.Lock()
+	n.onRouteChange = fn
+	n.mu.Unlock()
+}
+
+// SetExitNode sets the desired outbound exit-node selector. If the node is
+// currently running, it reconciles immediately so changes apply live without
+// restarting the gateway.
+func (n *Node) SetExitNode(selector string) {
+	sel := strings.TrimSpace(selector)
+	n.mu.Lock()
+	n.exitSelector = sel
+	lc := n.lc
+	running := n.st.State == "running"
+	if !running {
+		prev := n.exitState
+		next := offlineExitNodeStatus(sel, n.st)
+		n.exitState = next
+		cb := n.onRouteChange
+		n.mu.Unlock()
+		if exitRouteChanged(prev, next) && cb != nil {
+			cb()
+		}
+		return
+	}
+	n.mu.Unlock()
+
+	select {
+	case n.exitWake <- struct{}{}:
+	default:
+	}
+	if lc != nil {
+		n.reconcileExitNode(context.Background(), lc)
+	}
+}
+
+// ExitNodeStatus returns the node's live exit-node state and discovered
+// advertised exit nodes.
+func (n *Node) ExitNodeStatus() gateway.ExitNodeStatus {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.st.State != "running" {
+		return offlineExitNodeStatus(n.exitSelector, n.st)
+	}
+	out := n.exitState
+	if len(out.Available) > 0 {
+		cp := make([]gateway.ExitNodePeer, len(out.Available))
+		copy(cp, out.Available)
+		out.Available = cp
+	}
+	if out.ActiveNode != nil {
+		cp := *out.ActiveNode
+		out.ActiveNode = &cp
+	}
+	return out
+}
+
+// DialContext dials address through the embedded tsnet node when it is running
+// and has an active exit node configured. It refuses to dial when the node is
+// off or not running so it never accidentally starts a stopped tsnet.Server.
+func (n *Node) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	n.mu.Lock()
+	srv := n.srv
+	running := n.st.State == "running"
+	active := n.exitState.ActivePath == gateway.OutboundPathExitNode
+	n.mu.Unlock()
+	if srv == nil || !running {
+		return nil, errors.New("the tailnet node is not running")
+	}
+	if !active {
+		return nil, errors.New("no active tailnet exit node")
+	}
+	return srv.Dial(ctx, network, address)
 }
 
 // SetEnabled starts or stops the node. It returns at once; the node comes
@@ -98,6 +189,7 @@ func (n *Node) start() {
 		Logf: func(string, ...any) {}, // the backend's debug log is very chatty
 	}
 	n.st = gateway.TailnetStatus{State: "starting", Hostname: n.o.Hostname}
+	n.exitState = offlineExitNodeStatus(n.exitSelector, n.st)
 	ctx, cancel := context.WithCancel(context.Background())
 	n.cancel, n.done = cancel, make(chan struct{})
 	go n.run(ctx, n.srv, n.done)
@@ -106,11 +198,19 @@ func (n *Node) start() {
 func (n *Node) stop() {
 	n.cancel()
 	srv, done := n.srv, n.done
+	prevExit := n.exitState
+	cb := n.onRouteChange
 	n.srv, n.lc = nil, nil
+	n.appliedExitID = ""
 	n.st = gateway.TailnetStatus{State: "off", Hostname: n.o.Hostname}
+	nextExit := offlineExitNodeStatus(n.exitSelector, n.st)
+	n.exitState = nextExit
 	n.mu.Unlock()
 	srv.Close()
 	<-done
+	if exitRouteChanged(prevExit, nextExit) && cb != nil {
+		cb()
+	}
 	n.mu.Lock()
 	slog.Info("tailnet: node stopped")
 }
@@ -176,7 +276,20 @@ func (n *Node) run(ctx context.Context, srv *tsnet.Server, done chan struct{}) {
 	} else {
 		slog.Info("tailnet: serving http://" + n.o.Hostname + "/ (turn on HTTPS certificates in the Tailscale admin console for https)")
 	}
-	<-ctx.Done()
+
+	n.reconcileExitNode(ctx, lc)
+	ticker := time.NewTicker(exitNodeReconcileInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-n.exitWake:
+			n.reconcileExitNode(ctx, lc)
+		case <-ticker.C:
+			n.reconcileExitNode(ctx, lc)
+		}
+	}
 }
 
 // set changes the cached status unless the node was stopped meanwhile.

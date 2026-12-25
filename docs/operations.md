@@ -40,6 +40,7 @@ Every CLI flag has a `TINY_AIGW_*` equivalent (`./bin/tiny-ai-gateway help` list
 | `TINY_AIGW_TAILSCALE` | `false` | `1` forces the embedded `tsnet` node on regardless of UI settings. |
 | `TINY_AIGW_TAILSCALE_HOSTNAME` | `tiny-ai-gateway` | Machine name on your tailnet. |
 | `TINY_AIGW_TAILSCALE_DIR` | `<db-dir>/tailscale` | State directory for the tailnet node identity (keep on persistent storage). |
+| `TINY_AIGW_TAILSCALE_EXIT_NODE` | *(empty — off)* | Route outbound upstream LLM traffic through a Tailscale exit node (`auto`, hostname, MagicDNS name, Tailscale IP, or `StableNodeID`). Falls back to direct outbound whenever unavailable. |
 | `TS_AUTHKEY` | *(none)* | Tailscale auth key to join without opening a login URL. |
 
 ## CLI management
@@ -73,6 +74,16 @@ In Docker, prefix commands with `docker exec <container> /tiny-ai-gateway ...`.
 Enable the embedded Tailscale node (`tsnet`, no `tailscaled` needed) under **Settings → Tailnet** or with `TINY_AIGW_TAILSCALE=1`. Once joined (via the login URL shown in Settings/logs or `TS_AUTHKEY`), the gateway serves at `http://tiny-ai-gateway/` and, when tailnet HTTPS certificates are enabled, `https://tiny-ai-gateway.<your-tailnet>.ts.net/`.
 
 When keyless access is enabled, requests arriving over the tailnet listener with no key, a blank key, or an unrecognized placeholder key (e.g. `"unused"`) run under the built-in **Tailnet** caller with its own model allowlist, rate limits, monthly budget, and IP/CIDR allow/deny lists ([ADR-0051](adr/0051-tailnet-keyless-fallback.md)). Valid `tgw_...` keys still apply per-key limits, and the public `:8080` port always requires a valid virtual key.
+
+### Outbound Tailscale exit node
+
+To route outbound upstream LLM traffic (Anthropic, OpenAI, Gemini, OpenRouter, and custom providers) through a Tailscale exit node via the embedded `tsnet` node, select one under **Settings → Tailnet** or set `TINY_AIGW_TAILSCALE_EXIT_NODE` (`--tailscale-exit-node`):
+
+- `""` *(default)*: disabled (direct outbound).
+- `auto` *(or `auto:any` / `true`)*: automatically selects the first online peer advertising itself as an exit node.
+- Specific peer: hostname, MagicDNS name, Tailscale IP (`100.x.y.z` / `fd7a:...`), or `StableNodeID`.
+
+Routing is **prefer-exit-node with automatic direct fallback** ([ADR-0053](adr/0053-tailscale-exit-node.md)): if the tailnet node is off/disconnected, no matching exit node is online, or dialing through `tsnet` fails at connection time, the gateway falls back to direct outbound so LLM requests continue succeeding, and displays the active path (`Exit node` vs `Direct (fallback)` + reason) under **Settings → Tailnet** and `GET /backstage/api/tailnet`. Loopback providers (`localhost`, `127.0.0.1`, `::1`) always dial directly.
 
 ## Troubleshooting
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -37,6 +38,33 @@ func TestBlocksLoopback(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
+}
+
+func TestNewClientWithDialer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	wrapped := 0
+	c := NewClientWithDialer(true, time.Second, func(direct DialContextFunc, allowPrivate bool, connectTimeout time.Duration) DialContextFunc {
+		return func(ctx context.Context, network, address string) (net.Conn, error) {
+			wrapped++
+			if !allowPrivate || connectTimeout != time.Second {
+				t.Errorf("unexpected wrapper args: allowPrivate=%v timeout=%v", allowPrivate, connectTimeout)
+			}
+			return direct(ctx, network, address)
+		}
+	})
+	req, _ := http.NewRequest("GET", srv.URL, nil)
+	resp, err := Do(context.Background(), c, req, Timeouts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if wrapped != 1 {
+		t.Fatalf("wrapped dial calls = %d, want 1", wrapped)
+	}
 }
 
 func TestWatchdog(t *testing.T) {

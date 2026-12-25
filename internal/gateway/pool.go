@@ -12,12 +12,19 @@ import (
 // when the provider's network settings did not change, so warm connections
 // are kept.
 type clientPool struct {
-	mu      sync.Mutex
-	clients map[string]*http.Client // by poolKey
+	mu       sync.Mutex
+	clients  map[string]*http.Client // by poolKey
+	dialWrap llm.DialWrapper
 }
 
 // newClientPool returns an empty pool.
-func newClientPool() *clientPool { return &clientPool{clients: map[string]*http.Client{}} }
+func newClientPool() *clientPool { return newClientPoolWith(nil) }
+
+// newClientPoolWith returns an empty pool whose clients wrap their dialer
+// with dialWrap (used for optional Tailscale exit-node routing).
+func newClientPoolWith(dialWrap llm.DialWrapper) *clientPool {
+	return &clientPool{clients: map[string]*http.Client{}, dialWrap: dialWrap}
+}
 
 // ClientFor returns the shared client for a provider. It is passed to
 // buildSnapshot and only called while a snapshot is built, never on the
@@ -29,9 +36,24 @@ func (p *clientPool) ClientFor(pr *Provider) *http.Client {
 	if c := p.clients[key]; c != nil {
 		return c
 	}
-	c := llm.NewClient(pr.AllowPrivate, pr.Timeouts.Connect)
+	c := llm.NewClientWithDialer(pr.AllowPrivate, pr.Timeouts.Connect, p.dialWrap)
 	p.clients[key] = c
 	return c
+}
+
+// CloseIdleConnections closes idle keep-alive connections across every pooled
+// upstream client so new requests pick up an outbound route change at once
+// (for example, switching a Tailscale exit node on, off, or to another peer).
+func (p *clientPool) CloseIdleConnections() {
+	p.mu.Lock()
+	clients := make([]*http.Client, 0, len(p.clients))
+	for _, c := range p.clients {
+		clients = append(clients, c)
+	}
+	p.mu.Unlock()
+	for _, c := range clients {
+		c.CloseIdleConnections()
+	}
 }
 
 // Keep drops the clients that snapshot s does not use, after a reload

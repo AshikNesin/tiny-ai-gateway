@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -14,11 +15,24 @@ import (
 // loopback or link-local address and allow_private is not set.
 var ErrBlockedAddress = errors.New("upstream address is not public")
 
+// DialContextFunc dials a network address, matching net.Dialer.DialContext.
+type DialContextFunc func(ctx context.Context, network, address string) (net.Conn, error)
+
+// DialWrapper wraps a provider's direct dialer (for example, to route
+// outbound traffic through a Tailscale exit node with fallback to direct).
+type DialWrapper func(direct DialContextFunc, allowPrivate bool, connectTimeout time.Duration) DialContextFunc
+
 // NewClient builds a client with its own connection pool.
 //
 // There is deliberately no http.Client.Timeout: it would cut a healthy
 // ten-minute stream. The watchdog in watch.go enforces timeouts instead.
 func NewClient(allowPrivate bool, connectTimeout time.Duration) *http.Client {
+	return NewClientWithDialer(allowPrivate, connectTimeout, nil)
+}
+
+// NewClientWithDialer builds a client like NewClient, letting wrap customize
+// how connections are dialed. When wrap is nil, the direct dialer is used as-is.
+func NewClientWithDialer(allowPrivate bool, connectTimeout time.Duration, wrap DialWrapper) *http.Client {
 	if connectTimeout <= 0 {
 		connectTimeout = 10 * time.Second
 	}
@@ -26,9 +40,13 @@ func NewClient(allowPrivate bool, connectTimeout time.Duration) *http.Client {
 	if !allowPrivate {
 		d.Control = blockPrivate
 	}
+	dial := d.DialContext
+	if wrap != nil {
+		dial = wrap(dial, allowPrivate, connectTimeout)
+	}
 	tr := &http.Transport{
 		Proxy:                 nil, // never let HTTP_PROXY redirect provider traffic
-		DialContext:           d.DialContext,
+		DialContext:           dial,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          1024,
 		MaxIdleConnsPerHost:   256, // the default (2) forces a new TLS handshake under load

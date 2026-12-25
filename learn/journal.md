@@ -18,6 +18,56 @@ Entry shape:
 
 ---
 
+## 2026-12-26: Outbound Tailscale exit node with automatic direct fallback
+
+**Asked:** Add outbound Tailscale exit-node support (with automatic fallback to
+direct outbound) so operators can route all upstream LLM HTTP traffic through a
+Tailscale exit node via the embedded `tsnet` node, configurable via env/CLI and
+live in Settings → Tailnet.
+
+**Done:**
+
+- `internal/llm/client.go`: added `DialContextFunc`, `DialWrapper`, and
+  `NewClientWithDialer` while preserving `NewClient` and SSRF guards.
+- `internal/gateway/exitnode.go`, `internal/gateway/tailnet.go`,
+  `internal/gateway/pool.go`, `internal/gateway/config.go`,
+  `internal/gateway/server.go`: added `tailnet.exit_node` persistence,
+  `TailnetExitNodeForced` override, `outboundRouter` dynamic `DialContext`
+  wrapper (prefer exit node when healthy, fall back to direct when tailnet/exit
+  node is unavailable or `tsnet` dial fails while `ctx.Err() == nil`, 30s
+  degraded cooldown with automatic recovery probe, loopback bypass, literal
+  non-public IP SSRF check, idle connection closing on route changes), and live
+  exit-node status / active outbound path in `GET /backstage/api/tailnet`.
+- `internal/tailnet/exitnode.go`, `internal/tailnet/node.go`: added advertised
+  exit-node discovery (`ExitNodeOption == true`), deterministic selection
+  (`""`, `auto`/`auto:any`/`true`, hostname, MagicDNS name, IP, `StableNodeID`),
+  `LocalClient.EditPrefs` reconciliation loop, route-change callback, and
+  guarded `DialContext`.
+- `cmd/tiny-ai-gateway/main.go`: added `--tailscale-exit-node` /
+  `TINY_AIGW_TAILSCALE_EXIT_NODE`.
+- `web/src/lib/types.ts`, `web/src/pages/settings/GatewaySettings.tsx`: added
+  Outbound exit node card and live Active path badge/details on Settings →
+  Tailnet.
+- `docs/adr/0053-tailscale-exit-node.md`, `docs/adr/README.md`,
+  `docs/operations.md`, `docs/DESIGN.md`, `README.md`, `gateway.example.yaml`,
+  `learn/12-security.md`, `learn/glossary.md`, and unit tests.
+
+**Decisions:** ADR-0053 — prefer exit node when healthy, fail open to direct
+outbound with clear visibility in API/UI rather than Tailscale's default
+fail-closed blackhole behavior.
+
+**Learned:** `tsnet.Server.Dial` implicitly starts a stopped `tsnet.Server` and
+`ExitNodeID` installs a blackhole route if the selected peer disappears. Guarding
+`Node.DialContext` behind running+active state and clearing `ExitNodeID` when a
+peer goes offline avoids both traps cleanly.
+
+**Not done / open:** Strict fail-closed mode and per-provider exit-node overrides
+are intentionally deferred until needed.
+
+**Next:** Review and merge the PR for `feat/tailscale-exit-node`.
+
+---
+
 ## 2026-12-06: Design phase. PRD, design doc, ADRs, learn/ course
 
 **Asked:** Design an AI gateway to be built from scratch in Go, self-hosted,

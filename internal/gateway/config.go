@@ -48,6 +48,13 @@ type TailnetSettings struct {
 	Enabled bool `yaml:"enabled,omitempty" json:"enabled"`
 	// Keyless lets the tailnet's own machines call without a key.
 	Keyless bool `yaml:"keyless,omitempty" json:"keyless"`
+	// ExitNode routes outbound upstream LLM traffic through a Tailscale
+	// exit node when available, falling back to direct outbound whenever the
+	// tailnet or exit node is unavailable (ADR-0053). Supported values: ""
+	// (disabled), "auto" (or "auto:any" / "true"), or a peer hostname,
+	// MagicDNS name, Tailscale IP, or StableNodeID.
+	// TINY_AIGW_TAILSCALE_EXIT_NODE (or -tailscale-exit-node) overrides this.
+	ExitNode string `yaml:"exit_node,omitempty" json:"exit_node"`
 	// Allow and Deny are IP addresses or CIDR prefixes of the calling
 	// machine. Deny wins; an empty Allow allows every tailnet address.
 	Allow []string `yaml:"allow,omitempty" json:"allow"`
