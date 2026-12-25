@@ -2,10 +2,15 @@
 
 A self-hosted AI gateway in one Go binary and one SQLite file, built for a single operator running apps and coding agents on a small server. Your clients hold revocable virtual keys (`tgw_...`) instead of real provider keys; the gateway routes or translates requests across OpenAI, Anthropic, Gemini, OpenRouter, and OpenAI-compatible servers, streams responses without buffering, enforces limits and budgets, retries failures, and logs tokens, latency, and cost.
 
-![Overview dashboard showing requests, error rate, tokens, spend, and per-model breakdown](docs/screenshots/overview.png)
+[![Watch the 60-second demo of tiny-ai-gateway](docs/screenshots/demo-poster.png)](docs/screenshots/demo.webm)
+
+*Click to watch the 60-second product walkthrough ([`demo.webm`](docs/screenshots/demo.webm)): providers, creating a budgeted virtual key, Connect recipes, and live streamed requests updating spend in real time.*
 
 <details>
-<summary>More admin UI screenshots: Requests, Keys, and Connect</summary>
+<summary>Admin UI screenshots: Overview, Requests, Keys, and Connect</summary>
+
+#### Overview dashboard (`/backstage/overview`)
+![Overview dashboard showing requests, error rate, tokens, spend, and per-model breakdown](docs/screenshots/overview.png)
 
 #### Request explorer (`/backstage/requests`)
 ![Live searchable request log showing models, providers, tokens, cost, latency, keys, and app tags](docs/screenshots/requests.png)
