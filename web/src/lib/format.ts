@@ -63,5 +63,6 @@ export const priceNote: Record<string, string> = {
   config: "price from the model's configuration",
   provider: "cost reported by the provider",
   "models.dev": "list price from models.dev",
+  plan: "covered by your agent plan; not billed per token",
   none: "no price known; add one on the Models page",
 };

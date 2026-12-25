@@ -38,7 +38,7 @@ import { Choice } from "@/components/Choice";
 import { writeClipboard } from "@/components/copy";
 import { RequestSheet, StatusDot, Unit } from "@/components/RequestDetail";
 import { useKeys, useRequests } from "@/lib/api";
-import { compact, costText, keyLabel, msNum, num, plural, usd, zone } from "@/lib/format";
+import { compact, costText, keyLabel, msNum, num, plural, priceNote, usd, zone } from "@/lib/format";
 import { FIELDS, QUICK_QUERIES, addTerm, matches, parse, term } from "@/lib/logQuery";
 import type { RequestRow } from "@/lib/types";
 
@@ -437,7 +437,9 @@ function LogTable({
                     </Quick>
                   </td>
                   <td className={cn(td, "tabular-nums")}>
-                    {r.price_source === "none" || (!r.cost_usd && !r.price_source) ? (
+                    {r.price_source === "plan" ? (
+                      <span className="text-muted-foreground" title={priceNote.plan}>plan</span>
+                    ) : r.price_source === "none" || (!r.cost_usd && !r.price_source) ? (
                       <span className="text-muted-foreground" title="No price known">–</span>
                     ) : (
                       usd(r.cost_usd)

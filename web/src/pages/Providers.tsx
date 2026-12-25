@@ -4,6 +4,7 @@ import { CircleCheck, CircleX, Loader2, MoreHorizontal, Plus, RefreshCw, Server,
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@groot/ui/alert";
 import { Button } from "@groot/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@groot/ui/card";
 import { Checkbox } from "@groot/ui/checkbox";
 import {
   DropdownMenu,
@@ -21,7 +22,15 @@ import { ConfigDialog } from "@/components/ConfigDialog";
 import { ModelDialog } from "@/components/ModelDialog";
 import { SetupFlow } from "@/components/SetupFlow";
 import { TableCard } from "@/components/TableCard";
-import { configChanged, gw, keys as queryKeys, useConfig, useProviderModels } from "@/lib/api";
+import {
+  configChanged,
+  gw,
+  keys as queryKeys,
+  useConfig,
+  useProviderModels,
+  useWorkerTokens,
+  useWorkers,
+} from "@/lib/api";
 import { plural } from "@/lib/format";
 import type { ConfigAll, Provider, ProviderKeyInput } from "@/lib/types";
 
@@ -116,22 +125,37 @@ export function Providers() {
           {
             header: "URL and keys",
             className: "max-w-72",
-            cell: (p) => (
-              <>
-                <span className="block truncate font-mono text-xs" title={p.base_url}>
-                  {p.base_url}
-                </span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {p.source === "environment" ? "from the environment: " : ""}
-                  {p.keys.map((k) => k.label + (k.weight && k.weight > 1 ? ` ×${k.weight}` : "")).join(", ") ||
-                    "no key"}
-                </span>
-              </>
-            ),
+            cell: (p) =>
+              p.kind === "agent_worker" ? (
+                <>
+                  <span className="block truncate font-mono text-xs">outbound worker connection</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    workers dial out to this gateway; no URL or key
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="block truncate font-mono text-xs" title={p.base_url}>
+                    {p.base_url}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {p.source === "environment" ? "from the environment: " : ""}
+                    {p.keys.map((k) => k.label + (k.weight && k.weight > 1 ? ` ×${k.weight}` : "")).join(", ") ||
+                      "no key"}
+                  </span>
+                </>
+              ),
           },
           {
             header: "Status",
-            cell: (p) => (p.problem ? <Problem text={p.problem} /> : <KeyCheck name={p.name} />),
+            cell: (p) =>
+              p.kind === "agent_worker" ? (
+                <WorkerStatus />
+              ) : p.problem ? (
+                <Problem text={p.problem} />
+              ) : (
+                <KeyCheck name={p.name} />
+              ),
             className: "whitespace-nowrap",
           },
           { header: "Used by", cell: (p) => p.used_by.join(", ") || "—", className: "max-w-48 truncate" },
@@ -168,6 +192,7 @@ export function Providers() {
       />
       {cfg && <TurnedOff />}
       {cfg && <AutoProviders />}
+      {cfg && <WorkersPanel />}
       {cfg && adding && (
         <ProviderDialog
           cfg={cfg}
@@ -291,6 +316,197 @@ function AutoProviders() {
  * Whether the provider's key works, found by asking for its model list (the
  * same request "Add models" makes, so the answer is shared and cached).
  */
+/** A worker provider is healthy when at least one worker is connected. */
+function WorkerStatus() {
+  const workers = useWorkers();
+  const list = workers.data ?? [];
+  const connected = list.filter((w) => w.connected);
+  if (workers.isLoading) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin" />
+        checking
+      </span>
+    );
+  }
+  if (connected.length === 0) {
+    return (
+      <span
+        className="inline-flex items-center gap-1.5 text-destructive"
+        title="Start tiny-ai-worker with -gateway and -token; it dials out to this gateway."
+      >
+        <CircleX className="size-3.5" />
+        no worker online
+      </span>
+    );
+  }
+  const models = new Set(connected.flatMap((w) => w.models.map((m) => m.id)));
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 text-success"
+      title={connected.map((w) => `${w.name}${w.tier ? ` (${w.tier})` : ""}`).join(", ")}
+    >
+      <CircleCheck className="size-3.5" />
+      {plural(connected.length, "worker")} · {plural(models.size, "model")}
+    </span>
+  );
+}
+
+/** Workers that dial in, and the revocable tokens they authenticate with. */
+function WorkersPanel() {
+  const queryClient = useQueryClient();
+  const workers = useWorkers();
+  const tokens = useWorkerTokens();
+  const [name, setName] = useState("");
+  const [created, setCreated] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const revoke = useAction((id: string) => gw.revokeWorkerToken(id), {
+    confirm: () => ({
+      title: "Revoke this worker token?",
+      description: "Any worker using it disconnects and cannot register again.",
+      confirmLabel: "Revoke",
+      destructive: true,
+    }),
+    success: "Worker token revoked",
+    errorTitle: "Could not revoke the worker token",
+    fallback: "Unable to revoke the worker token",
+    invalidate: [queryKeys.workerTokens, queryKeys.workers],
+  });
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await gw.createWorkerToken(name.trim());
+      setCreated(out.token);
+      setName("");
+      await queryClient.invalidateQueries({ queryKey: queryKeys.workerTokens });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not create the worker token");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const list = workers.data ?? [];
+  const tokenList = tokens.data ?? [];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Antigravity workers</CardTitle>
+        <CardDescription>
+          A worker (<span className="font-mono">tiny-ai-worker</span>) runs the Antigravity CLI on another machine and
+          dials out to this gateway. Create a token for it, then start it with{" "}
+          <span className="font-mono">TINY_AIGW_WORKER_TOKEN</span>. Worker models are priced as your agent plan, not
+          per token.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        {created && (
+          <Alert>
+            <CircleCheck className="text-success" />
+            <AlertTitle>Worker token created</AlertTitle>
+            <AlertDescription>
+              <span className="block break-all font-mono text-xs">{created}</span>
+              Store it now: it cannot be shown again.
+            </AlertDescription>
+            <AlertAction>
+              <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={() => setCreated(null)}>
+                <X />
+              </Button>
+            </AlertAction>
+          </Alert>
+        )}
+        {error && (
+          <Alert variant="destructive">
+            <TriangleAlert />
+            <AlertTitle>Could not create the worker token</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void create();
+          }}
+        >
+          <Field label="Worker token name" htmlFor="worker-token-name" className="min-w-56 flex-1">
+            <Input
+              id="worker-token-name"
+              value={name}
+              placeholder="mac-mini"
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+          <Button type="submit" disabled={busy || !name.trim()}>
+            {busy ? <Loader2 className="animate-spin" /> : <Plus />}
+            Create token
+          </Button>
+        </form>
+        <div>
+          <Text variant="meta" className="mb-2 block font-medium">
+            Online workers
+          </Text>
+          {list.length === 0 ? (
+            <Text variant="meta">No worker has connected yet.</Text>
+          ) : (
+            <div className="space-y-2">
+              {list.map((w) => (
+                <div key={w.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm">
+                  <div>
+                    <span className="font-medium">{w.name}</span>
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      {w.agent || "agent"}
+                      {w.agent_version ? ` ${w.agent_version}` : ""}
+                      {w.tier ? ` · ${w.tier}` : ""}
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      {w.models.map((m) => m.id).join(", ")} · {w.active}/{w.limits.concurrency ?? 1} busy
+                    </span>
+                  </div>
+                  <span className={w.connected ? "text-xs text-success" : "text-xs text-muted-foreground"}>
+                    {w.connected ? "connected" : `offline since ${new Date(w.last_seen).toLocaleTimeString()}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div>
+          <Text variant="meta" className="mb-2 block font-medium">
+            Worker tokens
+          </Text>
+          {tokenList.length === 0 ? (
+            <Text variant="meta">No worker tokens yet.</Text>
+          ) : (
+            <div className="space-y-2">
+              {tokenList.map((t) => (
+                <div key={t.id} className="flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm">
+                  <div>
+                    <span className="font-medium">{t.name || "(unnamed)"}</span>
+                    <span className="ml-2 font-mono text-xs text-muted-foreground">{t.id}</span>
+                    {t.revoked_at && <span className="ml-2 text-xs text-destructive">revoked</span>}
+                  </div>
+                  {!t.revoked_at && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void revoke.run(t.id)}
+                    >
+                      Revoke
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function KeyCheck({ name }: { name: string }) {
   const list = useProviderModels(name);
   if (list.isLoading) {
@@ -390,6 +606,14 @@ function presets(cfg: ConfigAll): Preset[] {
       priv: true,
       noKey: true,
     },
+    {
+      id: "worker",
+      label: "Antigravity worker (tiny-ai-worker)",
+      name: "antigravity",
+      kind: "agent_worker",
+      url: "",
+      noKey: true,
+    },
     { id: "other", label: "Other OpenAI-compatible server", name: "", kind: "openai_compatible", url: "" },
   ];
 }
@@ -477,12 +701,13 @@ function ProviderDialog({
       if (l.source === "keep") keys.push({ keep: l.keep, weight });
       else if (l.value.trim()) keys.push({ [l.source]: l.value.trim(), weight });
     }
+    const workerKind = kind === "agent_worker";
     await gw.save(cfg.version, "providers", n, {
       provider: {
         kind,
-        base_url: url.trim(),
-        allow_private: priv,
-        keys,
+        base_url: workerKind ? "" : url.trim(),
+        allow_private: workerKind ? false : priv,
+        keys: workerKind ? [] : keys,
         quirks: provider?.quirks ?? {},
         timeouts: provider?.timeouts ?? {},
       },
@@ -521,24 +746,34 @@ function ProviderDialog({
           <Field label="API format" htmlFor="pkind">
             <Choice id="pkind" value={kind} onChange={setKind} options={cfg.provider_kinds} className="w-full" />
           </Field>
-          <Field label="Base URL" htmlFor="purl">
-            <Input
-              id="purl"
-              value={url}
-              placeholder={preset?.urlHint || catalog?.base_url ? `${preset?.urlHint || catalog?.base_url} (default)` : "https://…"}
-              onChange={(e) => {
-                setUrl(e.target.value);
-                if (looksPrivate(e.target.value)) setPriv(true);
-              }}
-            />
-          </Field>
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={priv} onCheckedChange={(v) => setPriv(v === true)} />
-            The server is on this machine or a private network
-          </label>
+          {kind === "agent_worker" ? (
+            <Text variant="meta" className="block">
+              Worker providers have no upstream URL and no API key: a tiny-ai-worker dials out to this gateway and
+              brings its own Antigravity CLI login.
+            </Text>
+          ) : (
+            <>
+              <Field label="Base URL" htmlFor="purl">
+                <Input
+                  id="purl"
+                  value={url}
+                  placeholder={preset?.urlHint || catalog?.base_url ? `${preset?.urlHint || catalog?.base_url} (default)` : "https://…"}
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    if (looksPrivate(e.target.value)) setPriv(true);
+                  }}
+                />
+              </Field>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={priv} onCheckedChange={(v) => setPriv(v === true)} />
+                The server is on this machine or a private network
+              </label>
+            </>
+          )}
         </>
       )}
 
+      {kind !== "agent_worker" && (
       <Field label="API key" hint={keyNote}>
         <div className="space-y-2">
           {lines.map((l) => (
@@ -599,6 +834,7 @@ function ProviderDialog({
           </Button>
         </div>
       </Field>
+      )}
       {provider?.source === "environment" && (
         <Text variant="meta" className="block">
           With no keys listed, a built-in provider uses its usual environment variable.
