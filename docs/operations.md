@@ -43,6 +43,21 @@ Every CLI flag has a `TINY_AIGW_*` equivalent (`./bin/tiny-ai-gateway help` list
 | `TINY_AIGW_TAILSCALE_EXIT_NODE` | *(empty — off)* | Route outbound upstream LLM traffic through a Tailscale exit node (`auto`, hostname, MagicDNS name, Tailscale IP, or `StableNodeID`). Falls back to direct outbound whenever unavailable. |
 | `TS_AUTHKEY` | *(none)* | Tailscale auth key to join without opening a login URL. |
 
+`tiny-ai-worker` has its own flags and `TINY_AIGW_WORKER_*` variables:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `TINY_AIGW_WORKER_GATEWAY` | *(required)* | Gateway base URL as the worker reaches it (e.g. `https://gw.example.com`). |
+| `TINY_AIGW_WORKER_TOKEN` | *(required)* | Worker token (`tgww_...`) created on the gateway. |
+| `TINY_AIGW_WORKER_NAME` | hostname | Worker label in the admin UI and request log. |
+| `TINY_AIGW_WORKER_AGY` | `agy` | Path to the Antigravity CLI binary. |
+| `TINY_AIGW_WORKER_WORKSPACE` | current directory | Directory ACP sessions run in; file reads are confined to it. |
+| `TINY_AIGW_WORKER_MODE` | `plan` | ACP mode: `plan`, `default`, `auto` or `accept-edits` (must be one the agent offers). |
+| `TINY_AIGW_WORKER_ALLOW_TOOLS` | `false` | Answer ACP tool permission requests with allow instead of cancelling them. |
+| `TINY_AIGW_WORKER_CONCURRENCY` | `1` | Maximum jobs run at once. |
+| `TINY_AIGW_WORKER_TIMEOUT` | `10m` | Per-job timeout. |
+| `TINY_AIGW_WORKER_MODELS` | *(all)* | Optional comma-separated allowlist of agent model ids to advertise. |
+
 ## CLI management
 
 Management commands operate on an existing SQLite database (`-db` / `TINY_AIGW_DB`) and never create an empty one by mistake. Changes are picked up by a running gateway within ~1 second without restarting.
@@ -54,6 +69,11 @@ Management commands operate on an existing SQLite database (`-db` / `TINY_AIGW_D
 ./bin/tiny-ai-gateway keys list
 ./bin/tiny-ai-gateway keys revoke <id>
 ./bin/tiny-ai-gateway keys bodies <id> on   # opt in to temporary request/response body storage
+
+# Worker tokens for tiny-ai-worker (Antigravity CLI bridge)
+./bin/tiny-ai-gateway workers create -name mac
+./bin/tiny-ai-gateway workers list
+./bin/tiny-ai-gateway workers revoke <id>
 
 # Configuration backup & validation (see gateway.example.yaml)
 ./bin/tiny-ai-gateway config export > gateway.yaml
@@ -84,6 +104,39 @@ To route outbound upstream LLM traffic (Anthropic, OpenAI, Gemini, OpenRouter, a
 - Specific peer: hostname, MagicDNS name, Tailscale IP (`100.x.y.z` / `fd7a:...`), or `StableNodeID`.
 
 Routing is **prefer-exit-node with automatic direct fallback** ([ADR-0053](adr/0053-tailscale-exit-node.md)): if the tailnet node is off/disconnected, no matching exit node is online, or dialing through `tsnet` fails at connection time, the gateway falls back to direct outbound so LLM requests continue succeeding, and displays the active path (`Exit node` vs `Direct (fallback)` + reason) under **Settings → Tailnet** and `GET /backstage/api/tailnet`. Loopback providers (`localhost`, `127.0.0.1`, `::1`) always dial directly.
+
+## Antigravity worker
+
+`tiny-ai-worker` lets the gateway serve models behind the official Antigravity
+CLI (`agy`) on a machine where you ran `agy login`. Auth belongs to the CLI;
+the gateway never reads or copies its tokens. The worker dials out to the
+gateway's `/backstage/workers/...` endpoints over HTTPS, so it needs no
+inbound port, NAT rule or tailnet route.
+
+1. On the gateway, create a worker token on **Providers → Antigravity workers**
+   or with `./bin/tiny-ai-gateway workers create -name mac`. Store the printed
+   `tgww_...` token; it cannot be shown again.
+2. On the machine with `agy login` working, start the worker:
+
+   ```bash
+   ./bin/tiny-ai-worker -gateway https://gw.example.com -token tgww_... -workspace ~/work
+   ```
+
+   Safe defaults: ACP `plan` mode, tool permission requests cancelled unless
+   `-allow-tools`, read-only file reads confined to `-workspace` (1 MiB cap),
+   one job at a time, 10 minute timeout. The worker exits with a clear message
+   if `agy` is missing, not signed in, or its workspace does not exist.
+3. On the admin **Providers** page, add a provider of kind `agent_worker`
+   (preset "Antigravity worker"); it has no URL and no key. The model picker
+   suggests the connected worker's live models.
+4. Route a model to that provider and call it like any other model. Requests
+   answer 503 naming the next step when no worker is online or all workers for
+   the model are busy.
+
+Worker models run on your agent subscription, so requests are recorded with
+`price_source = "plan"` and cost 0 while token counts are kept when the agent
+reports them. If a proxy in front of the gateway buffers SSE, exclude
+`/backstage/workers/` from buffering.
 
 ## Troubleshooting
 

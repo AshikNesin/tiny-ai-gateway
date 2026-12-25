@@ -7,7 +7,9 @@ appears in a chapter.
 | --- | --- | --- |
 | 502 Bad Gateway | The status a proxy returns when the server behind it failed; the gateway uses it when a provider refuses the gateway's own key | 06 |
 | Adapter | The package that converts between the canonical schema and one provider's wire format | 04 |
+| ACP | Agent Client Protocol: a JSON-RPC protocol an editor uses to start an agent session, send a prompt and stream updates; the CLI here speaks it in `agy acp --stdio` | 16 |
 | ADR | Architecture decision record: one file per decision, with the alternatives rejected | docs/adr |
+| Agent worker | The outbound `tiny-ai-worker` process that runs the signed-in Antigravity CLI and connects to the gateway as a worker provider (`agent_worker`) | 16 |
 | AES-GCM | A standard way to encrypt data with a key so that any change to the stored result is detected | 12 |
 | Alias | See route | 07 |
 | App name | The `X-App-Name` header a client may send to label its requests; stored in the request log's `app` column (ADR-0046) | 09 |
@@ -94,9 +96,10 @@ appears in a chapter.
 | Passthrough alias | A path name in `/{name}/...` that `passthrough:` points at another provider, such as `openai: ollama`; without one, a path name means only the provider with that name | 04 |
 | Off provider | A built-in provider that is not on (key variable not set, or turned off on the admin page); names that use it get the reason instead of "unknown provider" (`Snapshot.Off`) | 05 |
 | pi | An open-source coding agent whose providers are extensions; `integrations/pi/` makes the gateway one | 15 |
+| Plan pricing | Recording a worker model's cost as `price_source = "plan"` and `cost_usd = 0` because it runs on a subscription, not a metered API key | 16 |
 | Playground | A former admin page for chatting with a model; removed in the rewrite (ADR-0047) | 14 |
 | Percentile | The value below which a share of the measurements fall: half are below the median (p50), 95 in 100 below p95 | 14 |
-| Price source | Where a request's cost came from: `config`, `provider`, `models.dev` or `none` | 09 |
+| Price source | Where a request's cost came from: `config`, `provider`, `models.dev`, `plan` or `none`; `plan` means a worker-backed model on the agent subscription, cost 0 | 09 |
 | Provider | A company or server that runs models: OpenAI, Anthropic, Ollama | 02 |
 | Provider problem | Why some or all of a provider's keys cannot be read (a variable not set, a key sealed with another secret key); with no key left the provider is disabled, not fatal | 05 |
 | `provider/model` | A model name that picks a provider and its upstream model directly, without a route in the config | 07 |
@@ -135,6 +138,7 @@ appears in a chapter.
 | Upstream | The provider side of the gateway | 01 |
 | Usage tap | Code that reads token counts out of a response while copying it to the client, without changing it | 05 |
 | Virtual key | A gateway-issued key that maps to permissions and limits | 06 |
+| Worker token | A revocable `tgww_...` credential that lets one `tiny-ai-worker` register and receive jobs; separate from admin tokens and virtual keys | 16 |
 | WAL | Write-ahead log: SQLite's mode where readers are not blocked by the writer | 09 |
 | Watchdog timeout | A timer that cancels a request when one phase (headers, an idle gap, the whole call) takes too long | 01 |
 | WhoIs | Asking the tailnet which machine and user an address belongs to | 06 |

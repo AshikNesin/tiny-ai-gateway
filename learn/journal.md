@@ -1612,3 +1612,52 @@ from `GET /v1/models` and both virtual-key and keyless tailnet auth work.
 **Next:** Run `pi-roam plugin install ./integrations/pi-roam` (or from git
 once pushed) and connect `tiny-ai-gateway.tail8073d.ts.net` with Keyless
 (Tailnet) or a virtual key.
+
+
+## 2026-12-26: Antigravity workers (ADR-0054)
+
+**Asked:** Build a first-class, non-spoofing Antigravity bridge: a worker
+binary that talks to the official CLI over ACP and dials out to the gateway,
+plus gateway support for worker-backed models.
+
+**Done:**
+- Added `internal/worker` (ACP JSON-RPC client over stdio and the reconnecting
+  worker runner) and `cmd/tiny-ai-worker` with flags and `TINY_AIGW_WORKER_*`
+  env. The worker spawns `agy acp --stdio`, probes models/modes/tier, registers
+  over HTTPS with a worker token, holds an SSE control stream, heartbeats, and
+  uploads each job's events as streaming NDJSON. Cancellation sends ACP
+  `session/cancel`; jobs timeout and the worker reconnects with backoff.
+- Safe defaults: plan mode, tool permissions cancelled unless `-allow-tools`,
+  only `fs.readTextFile` advertised and confined to `-workspace` (1 MiB cap),
+  bounded concurrency and timeouts.
+- Gateway: migration `007-worker-tokens.sql` and `worker_tokens` store; hashed,
+  revocable `tgww_...` tokens scoped to `/backstage/workers/...`; in-memory
+  worker registry; protocol endpoints (`register`, SSE `control`, `heartbeat`,
+  NDJSON `jobs/{id}/events`); `workerTransport` RoundTripper with a first-event
+  barrier so retries/fallbacks work before the first byte; provider kind
+  `agent_worker` (no URL or key) with `PricePlan` (`plan`, cost 0); admin API
+  and CLI (`workers create|list|revoke`); admin Providers page card and worker
+  provider form; model suggestions from online workers.
+- Tests: fake ACP server and fake gateway for the worker; token/registry/stale
+  sweep/transport/full-flow provider tests for the gateway. No real `agy` or
+  quota is needed.
+- Docs: ADR-0054, later notes on ADR-0027 and ADR-0048, this chapter and
+  journal entry, glossary terms, `docs/DESIGN.md` and README updates.
+
+**Decisions:** ADR-0054 — auth belongs to `agy login`; the worker dials out
+over the existing HTTPS listener with a dedicated hashed token; protocol v1
+uses SSE downlink + NDJSON upload with stdlib only; the worker is an
+`http.RoundTripper` and an `agent_worker` provider kind; cost is `plan` (zero
+dollars) with token counts still recorded.
+
+**Learned:** ACP is newline-delimited JSON-RPC over stdio; `initialize`
+advertises capabilities (including `systemPrompt.append` and `turnUsage`
+metadata), `session/new` lists models/modes/config options, and
+`session/set_config_option` selects model, `thought_level` and mode. The
+`_meta.antigravity.systemPrompt` object must contain `append`. One ACP session
+is one prompt, so multi-turn history is flattened into a transcript.
+
+**Next:** Try the worker on a machine with `agy login` against the gateway
+(create a token on Providers or with `tiny-ai-gateway workers create`), watch
+the Providers page show it online, and note any proxy buffering of SSE; a
+WebSocket transport remains the documented fallback behind an ADR.

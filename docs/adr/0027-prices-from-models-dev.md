@@ -97,3 +97,11 @@ The catalog lives in `internal/pricing`:
   for real traffic.
 - More providers report their own cost; each needs a line in the parser.
 - Operators need a provider name to point at a different models.dev id.
+
+
+## Later note (2026-12-26, ADR-0054)
+
+ADR-0054 adds a fifth price source, `plan`, for worker-backed agent models
+that run on the owner's subscription plan rather than a metered API key:
+`price_source = "plan"`, `cost_usd = 0`. The admin unpriced warning treats
+`plan` as priced.

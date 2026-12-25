@@ -41,7 +41,7 @@ Rules:
 | [0024](0024-react-admin-ui.md) | The admin UI is a React app built like release-hub's, embedded in the binary | Accepted (amended by 0049) |
 | [0025](0025-master-key-required.md) | The gateway does not start without `TINY_AIGW_SECRET_KEY` | Accepted (amends 0022) |
 | [0026](0026-one-port-admin-under-prefix.md) | One port; the admin side lives under `/admin/` | Accepted (supersedes 0014; amended by 0052) |
-| [0027](0027-prices-from-models-dev.md) | Price a request from the provider's reported cost, then config, then models.dev | Accepted |
+| [0027](0027-prices-from-models-dev.md) | Price a request from the provider's reported cost, then config, then models.dev | Accepted (amended by 0054) |
 | [0028](0028-opt-in-body-storage.md) | Store request and response bodies only for keys that opt in | Accepted (amended by 0032) |
 | [0029](0029-connect-page.md) | A Connect page with per-agent setup steps, built in the browser | Accepted (amended by 0030) |
 | [0030](0030-connect-placeholder-and-logos.md) | Connect asks for nothing: a key placeholder, a real model, official logos | Accepted (amends 0029) |
@@ -65,9 +65,10 @@ answers to the PRD's open questions on 2026-12-06.
 | [0045](0045-keyless-tailnet-caller.md) | The tailnet's own machines may call without a key, as the caller "Tailnet" | Accepted (amended by 0051) |
 | [0046](0046-app-name-header.md) | Clients may name themselves with X-App-Name | Accepted |
 | [0047](0047-remove-the-playground.md) | Remove the playground | Accepted (supersedes 0035) |
-| [0048](0048-four-packages.md) | Four packages: llm, store, gateway, tailnet | Accepted (amends 0037; amended by 0049) |
+| [0048](0048-four-packages.md) | Four packages: llm, store, gateway, tailnet | Accepted (amends 0037; amended by 0049 and 0054) |
 | [0049](0049-adopt-groot-go.md) | Take the groot UI and the SPA handler from groot-go, kept in step by its sync tool | Accepted (amends 0024 and 0048) |
 | [0050](0050-pi-roam-plugin.md) | A Pi Roam plugin in this repository implementing `pi.providers.model-provider` | Accepted |
 | [0051](0051-tailnet-keyless-fallback.md) | Ignore blank or invalid API keys on the keyless tailnet listener | Accepted (amends 0045) |
 | [0052](0052-backstage-admin-prefix.md) | Rename the admin route prefix from `/admin/` to `/backstage/` | Accepted (amends 0026) |
 | [0053](0053-tailscale-exit-node.md) | Route outbound upstream traffic through a Tailscale exit node with automatic direct fallback | Accepted |
+| [0054](0054-agent-worker-bridge.md) | Antigravity workers: an outbound worker binary speaks ACP to the CLI and the gateway proxies worker models with `plan` pricing | Accepted (amends 0027 and 0048) |
