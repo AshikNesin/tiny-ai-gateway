@@ -250,6 +250,8 @@ func serve(args []string) error {
 	tsHost := fl.String("tailscale-hostname", env("TAILSCALE_HOSTNAME", "tiny-ai-gateway"), "the machine name on the tailnet (TINY_AIGW_TAILSCALE_HOSTNAME)")
 	tsDir := fl.String("tailscale-dir", env("TAILSCALE_DIR", ""),
 		"the tailnet node's state; default: a tailscale folder next to the database (TINY_AIGW_TAILSCALE_DIR)")
+	tsExitNode := fl.String("tailscale-exit-node", env("TAILSCALE_EXIT_NODE", ""),
+		"route outbound upstream LLM traffic through a Tailscale exit node (auto, hostname, MagicDNS name, IP, or node ID; falls back to direct if unavailable) (TINY_AIGW_TAILSCALE_EXIT_NODE)")
 	rest, err := parse(fl, args)
 	if err != nil {
 		return err
@@ -280,7 +282,7 @@ func serve(args []string) error {
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { handler.ServeHTTP(w, r) })})
 	prices := pricing.NewCatalog()
 	opts := gateway.Options{DB: d, ConfigFile: *cfgPath, Prices: prices, AdminToken: token, Version: version,
-		Tailnet: node, TailnetForced: *tsOn}
+		Tailnet: node, TailnetForced: *tsOn, TailnetExitNodeForced: *tsExitNode}
 	if *logRequests {
 		opts.Log = os.Stdout
 	}
@@ -347,6 +349,11 @@ func serve(args []string) error {
 	}
 	if *tsOn || s.Snapshot().Tailnet.Enabled {
 		slog.Info("tailnet: starting the node", "hostname", *tsHost, "state", *tsDir)
+	}
+	if exitNode := strings.TrimSpace(*tsExitNode); exitNode != "" {
+		slog.Info("tailnet: outbound exit node override active", "exit_node", exitNode)
+	} else if exitNode := s.Snapshot().Tailnet.ExitNode; exitNode != "" {
+		slog.Info("tailnet: outbound exit node configured", "exit_node", exitNode)
 	}
 
 	select {

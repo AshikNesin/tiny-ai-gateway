@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -30,6 +31,19 @@ import (
 // TailnetCallerID is the Tailnet caller's id in the request log and spend.
 const TailnetCallerID = "tailnet"
 
+// OutboundPath constants report how upstream LLM requests are currently routed.
+const (
+	OutboundPathDirect   = "direct"
+	OutboundPathExitNode = "exit_node"
+)
+
+// ExitNodeState constants report the exit-node routing status.
+const (
+	ExitNodeDisabled       = "disabled"
+	ExitNodeConnected      = "connected"
+	ExitNodeFallbackDirect = "fallback_direct"
+)
+
 // Tailnet is the embedded tailnet node, as the gateway needs it. Package
 // tailnet implements it; tests use a fake.
 type Tailnet interface {
@@ -39,6 +53,35 @@ type Tailnet interface {
 	Status() TailnetStatus
 	// SetEnabled starts or stops the node.
 	SetEnabled(on bool)
+	// SetExitNode configures the desired outbound exit-node selector
+	// ("", "auto", hostname, MagicDNS name, Tailscale IP, or StableNodeID).
+	SetExitNode(selector string)
+	// ExitNodeStatus reports the node's live exit-node state and discovered
+	// advertised exit nodes.
+	ExitNodeStatus() ExitNodeStatus
+	// DialContext dials an address through the embedded tailnet node.
+	DialContext(ctx context.Context, network, address string) (net.Conn, error)
+}
+
+// ExitNodePeer is a tailnet peer advertising itself as an exit node
+// (ExitNodeOption == true).
+type ExitNodePeer struct {
+	ID       string   `json:"id"`
+	HostName string   `json:"hostname"`
+	DNSName  string   `json:"dns_name,omitempty"` // MagicDNS name without trailing dot
+	IPs      []string `json:"ips,omitempty"`
+	Online   bool     `json:"online"`
+	Active   bool     `json:"active,omitempty"`
+}
+
+// ExitNodeStatus describes live outbound exit-node routing state (ADR-0053).
+type ExitNodeStatus struct {
+	Configured string         `json:"configured"`            // "", "auto", hostname, DNS name, IP, or node ID
+	Status     string         `json:"status"`                // disabled | connected | fallback_direct
+	ActivePath string         `json:"active_path"`           // exit_node | direct
+	Reason     string         `json:"reason,omitempty"`      // why falling back to direct when configured
+	ActiveNode *ExitNodePeer  `json:"active_node,omitempty"` // matched exit node (online or offline)
+	Available  []ExitNodePeer `json:"available,omitempty"`   // advertised exit nodes discovered on the tailnet
 }
 
 // TailnetPeer is the machine on the other end of a tailnet connection.
@@ -80,13 +123,14 @@ func viaTailnet(r *http.Request) bool { return r.Context().Value(viaTailnetKey{}
 // TailnetPolicy is TailnetSettings compiled.
 type TailnetPolicy struct {
 	Enabled, Keyless bool
+	ExitNode         string
 	allow, deny      []netip.Prefix
 	Caller           *Caller // the Tailnet caller, its limits filled in from the defaults
 }
 
 // compileTailnet parses the allow and deny lists and builds the caller.
 func compileTailnet(t TailnetSettings, defaults Limits) (TailnetPolicy, error) {
-	p := TailnetPolicy{Enabled: t.Enabled, Keyless: t.Keyless}
+	p := TailnetPolicy{Enabled: t.Enabled, Keyless: t.Keyless, ExitNode: strings.TrimSpace(t.ExitNode)}
 	var bad []string
 	for _, list := range []struct {
 		in  []string
@@ -237,26 +281,58 @@ func (c *whoisCache) lookup(ctx context.Context, tn Tailnet, remoteAddr string, 
 	return peer, err
 }
 
-// applyTailnet starts or stops the node to match the settings (or the
-// flag that forces it on). It runs at start and after every config change.
+// applyTailnet starts or stops the node and updates its exit-node selector
+// to match the settings (or the flags that override them). It runs at start
+// and after every config change.
 func (s *Server) applyTailnet() {
+	enabled := s.tailnetForced || s.st.Load().Tailnet.Enabled
+	exitNode := s.effectiveExitNode()
+	changed := s.outbound.setConfig(enabled, exitNode)
 	if s.tailnet != nil {
-		s.tailnet.SetEnabled(s.tailnetForced || s.st.Load().Tailnet.Enabled)
+		// Pass exitNode before enabling so a newly starting node already knows
+		// its target as soon as it joins the tailnet.
+		s.tailnet.SetExitNode(exitNode)
+		s.tailnet.SetEnabled(enabled)
 	}
+	if changed && s.pool != nil {
+		s.pool.CloseIdleConnections()
+	}
+}
+
+// effectiveExitNode returns the configured exit-node selector: the CLI flag or
+// TINY_AIGW_TAILSCALE_EXIT_NODE override wins when non-empty.
+func (s *Server) effectiveExitNode() string {
+	if s.tailnetExitNodeForced != "" {
+		return s.tailnetExitNodeForced
+	}
+	if s.st == nil {
+		return ""
+	}
+	if snap := s.st.Load(); snap != nil {
+		return snap.Tailnet.ExitNode
+	}
+	return ""
 }
 
 // tailnetView is GET /backstage/api/tailnet: Settings > Tailnet's live part.
 type tailnetView struct {
-	Available bool           `json:"available"` // this binary has a node (false in tests and some builds)
-	Forced    bool           `json:"forced"`    // on by flag or environment; the toggle cannot turn it off
-	Status    *TailnetStatus `json:"status,omitempty"`
+	Available      bool           `json:"available"`        // this binary has a node (false in tests and some builds)
+	Forced         bool           `json:"forced"`           // on by flag or environment; the toggle cannot turn it off
+	ExitNodeForced bool           `json:"exit_node_forced"` // exit node set by flag or environment; overrides saved setting
+	Status         *TailnetStatus `json:"status,omitempty"`
+	ExitNode       ExitNodeStatus `json:"exit_node"`
 	// SpendUSD and Inflight are the Tailnet caller's, like a key's.
 	SpendUSD float64 `json:"spend_usd_month"`
 	Inflight int64   `json:"inflight"`
 }
 
 func (s *Server) adminTailnet(w http.ResponseWriter, r *http.Request) {
-	v := tailnetView{Available: s.tailnet != nil, Forced: s.tailnetForced}
+	v := tailnetView{
+		Available:      s.tailnet != nil,
+		Forced:         s.tailnetForced,
+		ExitNodeForced: s.tailnetExitNodeForced != "",
+		ExitNode:       s.exitNodeStatus(),
+	}
 	if s.tailnet != nil {
 		st := s.tailnet.Status()
 		v.Status = &st

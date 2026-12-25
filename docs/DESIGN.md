@@ -49,7 +49,7 @@ Decisions at a glance:
 | Logging and usage | Bounded queues that never block a request | [0011](adr/0011-non-blocking-observability.md) |
 | Scope | What v1 leaves out | [0012](adr/0012-v1-scope-cuts.md) |
 | Dependencies | Standard library first; tsnet for the tailnet | [0013](adr/0013-dependency-policy.md), [0044](adr/0044-embedded-tailnet-node.md) |
-| Tailnet | Optional embedded tsnet node; the tailnet's own machines may call without a key, as the caller Tailnet | [0044](adr/0044-embedded-tailnet-node.md), [0045](adr/0045-keyless-tailnet-caller.md) |
+| Tailnet | Optional embedded tsnet node; the tailnet's own machines may call without a key, as the caller Tailnet; optional outbound exit-node routing with direct fallback | [0044](adr/0044-embedded-tailnet-node.md), [0045](adr/0045-keyless-tailnet-caller.md), [0053](adr/0053-tailscale-exit-node.md) |
 | Which app called | The `X-App-Name` header, stored as a label | [0046](adr/0046-app-name-header.md) |
 | Code layout | Four packages: `llm`, `store`, `gateway`, `tailnet` | [0048](adr/0048-four-packages.md) |
 | Listeners | One port; admin API, UI, metrics and profiler under `/backstage/` | [0026](adr/0026-one-port-admin-under-prefix.md) (supersedes [0014](adr/0014-two-listeners.md)) |
@@ -182,7 +182,7 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `GET /health` | data, admin | Liveness check (`/health` and `/backstage/health`). |
 | `GET /*` | admin | The admin UI (ADR-0024): any path the rows below do not claim gets the built React app, so its own routes (`/requests`, `/settings/keys`) survive a reload. |
 | `/api/*` | admin | Keys (`PUT /api/keys/{id}` edits name, models, limits and budget, keeping the secret, ADR-0038; `PATCH /api/keys/{id}` turns body storage on or off), usage summary (`GET /api/usage?since=&group=`, group by `model`, `key`, `provider`, `route`, `app`, `machine` or `day`), recent requests (`GET /api/requests?limit=&key=&app=&client=&since=`, ADR-0031), a request's stored bodies (`GET /api/requests/{id}/body`, ADR-0028), running config with deployment and provider key health, reload. |
-| `GET /api/tailnet`, `PUT /api/tailnet` | admin | The tailnet node's state (off, starting, needs_login with the login link, running with its name, tailnet and addresses, error) and the Tailnet caller's spend; `PUT` saves Settings > Tailnet alone (ADR-0044, ADR-0045). |
+| `GET /api/tailnet`, `PUT /api/tailnet` | admin | The tailnet node's state (off, starting, needs_login with the login link, running with its name, tailnet and addresses, error), live outbound exit-node status (`active_path`, active peer, fallback reason, discovered exit nodes), and the Tailnet caller's spend; `PUT` saves Settings > Tailnet alone (ADR-0044, ADR-0045, ADR-0053). |
 | `/api/config/...` | admin | Edit the stored config: `GET all`, `GET export` (YAML), `PUT`/`DELETE` `providers/{name}`, `models/{name}`, `routes/{name}`, `PUT settings`, `GET providers/{name}/models` (the provider's own model list with list prices, or models.dev's when the provider cannot be asked; ADR-0039), `POST models/{name}/test` (one tiny request as the built-in `admin` identity, logged and priced like any other, with a throwaway health record so a test never pauses a deployment). Every change carries the version it was based on (section 8). |
 | `GET /metrics` | admin | Prometheus metrics. |
 | `/debug/pprof/*` | admin | Go profiler. |
@@ -425,7 +425,7 @@ edited; a YAML file is only an import and export format.
 | Virtual keys and their limits and budgets | SQLite, table `keys` | The admin page or the CLI |
 | Request log and spend | SQLite | The gateway itself |
 | Process settings (ports, paths) | Flags with `TINY_AIGW_*` environment overrides | The deploy platform |
-| Tailnet node and keyless access | SQLite settings (`tailnet:`); `TINY_AIGW_TAILSCALE=1` forces the node on, `TS_AUTHKEY` logs it in; node state in `TINY_AIGW_TAILSCALE_DIR` (default `tailscale/` next to the database) | The admin page (Settings > Tailnet), or the deploy platform |
+| Tailnet node, exit node, and keyless access | SQLite settings (`tailnet:`); `TINY_AIGW_TAILSCALE=1` forces the node on, `TINY_AIGW_TAILSCALE_EXIT_NODE` overrides `tailnet.exit_node`, `TS_AUTHKEY` logs it in; node state in `TINY_AIGW_TAILSCALE_DIR` (default `tailscale/` next to the database) | The admin page (Settings > Tailnet), or the deploy platform |
 | The master key for stored provider keys | `TINY_AIGW_SECRET_KEY` environment variable only, no flag (ADR-0022); `serve` does not start without it (ADR-0025) | The deploy platform |
 
 **Changing the config.** Every edit, from the admin page or the CLI, goes
@@ -534,9 +534,10 @@ defaults:
   request_retention_days: 30
   body_retention_days: 7        # stored bodies (ADR-0028)
 
-tailnet:                        # optional (ADR-0044, ADR-0045); also Settings > Tailnet
+tailnet:                        # optional (ADR-0044, ADR-0045, ADR-0053); also Settings > Tailnet
   enabled: true                 # run the tsnet node
   keyless: true                 # the tailnet's own machines may call without a key
+  exit_node: auto               # optional outbound exit node: "", "auto", hostname, DNS name, IP, or node ID
   allow: [100.64.0.0/10]        # IPs or CIDR prefixes; deny wins
   deny: []
   models: [smart]               # the Tailnet caller's allowlist; empty = every model

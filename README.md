@@ -23,7 +23,7 @@ Give your apps and coding agents revocable virtual keys (`tgw_...`) instead of r
 - **Zero-config providers** — Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, or `OPENROUTER_API_KEY`, or add Ollama / any OpenAI-compatible server in the UI.
 - **Non-blocking streaming & resilience** — Unbuffered SSE streaming, fallback routes, retries, circuit breaking, and async SQLite cost/TTFT logging.
 - **Embedded admin UI (`/backstage/`)** — Spend overview, live searchable requests, key management, and copy-paste agent Connect recipes.
-- **Optional Tailnet (`tsnet`)** — Built-in Tailscale node with optional keyless access and IP/CIDR rules.
+- **Optional Tailnet (`tsnet`)** — Built-in Tailscale node with optional keyless access, IP/CIDR rules, and outbound exit-node routing (with automatic direct fallback).
 
 ## Quick start
 

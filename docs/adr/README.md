@@ -70,3 +70,4 @@ answers to the PRD's open questions on 2026-12-06.
 | [0050](0050-pi-roam-plugin.md) | A Pi Roam plugin in this repository implementing `pi.providers.model-provider` | Accepted |
 | [0051](0051-tailnet-keyless-fallback.md) | Ignore blank or invalid API keys on the keyless tailnet listener | Accepted (amends 0045) |
 | [0052](0052-backstage-admin-prefix.md) | Rename the admin route prefix from `/admin/` to `/backstage/` | Accepted (amends 0026) |
+| [0053](0053-tailscale-exit-node.md) | Route outbound upstream traffic through a Tailscale exit node with automatic direct fallback | Accepted |

@@ -16,10 +16,17 @@ import (
 
 // fakeTailnet stands in for the tsnet node: WhoIs answers from a table.
 type fakeTailnet struct {
-	mu      sync.Mutex
-	peers   map[string]TailnetPeer // by IP
-	calls   int
-	enabled bool
+	mu            sync.Mutex
+	peers         map[string]TailnetPeer // by IP
+	calls         int
+	enabled       bool
+	state         string
+	exitSelector  string
+	exitStatus    ExitNodeStatus
+	hasExitStatus bool
+	dialFn        func(ctx context.Context, network, address string) (net.Conn, error)
+	dialCalls     int
+	onRouteChange func()
 }
 
 func (f *fakeTailnet) WhoIs(_ context.Context, remoteAddr string) (TailnetPeer, error) {
@@ -35,15 +42,65 @@ func (f *fakeTailnet) WhoIs(_ context.Context, remoteAddr string) (TailnetPeer, 
 }
 
 func (f *fakeTailnet) Status() TailnetStatus {
-	return TailnetStatus{State: "running", Hostname: "tiny-ai-gateway", Name: "tiny-ai-gateway.tail1234.ts.net",
+	f.mu.Lock()
+	st := f.state
+	f.mu.Unlock()
+	if st == "" {
+		st = "running"
+	}
+	return TailnetStatus{State: st, Hostname: "tiny-ai-gateway", Name: "tiny-ai-gateway.tail1234.ts.net",
 		Tailnet: "example.com", MagicDNSSuffix: "tail1234.ts.net", IPs: []string{"100.64.0.1"}}
 }
 
 func (f *fakeTailnet) SetEnabled(on bool) { f.mu.Lock(); f.enabled = on; f.mu.Unlock() }
 
+func (f *fakeTailnet) SetExitNode(sel string) { f.mu.Lock(); f.exitSelector = sel; f.mu.Unlock() }
+
+func (f *fakeTailnet) SetOnRouteChange(fn func()) { f.mu.Lock(); f.onRouteChange = fn; f.mu.Unlock() }
+
+func (f *fakeTailnet) ExitNodeStatus() ExitNodeStatus {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.hasExitStatus {
+		return f.exitStatus
+	}
+	if f.exitSelector == "" {
+		return ExitNodeStatus{Status: ExitNodeDisabled, ActivePath: OutboundPathDirect}
+	}
+	return ExitNodeStatus{
+		Configured: f.exitSelector,
+		Status:     ExitNodeFallbackDirect,
+		ActivePath: OutboundPathDirect,
+		Reason:     "no advertised exit nodes available in tailnet",
+	}
+}
+
+func (f *fakeTailnet) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	f.mu.Lock()
+	f.dialCalls++
+	fn := f.dialFn
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, network, address)
+	}
+	return nil, errors.New("fake tailnet dial not configured")
+}
+
 func (f *fakeTailnet) isEnabled() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.enabled }
 
 func (f *fakeTailnet) whoisCalls() int { f.mu.Lock(); defer f.mu.Unlock(); return f.calls }
+
+func (f *fakeTailnet) exitSelectorValue() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.exitSelector
+}
+
+func (f *fakeTailnet) dialCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.dialCalls
+}
 
 func newFakeTailnet() *fakeTailnet {
 	return &fakeTailnet{peers: map[string]TailnetPeer{

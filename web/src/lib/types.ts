@@ -181,10 +181,12 @@ export interface Settings {
   tailnet?: TailnetSettings;
 }
 
-/** Settings > Tailnet, as saved (ADR-0044, ADR-0045). */
+/** Settings > Tailnet, as saved (ADR-0044, ADR-0045, ADR-0053). */
 export interface TailnetSettings {
   enabled: boolean;
   keyless: boolean;
+  /** Outbound Tailscale exit-node selector: "", "auto", hostname, MagicDNS name, IP, or StableNodeID. */
+  exit_node?: string;
   allow: string[] | null;
   deny: string[] | null;
   models: string[] | null;
@@ -194,6 +196,26 @@ export interface TailnetSettings {
   budget_usd_month?: number;
   /** Store keyless calls' request and response bodies, like a key's log_bodies. */
   log_bodies: boolean;
+}
+
+/** An advertised exit node discovered on the tailnet (ExitNodeOption == true). */
+export interface ExitNodePeer {
+  id: string;
+  hostname: string;
+  dns_name?: string;
+  ips?: string[];
+  online: boolean;
+  active?: boolean;
+}
+
+/** Live outbound exit-node routing state (ADR-0053). */
+export interface ExitNodeStatus {
+  configured: string;
+  status: "disabled" | "connected" | "fallback_direct";
+  active_path: "exit_node" | "direct";
+  reason?: string;
+  active_node?: ExitNodePeer;
+  available?: ExitNodePeer[];
 }
 
 /** The tailnet node's live state. */
@@ -215,7 +237,10 @@ export interface TailnetView {
   available: boolean;
   /** Turned on by TINY_AIGW_TAILSCALE or -tailscale: the switch cannot turn it off. */
   forced: boolean;
+  /** Overridden by TINY_AIGW_TAILSCALE_EXIT_NODE or --tailscale-exit-node. */
+  exit_node_forced?: boolean;
   status?: TailnetStatus;
+  exit_node?: ExitNodeStatus;
   spend_usd_month: number;
   inflight: number;
 }

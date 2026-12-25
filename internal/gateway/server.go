@@ -47,7 +47,10 @@ type Options struct {
 	// TailnetForced: the node was turned on by flag or environment, so the
 	// Settings toggle cannot turn it off.
 	TailnetForced bool
-	Now           func() time.Time
+	// TailnetExitNodeForced overrides settings.tailnet.exit_node when
+	// non-empty (set via TINY_AIGW_TAILSCALE_EXIT_NODE or -tailscale-exit-node).
+	TailnetExitNodeForced string
+	Now                   func() time.Time
 
 	flushEvery time.Duration // tests: how often the request log is written
 }
@@ -68,9 +71,12 @@ type Server struct {
 	ui      fs.FS
 	now     func() time.Time
 
-	tailnet       Tailnet
-	tailnetForced bool
-	whois         whoisCache
+	tailnet               Tailnet
+	tailnetForced         bool
+	tailnetExitNodeForced string
+	pool                  *clientPool
+	outbound              *outboundRouter
+	whois                 whoisCache
 
 	inflightBody atomic.Int64 // bytes of request bodies held in memory
 	models       modelCache   // providers' model lists, for /v1/models
@@ -81,8 +87,12 @@ type Server struct {
 // (importing o.ConfigFile into an empty one) and builds the server. It
 // fails on a stored configuration that does not build.
 func New(o Options) (*Server, error) {
-	s := &Server{db: o.DB, prices: o.Prices, token: o.AdminToken, version: o.Version, ui: o.UI, now: o.Now,
-		tailnet: o.Tailnet, tailnetForced: o.TailnetForced, meters: newMeters()}
+	s := &Server{
+		db: o.DB, prices: o.Prices, token: o.AdminToken, version: o.Version, ui: o.UI, now: o.Now,
+		tailnet: o.Tailnet, tailnetForced: o.TailnetForced,
+		tailnetExitNodeForced: strings.TrimSpace(o.TailnetExitNodeForced),
+		meters:                newMeters(),
+	}
 	if s.ui == nil {
 		s.ui = web.Dist()
 	}
@@ -93,7 +103,15 @@ func New(o Options) (*Server, error) {
 	if s.prices == nil {
 		s.prices = pricing.NewCatalog()
 	}
-	st, err := newState(o.ConfigFile, o.DB, newClientPool())
+	s.outbound = newOutboundRouter(s)
+	s.pool = newClientPoolWith(s.outbound.WrapDialer)
+	if hook, ok := s.tailnet.(routeChangeHook); ok {
+		hook.SetOnRouteChange(func() {
+			s.outbound.onTailnetRouteChange()
+			s.pool.CloseIdleConnections()
+		})
+	}
+	st, err := newState(o.ConfigFile, o.DB, s.pool)
 	if err != nil {
 		return nil, err
 	}
