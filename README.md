@@ -1,86 +1,65 @@
 # tiny-ai-gateway
 
-A small, self-hosted AI gateway: one Go binary and one SQLite file. It sits
-between your apps (and coding agents such as Claude Code) and the LLM
-providers you pay for. Your apps hold a gateway key (`tgw_...`) instead of
-a real provider key. The gateway holds the provider keys, forwards or
-translates each request, streams the answer back, and records what each
-request used and cost.
+A self-hosted AI gateway in one Go binary and one SQLite file, built for a single operator running apps and coding agents on a small server. Your clients hold revocable virtual keys (`tgw_...`) instead of real provider keys; the gateway routes or translates requests across OpenAI, Anthropic, Gemini, OpenRouter, and OpenAI-compatible servers, streams responses without buffering, enforces limits and budgets, retries failures, and logs tokens, latency, and cost.
 
-**Status: v1 built.** All the milestones in the design are in the code, with
-tests. Gaps that remain are listed at the end of
-[learn/journal.md](learn/journal.md).
+[![Watch the 60-second demo of tiny-ai-gateway](docs/screenshots/demo-poster.png)](docs/screenshots/demo.webm)
 
-## Why use it
+*Click to watch the 60-second product walkthrough ([`demo.webm`](docs/screenshots/demo.webm)): providers, creating a budgeted virtual key, Connect recipes, and live streamed requests updating spend in real time.*
 
-| Without a gateway | With tiny-ai-gateway |
-| --- | --- |
-| Every app, script and agent holds a real provider key. Rotating one means finding every copy; a leak exposes your whole account. | Provider keys live in one place. Each app gets its own gateway key, which you can revoke on its own; it stops working within about a second. |
-| You learn what you spent from each provider's dashboard, days later, with no idea which app spent it. | Every request is logged with its key, model, tokens, cost, time to first token and outcome. The admin page shows spend per key and per model. |
-| A loop in a script can run up a large bill. | Each key can have a monthly budget, rate limits and a list of allowed models. Going over returns a 429, not a bill. |
-| Each provider speaks a different API, so switching models means changing code. | Any OpenAI or Anthropic SDK reaches any provider: name the model `provider/model`, such as `openai/gpt-5` from the Anthropic SDK. |
-| A 429, a 5xx or Anthropic's 529 reaches your app, and each app handles it differently. | Failures before the first byte are retried or sent to a fallback model. A provider that keeps failing is paused for a while. The app sees an answer, or one clear error. |
-| Other gateways (LiteLLM and the like) need Python, Postgres and Redis. | One binary and one SQLite file. No Redis, no Postgres. |
-| A hosted gateway puts a third party on the path of every prompt. | It runs on your machine or server. Prompts and responses are not stored unless you turn that on for a key. |
+<details>
+<summary>Admin UI screenshots: Overview, Requests, Keys, and Connect</summary>
 
-It is built for one operator running many apps on one small server. It has
-no teams or user accounts, and it runs as a single instance. The
-performance targets in [docs/PRD.md](docs/PRD.md) (added latency, memory)
-are goals; they are not yet measured and published here.
+#### Overview dashboard (`/backstage/overview`)
+![Overview dashboard showing requests, error rate, tokens, spend, and per-model breakdown](docs/screenshots/overview.png)
 
-## How it works
+#### Request explorer (`/backstage/requests`)
+![Live searchable request log showing models, providers, tokens, cost, latency, keys, and app tags](docs/screenshots/requests.png)
 
-```
-  your apps, scripts,          tiny-ai-gateway                  providers
-  Claude Code, other agents   +-------------------------+
-                              | 1. check the gateway key|      Anthropic
-  gateway key tgw_...  -----> | 2. apply limits, budget |      OpenAI
-  OpenAI or Anthropic API     | 3. pick a route, retry, | ---> Gemini
-                              |    fall back            |      OpenRouter
-                       <----- | 4. stream the answer    |      Ollama and other
-                              | 5. log tokens and cost  |      OpenAI-compatible
-                              +------------+------------+      servers
-                                           |
-                                     SQLite file
-                         (config, keys, request log, spend)
-```
+#### Virtual keys & budgets (`/backstage/keys`)
+![Virtual keys table showing model allowlists, rate limits, monthly spend bars, and body logging toggle](docs/screenshots/keys.png)
+
+#### Agent setup recipes (`/backstage/connect`)
+![Connect page with ready-to-paste setup steps for Claude Code, Pi CLI, Pi Roam, OpenCode, and other agents](docs/screenshots/connect.png)
+
+</details>
+
+## Features
+
+- **Virtual keys (`tgw_...`)** — SHA-256 hashed at rest, revocable per app (changes apply within ~1 second without restart), with optional model allowlists, RPM/TPM/concurrency limits, monthly USD budgets, and expiry.
+- **Unified API & provider translation** — Accepts both OpenAI (`/v1/chat/completions`, `/v1/embeddings`, `/v1/models`) and Anthropic (`/v1/messages`, `/v1/messages/count_tokens`) wire formats and translates to any configured provider via `provider/model` names.
+- **Native passthrough** — `/{provider}/*` (`/anthropic`, `/openai/v1`, `/gemini`, `/openrouter`, or any custom provider) forwards provider-specific endpoints (such as OpenAI Responses) untouched while swapping auth and recording usage and cost.
+- **Zero-config providers + custom endpoints** — Setting `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, or `OPENROUTER_API_KEY` enables those providers automatically. Add Ollama or any OpenAI-compatible server in the UI or YAML; provider keys pasted in the UI are encrypted at rest with AES-GCM (`TINY_AIGW_SECRET_KEY`).
+- **Non-blocking streaming** — Hand-written SSE parser flushes tokens immediately; SQLite writes, request logs, and metrics run asynchronously off the request path.
+- **Retries, fallbacks & circuit breaking** — Named routes support ordered deployments and fallback chains; 429, 5xx, and 529 errors before the first byte are retried or failed over, and repeatedly failing deployments or rate-limited keys pause automatically.
+- **Usage, cost & observability** — Stores per-request tokens, cost (provider-reported → custom model price → embedded [models.dev](https://models.dev) catalog), TTFT, `X-App-Name` tag, and outcome in SQLite. Emits one JSON line per request to stdout (`-log-requests`) and Prometheus metrics at `/backstage/metrics`. Prompts and responses are never logged unless explicitly enabled per key.
+- **Embedded admin UI (`/backstage/`)** — React UI bundled into the Go binary for overview/spend, live searchable requests, providers, models, routes, keys, agent Connect recipes, status, and settings. Live changes take effect without restarting.
+- **Optional Tailnet access (`tsnet`)** — Embeds a Tailscale node directly (no `tailscaled` needed). Optional keyless mode lets machines on your tailnet (including shared nodes, controlled by IP/CIDR allow and deny lists) call without managing keys; valid `tgw_...` keys still apply per-key limits while blank or invalid placeholder keys fall back to the `Tailnet` caller ([ADR-0051](docs/adr/0051-tailnet-keyless-fallback.md)).
 
 ## Quick start
 
-### 1. Get the binary
+### 1. Build or pull
 
-Building needs Go 1.26, Node 22 and pnpm (`corepack enable` turns pnpm on).
-`make build` builds the admin UI in `web/`, then the binaries into `bin/`,
-with the UI inside them.
+Building from source requires Go 1.27+, Node 22, and pnpm (`corepack enable`). `make build` builds the admin UI into `web/dist` and embeds it into `bin/tiny-ai-gateway`:
 
 ```bash
 make build
 ```
 
-Or build the Docker image, which needs none of these installed:
+Or build the container image (multi-stage distroless, no local toolchain required):
 
 ```bash
 docker build -t tiny-ai-gateway .
 ```
 
-### 2. Set the environment and run
+### 2. Run
 
 ```bash
-export TINY_AIGW_SECRET_KEY=$(openssl rand -base64 32)   # required; save a copy
-export ANTHROPIC_API_KEY=sk-ant-...   # and/or OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY
+export TINY_AIGW_SECRET_KEY=$(openssl rand -base64 32)   # required; keep a copy
+export ANTHROPIC_API_KEY=sk-ant-...                      # and/or OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY
 ./bin/tiny-ai-gateway serve
 ```
 
-| Variable | What it does |
-| --- | --- |
-| `TINY_AIGW_SECRET_KEY` | Required. Encrypts the provider keys you paste on the admin page. The gateway does not start without it, and stored keys cannot be read with a different one, so keep it in a password manager. |
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | Each one set turns that provider on. The startup log names the providers that are on. You can also add providers on the admin page instead. |
-| `TINY_AIGW_ADMIN_TOKEN` | The admin page password. Without it the admin page answers only on the same machine (localhost). Set it in Docker or on a server, where your browser is not localhost to the gateway. |
-
-No config file is needed. Every flag has a `TINY_AIGW_*` variable;
-`./bin/tiny-ai-gateway help` lists them.
-
-In Docker:
+With Docker:
 
 ```bash
 docker run -p 8080:8080 -v aigw:/data \
@@ -90,57 +69,53 @@ docker run -p 8080:8080 -v aigw:/data \
   tiny-ai-gateway
 ```
 
-Keep both generated values: the secret key must stay the same across
-restarts, and you sign in to the admin page with the admin token. The
-database lives in the `aigw` volume.
+Keep both generated secrets across restarts: `TINY_AIGW_SECRET_KEY` decrypts provider keys stored in SQLite, and `TINY_AIGW_ADMIN_TOKEN` signs you in to the admin UI. On PaaS platforms (such as Coolify), mount a persistent volume at `/data`, expose port `8080`, and pass those variables as secrets.
 
-On Coolify (or any platform that runs the Dockerfile): mount a persistent
-volume at `/data`, expose port 8080, and set `TINY_AIGW_SECRET_KEY`,
-`TINY_AIGW_ADMIN_TOKEN` and your provider keys as secrets. For the optional
-tailnet node, see [Reach it over your tailnet](#reach-it-over-your-tailnet).
+### 3. Open `/backstage/`
 
-### 3. Open the admin page
+Open `http://127.0.0.1:8080/backstage/` (`GET /` redirects there; sign in with `TINY_AIGW_ADMIN_TOKEN` if running in Docker or remotely). The built-in checklist walks through verifying a provider, creating a virtual key (`tgw_...`), and sending your first request.
 
-Open http://127.0.0.1:8080/backstage/ (in Docker, http://localhost:8080/backstage/
-and sign in with the admin token). A checklist walks you through the rest:
+No API keys handy? Run `make lab` to start the gateway against the built-in mock provider (`bin/mockllm` + [examples/lab.yaml](examples/lab.yaml)).
 
-1. Turn on a provider, if none is on yet.
-2. Create a gateway key for your app. The secret is shown once.
-3. Send a first request: run the curl command it shows, or pick your agent
-   on the Connect page and copy its ready-made setup.
+### Environment variables
 
-No API keys yet? `make lab` runs the gateway against a built-in mock
-provider (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+Every CLI flag has a `TINY_AIGW_*` equivalent (`./bin/tiny-ai-gateway help` lists all commands and flags).
 
-## Use it from your app or agent
+| Variable | Default | Description |
+| --- | --- | --- |
+| `TINY_AIGW_SECRET_KEY` | *(required)* | Encrypts provider keys saved via the admin UI. `serve` refuses to start without it. |
+| `TINY_AIGW_ADMIN_TOKEN` | *(empty)* | Password for `/backstage/`. When unset, `/backstage/` answers localhost only; set it in Docker or on a remote host. |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | *(none)* | Setting any of these enables that built-in provider automatically (`GOOGLE_API_KEY` also works for Gemini). |
+| `TINY_AIGW_ADDR` | `:8080` | HTTP listen address for LLM traffic and `/backstage/`. |
+| `TINY_AIGW_DB` | `data/gateway.db` (`/data/gateway.db` in Docker) | Path to the SQLite database file. |
+| `TINY_AIGW_CONFIG` | `gateway.yaml` (`/config/gateway.yaml` in Docker) | Optional YAML file imported once into an empty database on first start. |
+| `TINY_AIGW_LOG_REQUESTS` | `true` | Print one JSON summary line per request to stdout. |
+| `TINY_AIGW_PRICING_REFRESH` | `0` (off) | Optional refresh interval (e.g. `24h`) to update the built-in `models.dev` price catalog. |
+| `TINY_AIGW_TAILSCALE` | `false` | `1` forces the embedded `tsnet` node on regardless of UI settings. |
+| `TINY_AIGW_TAILSCALE_HOSTNAME` | `tiny-ai-gateway` | Machine name on your tailnet. |
+| `TINY_AIGW_TAILSCALE_DIR` | `<db-dir>/tailscale` | State directory for the tailnet node identity (keep on persistent storage). |
+| `TS_AUTHKEY` | *(none)* | Tailscale auth key to join without opening a login URL. |
 
-Two base URLs, depending on the API your client speaks:
+## Connecting clients
 
-| Client speaks | Base URL |
-| --- | --- |
-| OpenAI API (OpenAI SDKs, most agents) | `http://localhost:8080/v1` |
-| Anthropic API (Anthropic SDKs, Claude Code) | `http://localhost:8080` (no `/v1`: these SDKs add it) |
+Send your virtual key as `Authorization: Bearer tgw_...` or `x-api-key: tgw_...`. Add an optional `X-App-Name: my-tool` header to break down spend by app when sharing a key.
 
-The gateway key goes where the provider key would. It is accepted as
-`Authorization: Bearer` or as `x-api-key`.
+| Client API | Base URL | Endpoints |
+| --- | --- | --- |
+| OpenAI-compatible SDKs & agents | `http://localhost:8080/v1` | `POST /v1/chat/completions`, `POST /v1/embeddings`, `GET /v1/models` |
+| Anthropic SDKs & Claude Code | `http://localhost:8080` *(no `/v1`)* | `POST /v1/messages`, `POST /v1/messages/count_tokens` |
+| Native passthrough (untranslated) | `http://localhost:8080/anthropic`, `/openai/v1`, `/gemini`, `/{provider}` | Any upstream provider path |
 
-### Model names
+### Model naming
 
-- `provider/model` reaches any provider that is on, from either API:
-  `anthropic/claude-sonnet-4-5`, `openai/gpt-5`, `gemini/gemini-2.5-flash`,
-  `openrouter/meta-llama/llama-3.3-70b-instruct`.
-- Short names and routes you define on the admin page (Models, Routes) work
-  too: `sonnet`, or a route `smart` that tries one model and falls back to
-  another. See [gateway.example.yaml](gateway.example.yaml).
-- On the Anthropic API, a bare name that is not a model or route you
-  defined goes to Anthropic unchanged, so Claude Code's own model names work.
-  On the OpenAI API, a bare name must be a model or route you defined.
-- `GET /v1/models` lists what the calling key may use.
+- **`provider/model`** reaches any enabled provider from either API (e.g. `anthropic/claude-sonnet-4-5`, `openai/gpt-5`, `gemini/gemini-2.5-flash`, `openrouter/meta-llama/llama-3.3-70b-instruct`).
+- **Aliases & routes** defined in the UI or [gateway.example.yaml](gateway.example.yaml) work anywhere (e.g. `sonnet` or a fallback route `smart`).
+- **Bare names** on `/v1/messages` pass through to Anthropic unchanged so Claude Code's built-in model IDs keep working; on `/v1/chat/completions`, bare names must match a configured model or route.
+- `GET /v1/models` returns the models and routes allowed for the calling key.
 
 ### Claude Code
 
-Put this in `~/.claude/settings.json` (merge it with what is there). It is
-what the Connect page generates:
+Merge into `~/.claude/settings.json` (generated automatically on `/backstage/connect`):
 
 ```json
 {
@@ -155,261 +130,108 @@ what the Connect page generates:
 }
 ```
 
-Run `/status` in Claude Code: the "Anthropic base URL" line should show the
-gateway. Any `provider/model` works in those slots, such as `openai/gpt-5`.
-A non-Claude model works best effort; if its provider refuses unknown
-fields, add `"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"` to `env`.
-`ANTHROPIC_API_KEY` works in place of `ANTHROPIC_AUTH_TOKEN`, but Claude Code
-then asks once whether to trust the key.
+Any `provider/model` or route works in those slots (e.g. `openai/gpt-5`). For non-Claude models that reject Anthropic beta headers, also set `"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"`.
 
-### OpenAI SDK (Python)
+### Pi CLI & Pi Roam
+
+First-class integrations discover all models, context windows, thinking levels, and pricing from `/v1/models` and support Tailnet auto-discovery and keyless auth:
+
+```bash
+# Pi CLI extension (integrations/pi/README.md)
+pi install git:github.com/AshikNesin/tiny-ai-gateway
+export TINY_AIGW_BASE_URL=http://localhost:8080
+export TINY_AIGW_API_KEY=tgw_...   # omit for keyless Tailnet, or run /login tiny-ai-gateway
+pi --model tiny-ai-gateway/anthropic/claude-sonnet-4-5
+
+# Pi Roam native plugin (integrations/pi-roam/README.md)
+pi-roam plugin install git:github.com/AshikNesin/tiny-ai-gateway
+```
+
+See [integrations/pi/README.md](integrations/pi/README.md) and [integrations/pi-roam/README.md](integrations/pi-roam/README.md) for details.
+
+### OpenAI SDK, Anthropic SDK & curl
 
 ```python
+# OpenAI SDK (calling Anthropic through the unified endpoint)
 from openai import OpenAI
-
 client = OpenAI(base_url="http://localhost:8080/v1", api_key="tgw_...")
 resp = client.chat.completions.create(
     model="anthropic/claude-sonnet-4-5",
     messages=[{"role": "user", "content": "Say hi"}],
 )
-print(resp.choices[0].message.content)
 ```
 
-The unified OpenAI API covers `/v1/chat/completions` (streaming, tools,
-images, JSON mode), `/v1/embeddings` and `/v1/models`.
-
-### Anthropic SDK (Python)
-
 ```python
+# Anthropic SDK (calling OpenAI through the unified endpoint)
 import anthropic
-
 client = anthropic.Anthropic(base_url="http://localhost:8080", api_key="tgw_...")
 msg = client.messages.create(
     model="openai/gpt-5",
     max_tokens=200,
     messages=[{"role": "user", "content": "Say hi"}],
 )
-print(msg.content[0].text)
 ```
-
-### curl
 
 ```bash
 curl -s http://localhost:8080/v1/chat/completions \
   -H "Authorization: Bearer tgw_..." \
+  -H "Content-Type: application/json" \
   -d '{"model":"anthropic/claude-sonnet-4-5","messages":[{"role":"user","content":"Say hi"}]}'
 ```
 
-### pi
+The **Connect** page (`/backstage/connect`) also includes pre-filled recipes for OpenCode, Kilo Code, Hermes, GitHub Copilot (VS Code), Cline, Roo Code, Aider, and generic OpenAI/Anthropic clients. *(Codex CLI requires OpenAI's stateful Responses API, which is available via `/openai/v1` passthrough rather than the unified endpoint; see [ADR-0029](docs/adr/0029-connect-page.md).)*
 
-The [pi](https://pi.dev) coding agent gets an extension that registers the
-gateway as a provider. Every model your key may use shows up in pi's
-`/model` picker, with its context window, output limit, thinking levels,
-image input and price taken from the gateway, so pi's session cost matches
-the gateway's request log.
+## Operations
 
-```bash
-pi install git:github.com/AshikNesin/tiny-ai-gateway
-export TINY_AIGW_BASE_URL=http://localhost:8080
-export TINY_AIGW_API_KEY=tgw_...
-pi --model tiny-ai-gateway/anthropic/claude-sonnet-4-5
-```
+### CLI management
 
-Instead of the two variables, you can run `/login tiny-ai-gateway` inside
-pi. Claude models go through `/v1/messages` (prompt caching and thinking as
-with pi's own Anthropic provider); the rest through `/v1/chat/completions`.
-See [integrations/pi/README.md](integrations/pi/README.md).
-
-For **Pi Roam**, install the native plugin (Pi Roam's built-in Compatible
-endpoint does not call `GET /v1/models`):
+Management commands operate on an existing SQLite database (`-db` / `TINY_AIGW_DB`) and never create an empty one by mistake. Changes are picked up by a running gateway within ~1 second.
 
 ```bash
-pi-roam plugin install git:github.com/AshikNesin/tiny-ai-gateway
-```
-
-Then add **tiny-ai-gateway** under Global → Settings → + New → Model provider
-with your gateway URL and either a virtual key (`tgw_...`) or **Keyless
-(Tailnet)**. See [integrations/pi-roam/README.md](integrations/pi-roam/README.md).
-
-### Other agents
-
-The Connect page on the admin site has step-by-step setups, filled in with
-your gateway's address, key and model, for Claude Code, Pi, OpenCode,
-Kilo Code, Hermes, GitHub Copilot (VS Code), Cline, Roo Code, Aider and
-Codex CLI, plus a generic one for anything that takes an OpenAI-compatible
-base URL.
-
-### Native APIs, untranslated (passthrough)
-
-To talk to one provider's own API with nothing translated, for example the
-OpenAI Responses API or an endpoint the gateway has never heard of, use that
-provider's prefix as the base URL:
-
-| Provider | Base URL |
-| --- | --- |
-| Anthropic | `http://localhost:8080/anthropic` |
-| OpenAI | `http://localhost:8080/openai/v1` |
-| Gemini | `http://localhost:8080/gemini` |
-| OpenRouter, or a provider you added | `http://localhost:8080/{name}` followed by the path that provider expects |
-
-Only the auth is swapped: your gateway key out, the provider key in. Usage
-and cost are still recorded.
-
-## Day to day
-
-### Keys
-
-On the admin page, **Keys** creates, edits and revokes keys. From the
-terminal (a running gateway picks up changes within about a second):
-
-```bash
+# Virtual keys
 ./bin/tiny-ai-gateway keys create -name laptop
-./bin/tiny-ai-gateway keys create -name batch-job -models anthropic/claude-sonnet-4-5 -budget 20 -rpm 60
+./bin/tiny-ai-gateway keys create -name ci-bot -models anthropic/claude-sonnet-4-5 -budget 20 -rpm 60
 ./bin/tiny-ai-gateway keys list
-./bin/tiny-ai-gateway keys revoke ID
-```
+./bin/tiny-ai-gateway keys revoke <id>
+./bin/tiny-ai-gateway keys bodies <id> on   # opt in to temporary request/response body storage
 
-`keys create` prints the key once, with the base URLs to use. Set `-url`
-(or `TINY_AIGW_URL`) when clients reach the gateway at another address. In
-Docker, run commands inside the container:
-`docker exec CONTAINER /tiny-ai-gateway keys create -name laptop`.
-
-### Limits and budgets
-
-Each key can have a model allowlist (`-models`), requests per minute
-(`-rpm`), tokens per minute (`-tpm`), concurrent requests (`-concurrency`),
-a monthly budget in USD (`-budget`) and an expiry (`-expires-days`). Keys
-without their own limits use the defaults set on the admin page. Going over
-a limit returns 429 in the error shape your SDK already understands.
-
-A budget counts only what has a price. The gateway takes the cost the
-provider reports first, then the prices you set on a model, then a built-in
-copy of [models.dev](https://models.dev)'s list prices. `check` lists models
-with no price.
-
-### Seeing usage
-
-- **Overview**: requests, errors, tokens and cost over a period, grouped
-  by model, key, provider, route, app, machine or day.
-- **Requests**: one row per request, with its key, model, provider,
-  attempts, tokens, cost, time to first token and error. Open a row to see
-  what happened to that request.
-- **Which app**: a client that sends `X-App-Name: my-script` is logged
-  under that name, so one key shared by several tools still shows who spent
-  what. Filter with `app:my-script` on the Requests page.
-- Each request is also one JSON line on stdout (`-log-requests`, on by
-  default), and Prometheus metrics are at `/backstage/metrics`.
-
-Prompts and responses are never stored or logged, unless you turn on body
-storage for one key (`keys bodies ID on`, or on the Keys page); those
-bodies are size-capped and kept for a short time.
-
-### Fallbacks
-
-On the admin page, **Routes** gives a name such as `smart` one or more
-models to try, and a fallback for when they are rate limited or down. A
-429, 5xx or 529 before the first byte reaches your app is retried, then the
-fallback is tried. A provider that keeps failing is paused for a short time;
-requests to it then fail fast with a message that says when it is tried
-again.
-
-### Reach it over your tailnet
-
-If your machines are on [Tailscale](https://tailscale.com), the gateway can
-join your tailnet as a machine of its own (it embeds Tailscale's `tsnet`; no
-`tailscaled` needed). Turn it on under **Settings > Tailnet**, or with
-`TINY_AIGW_TAILSCALE=1`. The first time, open the login link shown there
-(and in the log), or set `TS_AUTHKEY` to an auth key from the Tailscale
-admin console. The gateway then answers at `http://tiny-ai-gateway/` on
-your tailnet, and at `https://tiny-ai-gateway.<your-tailnet>.ts.net/` when
-HTTPS certificates are on for the tailnet.
-
-With **Let my machines call without a key** on, your own machines can call
-it with no `tgw_` key at all. Those calls run as the built-in caller
-**Tailnet**, with its own model list, limits and budget, and the Requests
-page shows which machine sent each one. Machines shared into your tailnet
-from someone else's still need a key, and the public port always needs one.
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `TINY_AIGW_TAILSCALE` | off | `1` runs the node whatever Settings says |
-| `TINY_AIGW_TAILSCALE_HOSTNAME` | `tiny-ai-gateway` | The machine name on the tailnet |
-| `TINY_AIGW_TAILSCALE_DIR` | `tailscale/` next to the database (`/data/tailscale` in Docker) | The node's identity; keep it on the volume, or it joins as a new machine |
-| `TS_AUTHKEY` | none | Joins without the login link |
-
-### Config: export, import, check
-
-Providers, models, routes and settings are edited on the admin page and
-stored in the SQLite file. Changes take effect at once, with no restart. To
-keep the config in git or move it between machines:
-
-```bash
+# Configuration backup & validation (see gateway.example.yaml)
 ./bin/tiny-ai-gateway config export > gateway.yaml
 ./bin/tiny-ai-gateway config import -replace gateway.yaml
-./bin/tiny-ai-gateway check -config gateway.yaml   # check a file before importing it
-./bin/tiny-ai-gateway check                         # check the stored config
+./bin/tiny-ai-gateway check -config gateway.yaml
 ```
 
-A `gateway.yaml` present on first start is imported once (see
-[gateway.example.yaml](gateway.example.yaml)). Commands other than `serve`
-work on an existing database and never create one, so a mistyped `-db` is
-an error rather than an empty database. `help COMMAND` shows a command's
-flags.
+In Docker, prefix with `docker exec <container> /tiny-ai-gateway ...`.
+
+### Tailnet keyless access
+
+Enable the embedded Tailscale node under **Settings → Tailnet** (or with `TINY_AIGW_TAILSCALE=1`). Once joined (via the login URL shown in Settings/logs or `TS_AUTHKEY`), the gateway serves at `http://tiny-ai-gateway/` and, when tailnet HTTPS certificates are enabled, `https://tiny-ai-gateway.<your-tailnet>.ts.net/`.
+
+When keyless access is on, requests arriving over the tailnet listener with no key, a blank key, or an unrecognized placeholder key (e.g. `"unused"`) run under the built-in **Tailnet** caller with its own model allowlist, rate limits, monthly budget, and IP/CIDR allow/deny lists. Valid `tgw_...` keys still run as that key. The public `:8080` port always requires a valid virtual key.
 
 ### Troubleshooting
 
-| Error says | What to do |
+| Error | Fix |
 | --- | --- |
-| `did you mean /v1/chat/completions?` | An OpenAI SDK's base URL is missing `/v1`. Use `http://HOST:8080/v1`. |
-| `the path has /v1 twice` | An Anthropic SDK or Claude Code was given a base URL ending in `/v1`. Remove it: `http://HOST:8080`. |
-| `invalid API key` | Check the `tgw_` key. A key made with the CLI works about a second after it is created. |
-| `monthly budget $N used up; resets DATE` | Raise the key's budget on the Keys page, or wait for the date. |
-| `... is paused after recent failures; it is tried again in 30s` | The provider kept failing. The last error is in the message. Wait, or add a fallback route. |
-| `anthropic is built in but ANTHROPIC_API_KEY is not set` | Set that variable and restart, or paste a key for the provider on the admin page. |
-| `... is turned off on the admin page` | Turn the provider on again under Providers. |
-| Admin page answers 403 (`answers only on localhost`) | You are not on the gateway's machine. Set `TINY_AIGW_ADMIN_TOKEN` and sign in with it. |
-| `keyless access from the tailnet is off` | Send a key, or turn on keyless access under Settings > Tailnet. |
-| `... is shared into this tailnet from another one` | That machine belongs to another tailnet: it needs a gateway key. |
-| `... is not on the tailnet allow list` / `deny list` | Change the lists under Settings > Tailnet, or send a key. |
+| `did you mean /v1/chat/completions?` | OpenAI SDK base URL is missing `/v1` — use `http://HOST:8080/v1`. |
+| `the path has /v1 twice` | Anthropic SDK / Claude Code base URL ends in `/v1` — remove it (`http://HOST:8080`). |
+| `invalid API key` | Check the `tgw_...` key; newly created CLI keys take ~1s to load. |
+| `monthly budget $N used up; resets DATE` | Increase the key's budget on `/backstage/keys` or wait for the reset date. |
+| `... is paused after recent failures` | Circuit breaker tripped after repeated upstream errors; wait for recovery or configure a fallback route. |
+| `403` on `/backstage/` (`answers only on localhost`) | Set `TINY_AIGW_ADMIN_TOKEN` and sign in when accessing from Docker or a remote host. |
+| `keyless access from the tailnet is off` | Send a `tgw_...` key or enable keyless access under **Settings → Tailnet**. |
+| `... is not on the tailnet allow list` / `deny list` | Update IP/CIDR rules under **Settings → Tailnet**, or send a `tgw_...` key. |
 
-## Start here
+## Documentation
 
-| If you want to know | Read |
+| Topic | Location |
 | --- | --- |
-| What is being built and why | [docs/PRD.md](docs/PRD.md) |
-| How it is built | [docs/DESIGN.md](docs/DESIGN.md) |
-| Why each choice was made, and what was rejected | [docs/adr/](docs/adr/README.md) |
-| The concepts behind it, taught from scratch | [learn/](learn/README.md) |
-| What happened in each working session | [learn/journal.md](learn/journal.md) |
-| How to build, run without API keys (`make lab`), find your way around the code and contribute | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| The research this design started from | [learn/research/](learn/research/2026-11-25-ai-gateway-first-principles.md) |
-
-## The website
-
-`website/` holds a one-page site that shows what the gateway is for, with
-three demos you can click through: which requests are forwarded and which
-are translated, what happens when a provider fails, and how a key's limits
-behave. The demos are simulations that run in the browser.
-
-```bash
-make site-dev
-```
-
-`make site` builds it into `website/dist/`, ready for any static host
-(ADR-0020).
-
-## The shape of it
-
-- Go, standard-library `net/http`, no web framework.
-- One process, one SQLite file. No Redis, no Postgres.
-- Passthrough routes (`/{provider}/*`) for native SDKs, and unified routes
-  that take `provider/model` names and reach any provider: OpenAI-shaped
-  (`/v1/chat/completions`) and Anthropic-shaped (`/v1/messages`).
-- Virtual keys with model allowlists, rate limits and monthly budgets.
-- Optional: a node on your tailnet, where your own machines need no key.
-- Usage and cost for every request. `-pricing-refresh 24h` keeps the
-  built-in list prices current; it is off by default.
-- Code conventions borrowed from
-  [release-hub](https://github.com/AshikNesin/release-hub). The twelve
-  milestones, M0 to M11, are in
-  [docs/DESIGN.md](docs/DESIGN.md#16-build-plan); all are built.
+| Product requirements & non-goals | [docs/PRD.md](docs/PRD.md) |
+| Architecture & system design | [docs/DESIGN.md](docs/DESIGN.md) |
+| Architecture Decision Records (ADRs) | [docs/adr/README.md](docs/adr/README.md) |
+| First-principles engineering course (`learn/`) | [learn/README.md](learn/README.md) |
+| Working session log & remaining gaps | [learn/journal.md](learn/journal.md) |
+| Original design research | [learn/research/2026-11-25-ai-gateway-first-principles.md](learn/research/2026-11-25-ai-gateway-first-principles.md) |
+| Contributing, code layout & `make lab` | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| Example YAML configuration | [gateway.example.yaml](gateway.example.yaml) |
+| Interactive project site (`make site-dev` / `make site`) | `website/` |
