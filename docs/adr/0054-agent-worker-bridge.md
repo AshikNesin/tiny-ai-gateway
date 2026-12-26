@@ -140,8 +140,9 @@ worker model is billed by the agent plan.
 
 ### Safe defaults
 
-The worker defaults to ACP `plan` mode and answers every
-`session/request_permission` with `cancelled` unless `-allow-tools` is set
+The worker runs ACP in `default` mode by default (see the later note) and
+answers every `session/request_permission` with `cancelled` unless
+`-allow-tools` is set
 (then it prefers `allow_always`, else `allow_once`). It advertises only
 `fs.readTextFile` in ACP client capabilities (no file writes, no terminal),
 confines `fs/read_text_file` to the configured `-workspace` (resolved path
@@ -189,9 +190,9 @@ workers.
 - Streaming over SSE requires a proxy that does not buffer responses. The
   gateway and worker use chunked HTTP; deployments behind a buffering proxy
   should exclude `/backstage/workers/` or wait for a WebSocket transport.
-- Tool use is off by default (plan mode, cancelled permissions, read-only
-  workspace reads). Enabling `-allow-tools` gives the agent the same reach as
-  an interactive CLI session in that workspace; the worker documents this.
+- Tool use is off by default (cancelled permissions, read-only workspace
+  reads). Enabling `-allow-tools` gives the agent the same reach as an
+  interactive CLI session in that workspace; the worker documents this.
 - One prompt per ACP session means multi-turn history is text, not native
   turns; models cannot use provider-native prompt caching across turns.
 - Worker models reject images and client-side tools with `bad_request`.
@@ -215,3 +216,14 @@ workers.
 ## Learn
 
 [learn/16-agent-workers.md](../../learn/16-agent-workers.md)
+
+## Later note (2026-12-26)
+
+The worker's default ACP mode changed from `plan` to `default`. In `plan` mode
+the CLI treated a plain chat prompt as a coding task and returned an
+`implementation_plan.md` artifact instead of an answer, which made ordinary
+`/v1/chat/completions` calls look broken. `plan`, `auto` and `accept-edits`
+remain selectable with `-mode` (`TINY_AIGW_WORKER_MODE`). The safety
+properties are unchanged: tool permission requests are cancelled unless
+`-allow-tools` is set, ACP client capabilities advertise only read-only file
+access, and file reads stay confined to `-workspace`.

@@ -52,7 +52,7 @@ Every CLI flag has a `TINY_AIGW_*` equivalent (`./bin/tiny-ai-gateway help` list
 | `TINY_AIGW_WORKER_NAME` | hostname | Worker label in the admin UI and request log. |
 | `TINY_AIGW_WORKER_AGY` | `agy` | Path to the Antigravity CLI binary. |
 | `TINY_AIGW_WORKER_WORKSPACE` | current directory | Directory ACP sessions run in; file reads are confined to it. |
-| `TINY_AIGW_WORKER_MODE` | `plan` | ACP mode: `plan`, `default`, `auto` or `accept-edits` (must be one the agent offers). |
+| `TINY_AIGW_WORKER_MODE` | `default` | ACP mode: `default`, `plan`, `auto` or `accept-edits` (must be one the agent offers). `default` returns normal answers; `plan` returns an implementation-plan artifact instead. |
 | `TINY_AIGW_WORKER_ALLOW_TOOLS` | `false` | Answer ACP tool permission requests with allow instead of cancelling them. |
 | `TINY_AIGW_WORKER_CONCURRENCY` | `1` | Maximum jobs run at once. |
 | `TINY_AIGW_WORKER_TIMEOUT` | `10m` | Per-job timeout. |
@@ -122,16 +122,36 @@ inbound port, NAT rule or tailnet route.
    ./bin/tiny-ai-worker -gateway https://gw.example.com -token tgww_... -workspace ~/work
    ```
 
-   Safe defaults: ACP `plan` mode, tool permission requests cancelled unless
-   `-allow-tools`, read-only file reads confined to `-workspace` (1 MiB cap),
-   one job at a time, 10 minute timeout. The worker exits with a clear message
-   if `agy` is missing, not signed in, or its workspace does not exist.
+   By default the worker runs the CLI in ACP `default` mode (normal answers);
+   tool permission requests are cancelled unless `-allow-tools`, read-only
+   file reads are confined to `-workspace` (1 MiB cap), one job runs at a
+   time, and each job times out after 10 minutes. The worker exits with a
+   clear message if `agy` is missing, not signed in, or its workspace does not
+   exist.
 3. On the admin **Providers** page, add a provider of kind `agent_worker`
    (preset "Antigravity worker"); it has no URL and no key. The model picker
    suggests the connected worker's live models.
 4. Route a model to that provider and call it like any other model. Requests
    answer 503 naming the next step when no worker is online or all workers for
    the model are busy.
+
+`-mode default` is the worker's default and returns ordinary answers. `-mode
+plan` makes `agy` act as a planning agent: it writes an
+`implementation_plan.md` under its own brain directory and returns a plan
+artifact rather than answering the prompt directly. `auto` and `accept-edits`
+are also agent modes; tool permission requests are still cancelled unless
+`-allow-tools` is set.
+
+For a keyless call over the tailnet, add the provider pattern (for example
+`antigravity/*`) to **Settings → Tailnet → Models**: keyless calls run as the
+built-in Tailnet caller and are rejected with a `permission_error` when its
+model allowlist does not include the model.
+
+```bash
+curl -sS https://tiny-ai-gateway.<tailnet>.ts.net/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{"model":"antigravity/gemini-4-neon-medium","messages":[{"role":"user","content":"Say hi"}]}'
+```
 
 Worker models run on your agent subscription, so requests are recorded with
 `price_source = "plan"` and cost 0 while token counts are kept when the agent

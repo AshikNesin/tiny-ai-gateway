@@ -87,6 +87,11 @@ func newTestGateway(t *testing.T, job llm.WorkerJob) *testGateway {
 			if err == io.EOF {
 				break
 			}
+			if err == io.ErrUnexpectedEOF {
+				// The test cancels the runner as soon as it sees the finish
+				// event, which can close the upload mid-chunk.
+				break
+			}
 			if err != nil {
 				g.controlErrs <- err
 				break
@@ -209,6 +214,16 @@ finished:
 	case err := <-gw.controlErrs:
 		t.Fatalf("deadline: %v", err)
 	default:
+	}
+}
+
+func TestDefaultConfigRunsInDefaultMode(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.Mode != "default" {
+		t.Fatalf("DefaultConfig().Mode = %q, want default", cfg.Mode)
+	}
+	if cfg.AllowTools || cfg.Concurrency != 1 || cfg.JobTimeout != 10*time.Minute {
+		t.Fatalf("DefaultConfig() = %+v", cfg)
 	}
 }
 

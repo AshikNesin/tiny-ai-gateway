@@ -29,7 +29,7 @@ type Config struct {
 	Name        string
 	AGYPath     string
 	Workspace   string
-	Mode        string // ACP mode: plan (default), default, auto, accept-edits
+	Mode        string // ACP mode: default (default), plan, auto, accept-edits
 	AllowTools  bool   // answer session/request_permission with allow (default: cancel)
 	Concurrency int
 	JobTimeout  time.Duration
@@ -44,7 +44,7 @@ func DefaultConfig() Config {
 		host = "worker"
 	}
 	return Config{
-		Name: host, AGYPath: "agy", Mode: "plan",
+		Name: host, AGYPath: "agy", Mode: "default",
 		Concurrency: 1, JobTimeout: 10 * time.Minute,
 	}
 }

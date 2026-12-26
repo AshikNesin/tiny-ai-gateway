@@ -130,7 +130,9 @@ agent reports them.
 
 The worker is conservative unless you ask for more:
 
-- `-mode` defaults to ACP `plan` mode;
+- `-mode` defaults to ACP `default` mode, so prompts get normal answers.
+  `plan` is opt-in: in `plan` mode the CLI acts as a planning agent and
+  returns an `implementation_plan.md` artifact instead of answering;
 - every `session/request_permission` is answered `cancelled` unless
   `-allow-tools` is set (then it prefers `allow_always`, else `allow_once`);
 - client capabilities advertise only `fs.readTextFile` — no file writes and no
@@ -164,7 +166,7 @@ tiny-ai-worker -gateway https://gw.example.com -token tgww_... -workspace ~/work
    ```
 
 4. The worker opens an ACP session in `~/work`, sets `model=gemini-4-neon`,
-   `thought_level=high`, `mode=plan`, and calls `session/prompt`. It uploads:
+   `thought_level=high`, `mode=default`, and calls `session/prompt`. It uploads:
 
    ```
    {"type":"start"}
@@ -244,7 +246,10 @@ tiny-ai-worker -gateway https://gw.example.com -token tgww_... -workspace ~/work
    Add an `agent_worker` provider on the admin Providers page (the model
    picker suggests the worker's live models), route a model to it, and send a
    chat request. Watch the Providers page show the worker online and the
-   Requests page show `plan` as the price source.
+   Requests page show `plan` as the price source. A keyless tailnet call runs
+   as the Tailnet caller, so add the provider pattern (for example
+   `antigravity/*`) under **Settings → Tailnet → Models** or the gateway
+   rejects it with `permission_error`.
 
 4. Stop the worker while a request is running to see the gateway fail the
    job with a clear message and retry/fallback according to its rules.

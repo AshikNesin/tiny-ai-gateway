@@ -75,12 +75,23 @@ tailnet route needed); auth stays with `agy login`.
 ```
 
 Then add an `agent_worker` provider on the admin Providers page (the model
-picker suggests the worker's live models) and route a model to it. Worker
-models are priced as your agent plan (`price_source = "plan"`, cost $0), not
-per token. Safe defaults: plan mode, tool permissions cancelled unless
-`-allow-tools`, read-only file reads confined to `-workspace`. See
-[docs/operations.md](docs/operations.md) and
-[learn/16-agent-workers.md](learn/16-agent-workers.md).
+picker suggests the worker's live models) and route a model to it. Call it
+like any other model:
+
+```bash
+curl -s https://gw.example.com/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{"model":"antigravity/gemini-4-neon-medium","messages":[{"role":"user","content":"Say hi"}]}'
+```
+
+Worker models are priced as your agent plan (`price_source = "plan"`, cost
+$0), not per token. By default the worker runs the CLI in ACP `default` mode
+(normal answers); tool permissions are cancelled unless `-allow-tools`, and
+read-only file reads are confined to `-workspace`. Use `-mode plan` only if
+you want an implementation-plan artifact instead of an answer. For keyless
+calls over the tailnet, add `<provider>/*` (for example `antigravity/*`) to
+**Settings → Tailnet → Models**. See [docs/operations.md](docs/operations.md)
+and [learn/16-agent-workers.md](learn/16-agent-workers.md).
 
 ## Docs
 
