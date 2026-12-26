@@ -1661,3 +1661,28 @@ is one prompt, so multi-turn history is flattened into a transcript.
 (create a token on Providers or with `tiny-ai-gateway workers create`), watch
 the Providers page show it online, and note any proxy buffering of SSE; a
 WebSocket transport remains the documented fallback behind an ADR.
+
+## 2026-12-26: Worker defaults to ACP default mode
+
+**Asked:** Run the worker in ACP `default` mode, not `plan` mode, and make
+sure the repo docs say so.
+
+**Done:**
+- Changed `worker.DefaultConfig()` and the `tiny-ai-worker -mode` flag to
+  default to `default`; updated the unit test to pin that default.
+- Updated README, `docs/operations.md`, `docs/DESIGN.md`,
+  `learn/16-agent-workers.md` and ADR-0054 (with a dated later note) to
+  explain the difference: `default` returns normal answers, while `plan`
+  returns an `implementation_plan.md` artifact.
+- Documented the tailnet keyless step: add `<provider>/*` (for example
+  `antigravity/*`) under **Settings → Tailnet → Models**, because keyless
+  calls run as the Tailnet caller.
+
+**Learned:** `agy`'s `plan` mode is a full planning agent behavior, not a
+read-only chat mode. A plain prompt like "Reply with exactly: hello" produces
+a plan file under `~/.gemini/antigravity-cli/brain/` and a link back to the
+client. Tool permissions being cancelled does not change that; only switching
+ACP mode to `default` does.
+
+**Next:** Consider per-request mode selection if callers need both chat and
+planning behavior from one worker; today mode and workspace are per-worker.

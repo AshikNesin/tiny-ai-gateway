@@ -73,7 +73,7 @@ func main() {
 	name := flag.String("name", env("TINY_AIGW_WORKER_NAME", def.Name), "worker name shown in the admin UI (env TINY_AIGW_WORKER_NAME)")
 	agy := flag.String("agy", env("TINY_AIGW_WORKER_AGY", def.AGYPath), "path to the Antigravity CLI (env TINY_AIGW_WORKER_AGY)")
 	workspace := flag.String("workspace", env("TINY_AIGW_WORKER_WORKSPACE", ""), "directory the agent works in (env TINY_AIGW_WORKER_WORKSPACE; default current directory)")
-	mode := flag.String("mode", env("TINY_AIGW_WORKER_MODE", def.Mode), "ACP agent mode: plan, default, auto or accept-edits (env TINY_AIGW_WORKER_MODE; default plan)")
+	mode := flag.String("mode", env("TINY_AIGW_WORKER_MODE", def.Mode), "ACP agent mode: default, plan, auto or accept-edits (env TINY_AIGW_WORKER_MODE; default: default)")
 	allowTools := flag.Bool("allow-tools", envBool("TINY_AIGW_WORKER_ALLOW_TOOLS", false), "let the agent run tools without asking; default denies every tool permission request (env TINY_AIGW_WORKER_ALLOW_TOOLS)")
 	concurrency := flag.Int("concurrency", envInt("TINY_AIGW_WORKER_CONCURRENCY", def.Concurrency), "jobs the worker runs at once (env TINY_AIGW_WORKER_CONCURRENCY; default 1)")
 	timeout := flag.Duration("timeout", envDuration("TINY_AIGW_WORKER_TIMEOUT", def.JobTimeout), "per-job timeout (env TINY_AIGW_WORKER_TIMEOUT; default 10m)")

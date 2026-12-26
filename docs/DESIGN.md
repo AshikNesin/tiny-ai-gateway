@@ -365,11 +365,13 @@ for the worker's `start` event before returning headers, so failures before
 client disconnects.
 
 One ACP session serves one prompt; prior turns are flattened into a transcript
-and system text uses ACP's `systemPrompt.append` when advertised. Safe
-defaults: plan mode, tool permissions cancelled unless `-allow-tools`,
-read-only workspace-confined file reads (1 MiB cap), bounded concurrency,
-timeouts and queues. Tokens reported by ACP `turnUsage` are recorded; cost is
-`price_source = "plan"`, `cost_usd = 0` (subscription plan, not metered API).
+and system text uses ACP's `systemPrompt.append` when advertised. Defaults:
+ACP `default` mode (ordinary answers; `plan` is opt-in and returns an
+implementation-plan artifact), tool permissions cancelled unless
+`-allow-tools`, read-only workspace-confined file reads (1 MiB cap), bounded
+concurrency, timeouts and queues. Tokens reported by ACP `turnUsage` are
+recorded; cost is `price_source = "plan"`, `cost_usd = 0` (subscription plan,
+not metered API).
 Tests use a fake ACP server and an httptest gateway (`internal/worker`), plus
 gateway token/registry/transport/full-flow tests (`internal/gateway/workers_test.go`).
 
