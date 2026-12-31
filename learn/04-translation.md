@@ -198,6 +198,60 @@ block inside a user turn. The decoder turns that block into a canonical
 `tool` message, placed before the rest of the user's turn, because OpenAI
 wants tool results right after the call.
 
+### One provider, two formats
+
+**The problem.** So far a provider has one kind, and the kind picks the
+adapter. Some hosted gateways break that: one base URL and one key, with
+most models on `/chat/completions` and their Claude models only on
+`/v1/messages`. Configured as `openai_compatible`, such a provider gets
+every model sent to `/chat/completions`, and Claude fails there:
+
+```
+POST /v1/messages  {"model":"exe-dev/claude-sonnet-5-6", ...}
+  -> gateway: exe-dev is openai_compatible -> POST {base}/chat/completions
+  -> upstream: 400, text/plain: Model "claude-sonnet-5-6" is not in this
+     integration's model list.
+  -> client: 400 {"error":{"message":"Bad Request"}}
+```
+
+Two things went wrong. The request went to the wrong door, and the reason
+was lost: the adapter read only JSON error bodies, so a plain-text one
+became the status text, "Bad Request".
+
+**The idea.** The wire format belongs to the *model*, not always to the
+provider. A **quirk** (a known difference of one provider, set in its
+config) names the exceptions:
+
+```yaml
+quirks: {messages_models: [claude-sonnet-5-6, "claude-*"]}
+```
+
+An entry is a model name, or a prefix ending in `*`. For a model that
+matches, the gateway uses the Anthropic adapter, with two adjustments for
+the fact that it is still the same service:
+
+| | Anthropic provider | OpenAI-compatible provider, model in `messages_models` |
+| --- | --- | --- |
+| URL | `{base}/v1/messages` | `{base without /v1}/v1/messages` |
+| Credential | `x-api-key: KEY` | `Authorization: Bearer KEY` (the provider's own) |
+| `/v1/messages` client | body forwarded | body forwarded |
+| `/v1/chat/completions` client | translated | translated |
+
+Everything after the adapter (retries, health, usage, the log) is
+unchanged, because it never looked at the wire format.
+
+`GET /v1/models` lists the entries that are names. A prefix cannot be
+listed: the gateway does not know which names exist behind `claude-*`.
+
+The second fix is independent: an upstream error body that is plain text
+is now the client's error message. HTML pages are not, since a proxy's
+502 page says nothing useful.
+
+**Why not just guess from the name?** OpenRouter and most proxies serve
+`claude-...` on `/chat/completions`. A guess would break them. See
+[ADR-0055](../docs/adr/0055-messages-models-on-openai-provider.md) for
+the other alternatives.
+
 ## A worked example
 
 Client sends OpenAI-shaped JSON with a system message, to route `smart`, which
@@ -231,12 +285,17 @@ was involved, except from the `x-gateway-provider` header.
   working: see `forward` in `provider/anthropic.go` and `Chat` in
   `provider/openai.go`. `llm.Format` says which format a provider kind
   speaks.
+- One provider, two formats: `Provider.kindFor`, `Model.kind` and
+  `Model.chat` in `internal/gateway/snapshot.go`; the quirk is
+  `QuirksFile.MessagesModels` in `internal/gateway/config.go`. Plain-text
+  errors: `plainText` in `internal/llm/provider.go`.
 - Parameters a provider cannot honour are listed in the
   `X-Gateway-Dropped-Params` response header, never silently lost.
 - Decisions: [ADR-0004](../docs/adr/0004-canonical-schema.md),
   [ADR-0005](../docs/adr/0005-passthrough-first.md),
   [ADR-0018](../docs/adr/0018-simple-to-point-at.md),
-  [ADR-0019](../docs/adr/0019-anthropic-format-endpoint.md).
+  [ADR-0019](../docs/adr/0019-anthropic-format-endpoint.md),
+  [ADR-0055](../docs/adr/0055-messages-models-on-openai-provider.md).
 
 ## Try it
 
@@ -288,6 +347,21 @@ curl -N localhost:8080/v1/messages -H "x-api-key: $TINY_AIGW_KEY" \
 Find the block that opens with `content_block_start` and holds the
 `input_json_delta`s. Then send the same request to `/v1/chat/completions`
 (with `messages` only) to see the chunks it was made from.
+
+To see one provider speak two formats, add a quirk to the lab's mock
+provider (Providers, edit `mock`, "Anthropic-format models":
+`claude-*`), then:
+
+```bash
+curl -si localhost:8080/v1/chat/completions -H "Authorization: Bearer $TINY_AIGW_KEY" \
+  -d '{"model":"mock/claude-x_tokens3","messages":[{"role":"user","content":"hi"}]}' | head -20
+curl -s localhost:8080/v1/models -H "Authorization: Bearer $TINY_AIGW_KEY" | grep -o '"format":"[a-z]*"' | sort | uniq -c
+```
+
+The first answer is OpenAI-shaped, but the mock was called on
+`/v1/messages` and the gateway translated. `mock/mock_tokens3` still goes to
+`/chat/completions`. Add a full name to the quirk (`claude-x_tokens3`) and
+it appears in `/v1/models` with `"format":"anthropic"`.
 
 ## Check yourself
 

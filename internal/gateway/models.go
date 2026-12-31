@@ -163,7 +163,16 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 	for i, p := range provs {
-		for _, ids := range [][]string{lists[i], s.prices.Models(p)} {
+		// A provider's own list is its OpenAI-format one, so the models it
+		// serves in Anthropic's format come from the configuration: the
+		// entries that are names (a prefix such as "claude-*" names none).
+		var named []string
+		for _, id := range snap.Providers[p].MessagesModels {
+			if !strings.HasSuffix(id, "*") {
+				named = append(named, id)
+			}
+		}
+		for _, ids := range [][]string{lists[i], s.prices.Models(p), named} {
 			for _, id := range ids {
 				if add(p+"/"+id, p) {
 					bare = slices.DeleteFunc(bare, func(b string) bool { return b == id })
@@ -223,7 +232,7 @@ func (s *Server) facts(snap *Snapshot, name string) facts {
 		return facts{}
 	}
 	first := chain[0].Targets[0].Model
-	f := facts{Format: formats[first.Provider.Kind], Upstream: first.Provider.Name + "/" + first.Upstream}
+	f := facts{Format: formats[first.kind()], Upstream: first.Provider.Name + "/" + first.Upstream}
 	if p, ok := s.price(first); ok {
 		f.Pricing = &factsPrice{p.Input, p.Output, p.CachedInput, p.CacheWrite}
 	}

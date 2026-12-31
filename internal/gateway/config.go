@@ -111,6 +111,12 @@ func (k *KeyRefFile) UnmarshalYAML(n *yaml.Node) error {
 // QuirksFile lists known differences of OpenAI-compatible providers.
 type QuirksFile struct {
 	NoStreamOptions bool `yaml:"no_stream_options,omitempty" json:"no_stream_options,omitempty"` // rejects stream_options
+	// MessagesModels names the models the provider serves only on its
+	// Anthropic-format endpoint (/v1/messages) and not on /chat/completions:
+	// a hosted gateway that offers Claude next to OpenAI-format models. An
+	// entry is an upstream model name, or a prefix ending in "*" such as
+	// "claude-*". See ADR-0055.
+	MessagesModels []string `yaml:"messages_models,omitempty" json:"messages_models,omitempty"`
 }
 
 // TimeoutsFile holds the three stream timeouts (learn/03-streaming-and-sse.md). Zero = default.

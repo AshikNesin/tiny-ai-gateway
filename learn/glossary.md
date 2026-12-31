@@ -106,6 +106,7 @@ appears in a chapter.
 | Prune | Cut away the parts of a tree that do not match, keeping the branches that lead to a match | 14 |
 | Query key | The name React Query caches an answer under, such as `["keys"]`; invalidating it fetches the answer again | 14 |
 | Query language | A small set of rules for writing a search as text, such as `status:error in>30000`; it is parsed into terms, then each row is checked against them | 14 |
+| Quirk | A known difference of one provider from the format its kind speaks, set under `quirks:` in its config: `no_stream_options`, or `messages_models` for models served only in Anthropic's format (ADR-0055) | 04 |
 | React Query | TanStack Query: a library that fetches, caches and refreshes server data for React components | 14 |
 | Recursive component | A component that draws itself for each child, one level deeper, until it reaches plain values; how a JSON tree is drawn | 14 |
 | Reserve-then-settle | Charge an estimate at admission; correct it when the real usage is known | 08 |

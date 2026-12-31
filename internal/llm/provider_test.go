@@ -287,3 +287,19 @@ func TestUnreachableInPlainWords(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A provider that answers an error in plain text, not JSON, still has its
+// words passed on; an HTML page or message-less JSON does not.
+func TestPlainTextError(t *testing.T) {
+	const text = `Model "x" is not in this model list.`
+	for _, ad := range []Adapter{OpenAI{}, Anthropic{}} {
+		if e := ad.ParseError(400, http.Header{}, []byte(text+"\n")); e.Message != text || e.Class != ClassBadRequest {
+			t.Errorf("%T: %q %v", ad, e.Message, e.Class)
+		}
+		for _, body := range []string{"<html>502</html>", `{"detail":"no"}`, ""} {
+			if e := ad.ParseError(400, http.Header{}, []byte(body)); e.Message != "Bad Request" {
+				t.Errorf("%T %q: %q", ad, body, e.Message)
+			}
+		}
+	}
+}

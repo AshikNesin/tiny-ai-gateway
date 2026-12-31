@@ -338,9 +338,21 @@ other pair goes through the canonical schema.
 | `Worker` | `internal/llm/worker.go` | `agent_worker` providers backed by `tiny-ai-worker` (Antigravity CLI over ACP); text only, no client tools |
 | Bedrock, Vertex, Azure | not built | AWS event-stream framing, SigV4, OAuth refresh: after v1 |
 
-An OpenAI-compatible provider needs no code, only config, with one known
-quirk flag (`quirks: {no_stream_options: true}` for servers that reject
-`stream_options`).
+An OpenAI-compatible provider needs no code, only config, with two known
+quirks:
+
+- `quirks: {no_stream_options: true}` for servers that reject
+  `stream_options`;
+- `quirks: {messages_models: [claude-sonnet-5-6, "claude-*"]}` for a hosted
+  gateway that serves some models only on its Anthropic-format
+  `/v1/messages` (ADR-0055). A model that matches is called with the
+  Anthropic adapter at the base URL without its trailing `/v1`, keeping the
+  provider's bearer key. `Model.kind()` in `internal/gateway/snapshot.go`
+  is the format a model is called in; it is the provider's kind otherwise.
+  The entries that are names (not prefixes) are listed by `GET /v1/models`.
+
+An upstream error whose body is plain text, not JSON, reaches the client
+as the error message (`plainText` in `internal/llm/provider.go`).
 
 ### 6.4 Worker-backed models (Antigravity)
 

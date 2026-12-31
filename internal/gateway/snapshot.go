@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -53,7 +54,10 @@ type Provider struct {
 	AllowPrivate    bool
 	Timeouts        Timeouts
 	NoStreamOptions bool
-	Client          *http.Client // shared, owned by the upstream pool
+	// MessagesModels are the models an OpenAI-compatible provider serves in
+	// Anthropic's format instead (quirks.messages_models, ADR-0055).
+	MessagesModels []string
+	Client         *http.Client // shared, owned by the upstream pool
 	// Problem says why some or all of the provider's keys could not be
 	// read ("ANTHROPIC_API_KEY is not set"). With no usable key left the
 	// provider is disabled: it stays in the snapshot so requests to it get
@@ -62,6 +66,26 @@ type Provider struct {
 	// Pass is the route passthrough requests use: one target per provider
 	// key, so a failed key can be retried with the next one.
 	Pass *Route
+}
+
+// kindFor is the wire format the provider speaks for one of its models:
+// its own kind, except that a model in MessagesModels is Anthropic-format.
+func (p *Provider) kindFor(upstream string) string {
+	for _, pattern := range p.MessagesModels {
+		if matchModel(pattern, upstream) {
+			return llm.KindAnthropic
+		}
+	}
+	return p.Kind
+}
+
+// matchModel reports whether a model name matches a pattern: the name
+// itself, or a prefix followed by "*".
+func matchModel(pattern, name string) bool {
+	if prefix, ok := strings.CutSuffix(pattern, "*"); ok {
+		return strings.HasPrefix(name, prefix)
+	}
+	return pattern == name
 }
 
 // ProviderKey is one credential for a provider.
@@ -126,10 +150,36 @@ type Model struct {
 	Deployments      []*Deployment // one per provider key
 }
 
+// kind is the wire format this model is called in. It is the provider's
+// kind, unless the provider serves this model in Anthropic's format
+// (Provider.kindFor).
+func (m *Model) kind() string { return m.Provider.kindFor(m.Upstream) }
+
 // target is what package llm needs to call this model.
 func (m *Model) target() *llm.Model {
-	return &llm.Model{BaseURL: m.Provider.BaseURL, Upstream: m.Upstream, NoStreamOptions: m.Provider.NoStreamOptions,
+	base := m.Provider.BaseURL
+	if m.kind() != m.Provider.Kind {
+		// An OpenAI-compatible base URL ends in /v1 and the Anthropic
+		// adapter adds /v1/messages itself, so the /v1 comes off.
+		base = strings.TrimSuffix(base, "/v1")
+	}
+	return &llm.Model{BaseURL: base, Upstream: m.Upstream, NoStreamOptions: m.Provider.NoStreamOptions,
 		Reasoning: m.Caps.Reasoning, ReasoningBudgets: m.ReasoningBudgets, DefaultMaxTokens: m.DefaultMaxTokens}
+}
+
+// chat builds the upstream chat request for this model and returns the
+// adapter that reads the answer. A model called in a format other than its
+// provider's (kind) still carries the provider's own credential header:
+// the provider is one service with one way to sign in, whatever the body
+// looks like, and it is the header passthrough already sends it.
+func (m *Model) chat(ctx context.Context, key string, req *llm.ChatRequest) (llm.Adapter, *http.Request, []string, error) {
+	ad := llm.For(m.kind())
+	r, dropped, err := ad.Chat(ctx, m.target(), key, req)
+	if err == nil && m.kind() != m.Provider.Kind {
+		r.Header.Del("x-api-key")
+		llm.For(m.Provider.Kind).Authorize(r.Header, key)
+	}
+	return ad, r, dropped, err
 }
 
 // Deployment is one concrete target: model + provider key. Health is
@@ -271,7 +321,16 @@ func buildSnapshot(f *File, keys []store.KeyRecord, clientFor ClientFunc) (*Snap
 			continue
 		}
 		p := &Provider{Name: pf.Name, Kind: pf.Kind, AllowPrivate: pf.AllowPrivate,
-			Timeouts: mergeTimeouts(baseTimeouts, pf.Timeouts), NoStreamOptions: pf.Quirks.NoStreamOptions}
+			Timeouts: mergeTimeouts(baseTimeouts, pf.Timeouts), NoStreamOptions: pf.Quirks.NoStreamOptions,
+			MessagesModels: pf.Quirks.MessagesModels}
+		if len(p.MessagesModels) > 0 && pf.Kind != llm.KindOpenAI {
+			bad("provider %q: quirks.messages_models is only for an %s provider", pf.Name, llm.KindOpenAI)
+		}
+		for _, pattern := range p.MessagesModels {
+			if pattern == "" || strings.Contains(strings.TrimSuffix(pattern, "*"), "*") {
+				bad("provider %q: quirks.messages_models entry %q must be a model name or a prefix ending in *", pf.Name, pattern)
+			}
+		}
 		switch pf.Kind {
 		case llm.KindOpenAI, llm.KindAnthropic, llm.KindGemini:
 		case llm.KindWorker:

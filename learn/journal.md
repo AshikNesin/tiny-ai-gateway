@@ -18,6 +18,63 @@ Entry shape:
 
 ---
 
+## 2026-12-31: Claude models on an OpenAI-compatible provider (exe-dev)
+
+**Asked:** Make `exe-dev/claude-sonnet-5-6` work on `/v1/messages` and
+`/v1/chat/completions` and appear in `GET /v1/models`, like
+`exe-dev/gpt-6.1-terra` does, preferably for the provider's other Claude
+models too.
+
+**Done:**
+
+- Found the cause by probing the running gateway. `exe-dev` is
+  `openai_compatible`, so the unified routes sent Claude to its
+  `/chat/completions`. The upstream serves Claude only on `/v1/messages`
+  and answered 400 in plain text ("Model ... is not in this exe.dev
+  integration's model list"). The gateway read only JSON error bodies, so
+  the client saw a bare "Bad Request". The provider's own model list is
+  its OpenAI-format one, so no `exe-dev/claude-*` name was listed.
+- `internal/gateway/config.go`, `snapshot.go`: new provider quirk
+  `quirks.messages_models` (names, or a prefix ending in `*`), validated
+  for `openai_compatible` providers only. `Provider.kindFor` and
+  `Model.kind` give the format a model is called in; `Model.target` drops
+  the base URL's trailing `/v1`; `Model.chat` builds the request with the
+  Anthropic adapter and keeps the provider's bearer credential.
+- `internal/gateway/unified.go`, `adminconfig.go` (the model test),
+  `models.go`: use the model's format, and list the named entries in
+  `GET /v1/models` with `format: anthropic`.
+- `internal/llm/provider.go`: a plain-text upstream error body becomes the
+  error message (`plainText`); HTML and message-less JSON do not.
+- `web/src/pages/Providers.tsx`: an "Anthropic-format models" field on an
+  OpenAI-compatible provider.
+- Tests: `internal/gateway/messages_models_test.go` (both routes, a PDF
+  `document` block forwarded intact, the bearer header, the listing,
+  validation, the URL), `TestPlainTextError` in
+  `internal/llm/provider_test.go`.
+- Docs: ADR-0055, `learn/04-translation.md` ("One provider, two formats"),
+  glossary ("Quirk"), `docs/DESIGN.md` 6.3.
+
+**Decisions:** ADR-0055: the format is a per-model exception named on the
+provider, not a second provider (two keys, two health records, other
+names) and not a guess from the name (OpenRouter serves Claude on
+`/chat/completions`).
+
+**Learned:** One upstream can have a different model list per endpoint.
+The 400 was the upstream's, but the missing reason was the gateway's
+fault: `ParseError` dropped any body that was not JSON.
+
+**Not done / open:** Not deployed, and the quirk is not set on the running
+gateway, so `exe-dev/claude-*` still fails there until both happen. The
+upstream is only reachable from the gateway's machine, so the fix is
+verified against the mock, not against exe.dev. `count_tokens` for such a
+model is still estimated, and passthrough `/exe-dev/v1/messages` still
+reads usage as an OpenAI body (so its token counts may be missing): both
+go by the provider's kind.
+
+**Next:** Deploy, then on Providers edit `exe-dev` and set
+"Anthropic-format models" to the Claude names to list plus `claude-*`.
+Send `exe-dev/claude-sonnet-5-6` to both routes and check the request log.
+
 ## 2026-12-26: Outbound Tailscale exit node with automatic direct fallback
 
 **Asked:** Add outbound Tailscale exit-node support (with automatic fallback to

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Provider kinds: the three wire formats a provider can speak.
@@ -112,6 +113,9 @@ func RetryAfter(h http.Header) time.Duration {
 func newError(status int, h http.Header, message string, body []byte) *UpstreamError {
 	e := &UpstreamError{Status: status, Class: ClassForStatus(status), Message: message, RetryAfter: RetryAfter(h), Raw: body}
 	if e.Message == "" {
+		e.Message = plainText(body)
+	}
+	if e.Message == "" {
 		e.Message = http.StatusText(status)
 	}
 	if len(e.Message) > 500 {
@@ -123,6 +127,18 @@ func newError(status int, h http.Header, message string, body []byte) *UpstreamE
 		e.Class = ClassContextLength
 	}
 	return e
+}
+
+// plainText is an error body that is not JSON but one or two lines of
+// text, which some gateways send ("Model x is not in this model list").
+// It says what went wrong, where the status text alone ("Bad Request")
+// does not. JSON without a message and HTML error pages return "".
+func plainText(body []byte) string {
+	s := strings.TrimSpace(string(body))
+	if s == "" || strings.ContainsAny(s[:1], "{[<") || !utf8.ValidString(s) {
+		return ""
+	}
+	return s
 }
 
 // dropped returns the client fields not in supported, in sorted order.

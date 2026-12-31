@@ -668,6 +668,10 @@ function ProviderDialog({
   const [kind, setKind] = useState(provider?.kind ?? preset?.kind ?? "openai_compatible");
   const [url, setUrl] = useState(provider?.base_url ?? preset?.url ?? "");
   const [priv, setPriv] = useState(provider?.allow_private ?? !!preset?.priv);
+  // Models the provider serves in Anthropic's format (quirks.messages_models).
+  const [messagesModels, setMessagesModels] = useState(
+    ((provider?.quirks?.messages_models as string[] | undefined) ?? []).join(", "),
+  );
   // A built-in provider needs only its key: its name, format and URL are
   // known. They stay one click away for a proxy or a second account.
   const [details, setDetails] = useState(!isAdd || !preset?.env);
@@ -702,13 +706,17 @@ function ProviderDialog({
       else if (l.value.trim()) keys.push({ [l.source]: l.value.trim(), weight });
     }
     const workerKind = kind === "agent_worker";
+    const quirks: Record<string, unknown> = { ...provider?.quirks };
+    const anthropicFormat = messagesModels.split(",").map((m) => m.trim()).filter(Boolean);
+    if (kind === "openai_compatible" && anthropicFormat.length > 0) quirks.messages_models = anthropicFormat;
+    else delete quirks.messages_models;
     await gw.save(cfg.version, "providers", n, {
       provider: {
         kind,
         base_url: workerKind ? "" : url.trim(),
         allow_private: workerKind ? false : priv,
         keys: workerKind ? [] : keys,
-        quirks: provider?.quirks ?? {},
+        quirks,
         timeouts: provider?.timeouts ?? {},
       },
     });
@@ -768,6 +776,20 @@ function ProviderDialog({
                 <Checkbox checked={priv} onCheckedChange={(v) => setPriv(v === true)} />
                 The server is on this machine or a private network
               </label>
+              {kind === "openai_compatible" && (
+                <Field
+                  label="Anthropic-format models"
+                  htmlFor="pmessages"
+                  hint="Models this provider serves only on /v1/messages, not /chat/completions: names or a prefix, separated by commas. Usually empty."
+                >
+                  <Input
+                    id="pmessages"
+                    value={messagesModels}
+                    placeholder="claude-sonnet-5-6, claude-*"
+                    onChange={(e) => setMessagesModels(e.target.value)}
+                  />
+                </Field>
+              )}
             </>
           )}
         </>

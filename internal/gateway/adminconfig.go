@@ -656,10 +656,9 @@ func (s *Server) adminTestModel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	d := m.Deployments[0]
-	ad := llm.For(m.Provider.Kind)
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	upReq, _, err := ad.Chat(ctx, m.target(), d.Key.Secret.Reveal(), req)
+	ad, upReq, _, err := m.chat(ctx, d.Key.Secret.Reveal(), req)
 	if err != nil {
 		done(http.StatusInternalServerError, "build request: "+err.Error())
 		return

@@ -201,10 +201,9 @@ func (c *call) settle(w http.ResponseWriter, uerr *llm.UpstreamError) {
 func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, req *llm.ChatRequest, d *Deployment, h *attemptHealth) (bool, *llm.UpstreamError) {
 	m := d.Model
 	c.row.Provider, c.row.UpstreamModel, c.model = m.Provider.Name, m.Upstream, m
-	ad := llm.For(m.Provider.Kind)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	upReq, dropped, err := ad.Chat(ctx, m.target(), d.Key.Secret.Reveal(), req)
+	ad, upReq, dropped, err := m.chat(ctx, d.Key.Secret.Reveal(), req)
 	if err != nil {
 		if errors.Is(err, llm.ErrUnsupported) {
 			return false, &llm.UpstreamError{Status: 400, Class: llm.ClassBadRequest, Message: err.Error()}
@@ -240,7 +239,7 @@ func (s *Server) tryChat(ctx context.Context, w http.ResponseWriter, c *call, re
 		c.setUsage(out.Usage)
 		var body []byte
 		switch {
-		case out.Raw != nil && llm.Format(m.Provider.Kind) == req.Format:
+		case out.Raw != nil && llm.Format(m.kind()) == req.Format:
 			body = llm.WithModel(out.Raw, req.Model) // the provider already speaks the client's format
 		case req.Format == llm.FormatAnthropic:
 			body = llm.EncodeMessagesResponse(out, req.Model)
