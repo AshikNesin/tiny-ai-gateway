@@ -197,7 +197,7 @@ forwarding LLM requests.
   never blocks; when a queue is full the row is dropped and counted.
 - `internal/gateway/metrics.go`: Prometheus metrics. Labels come only from
   the config or small fixed sets, so the number of series stays bounded.
-- Metrics, the profiler and the admin page are served under `/admin/`,
+- Metrics, the profiler and the admin page are served under `/backstage/`,
   behind the admin token ([ADR-0026](../docs/adr/0026-one-port-admin-under-prefix.md)).
 - Decision: [ADR-0011](../docs/adr/0011-non-blocking-observability.md).
 - `internal/gateway/bodies.go`: `bodyCapture`, the writer that copies what
@@ -212,7 +212,7 @@ Run the gateway with stdout piped into a process that never reads:
 ```bash
 ./bin/tiny-ai-gateway serve -config /tmp/lab.yaml -db /tmp/lab.db | sleep 100000 &
 ./bin/loadgen -model mock/mock_tokens5 -rate 200 -duration 10s
-curl -s localhost:8080/admin/metrics | grep tinygw_log_dropped_total
+curl -s localhost:8080/backstage/metrics | grep tinygw_log_dropped_total
 ```
 
 Requests keep succeeding and the drop counter rises. `TestBlockedLogNeverBlocksSubmit`
@@ -224,7 +224,7 @@ Store a key's bodies and read one back:
 ./bin/tiny-ai-gateway keys bodies -db /tmp/lab.db <key-id> on
 curl -s localhost:8080/v1/chat/completions -H "Authorization: Bearer $TINY_AIGW_KEY" \
   -d '{"model":"mock/mock_tokens5","stream":true,"messages":[{"role":"user","content":"hi"}]}' -D - | grep -i request-id
-curl -s localhost:8080/admin/api/requests/<request-id>/body | jq -r .response
+curl -s localhost:8080/backstage/api/requests/<request-id>/body | jq -r .response
 ```
 
 The response is the exact stream you just saw. Turn it off again with
@@ -236,7 +236,7 @@ returns.
 
 ```bash
 sqlite3 /tmp/lab.db "SELECT encoding, length(request), length(response) FROM request_bodies"
-curl -s localhost:8080/admin/api/requests/<request-id>/body | jq '.request | length'
+curl -s localhost:8080/backstage/api/requests/<request-id>/body | jq '.request | length'
 ```
 
 Then send a long prompt (paste a source file into `content`) and compare

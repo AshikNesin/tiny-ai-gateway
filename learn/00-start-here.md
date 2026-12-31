@@ -152,7 +152,7 @@ mock and a gateway with [examples/lab.yaml](../examples/lab.yaml) and
 
 `/tmp/lab.yaml` is imported into `/tmp/lab.db` on the first start only; after
 that the config lives in the database (chapter 05). To change it, use the
-admin page at http://localhost:8080/admin/, or edit the file and load it again:
+admin page at http://localhost:8080/backstage/, or edit the file and load it again:
 
 ```bash
 ./bin/tiny-ai-gateway config import -replace -db /tmp/lab.db /tmp/lab.yaml

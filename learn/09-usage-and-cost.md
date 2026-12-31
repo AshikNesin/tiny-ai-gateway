@@ -209,7 +209,7 @@ Overview groups by `app` or `machine` as well as by key, model and provider.
 
 **Worked example.** A script sends `X-App-Name: "  nightly-report\n"`. The
 newline goes, the spaces go, and the row says `app = nightly-report`. A week
-later `GET /admin/api/usage?group=app&since=7d` shows its cost next to the
+later `GET /backstage/api/usage?group=app&since=7d` shows its cost next to the
 other tools that share the key, and requests without the header are grouped
 as "(no X-App-Name)".
 

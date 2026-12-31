@@ -87,13 +87,13 @@ machines may call without a key (chapter 06) is a setting that must be easy
 to see and change.
 
 **The idea.** The page has two cards. **Node** reads `GET
-/admin/api/tailnet` every 5 seconds (`useTailnet`): the state as a badge,
+/backstage/api/tailnet` every 5 seconds (`useTailnet`): the state as a badge,
 the login link while it waits for one, and once connected the machine name,
 tailnet, addresses and the base URL to copy. **Access** is a form over the
 `tailnet` part of the config: join on or off, keyless on or off, allow and
 deny lists (one address or CIDR prefix per line), the Tailnet caller's
 models (the same picker as a key's) and its limits. Saving sends
-`PUT /admin/api/tailnet` with the config version the page loaded, so a
+`PUT /backstage/api/tailnet` with the config version the page loaded, so a
 change made elsewhere meanwhile is refused with 409, not overwritten.
 
 **Worked example.** Tick "Join the tailnet" and save. The gateway turns the
@@ -138,25 +138,25 @@ embeds `web/dist`. Two details:
 
 The gateway serves the LLM API and the admin page on one port
 ([ADR-0026](../docs/adr/0026-one-port-admin-under-prefix.md)). The page and
-its API live under one **path prefix**, `/admin/`, so the two never collide
+its API live under one **path prefix**, `/backstage/`, so the two never collide
 and a reverse proxy can block the whole admin side with one rule.
 
 A prefix has to be known in three places, because three different programs
 build URLs:
 
 - **The Go server.** `Server.Handler` in `internal/gateway/server.go` sends
-  `/admin/...` to `http.StripPrefix("/admin", s.adminHandler())`.
-  `StripPrefix` cuts `/admin` off the path before the inner handler sees
+  `/backstage/...` to `http.StripPrefix("/backstage", s.adminHandler())`.
+  `StripPrefix` cuts `/backstage` off the path before the inner handler sees
   it, so the admin code is written as if it were at the root (`/api/keys`,
   `/assets/...`) and does not repeat the prefix anywhere.
 - **The build.** `index.html` names its script and style files. Vite's
-  `base: "/admin/"` (`web/vite.config.ts`) writes them as
-  `/admin/assets/index-....js`. Without it the browser would ask for
+  `base: "/backstage/"` (`web/vite.config.ts`) writes them as
+  `/backstage/assets/index-....js`. Without it the browser would ask for
   `/assets/...`, which the main route table treats as the passthrough to a
   provider named `assets`.
-- **The browser's router.** React Router is told `basename="/admin"`
+- **The browser's router.** React Router is told `basename="/backstage"`
   (`web/src/App.tsx`). In the address bar the Keys page is
-  `/admin/settings/keys`; inside the app it is `/settings/keys`, so links
+  `/backstage/settings/keys`; inside the app it is `/settings/keys`, so links
   and routes do not repeat the prefix.
 
 The API calls add the prefix in one place, the `ADMIN` constant in
@@ -237,7 +237,7 @@ call.
 | Gemini | `GET {base}/v1beta/models` | `{"models":[{"name":"models/gemini-..."}]}` |
 
 The gateway holds the key, so it asks on the page's behalf:
-`GET /admin/api/config/providers/{name}/models`. Each id comes back with
+`GET /backstage/api/config/providers/{name}/models`. Each id comes back with
 its models.dev price when the catalog knows it. If the provider cannot be
 asked (a wrong key, a server without the endpoint) the answer is
 models.dev's list for that provider instead, with the reason in `error`,
@@ -293,7 +293,7 @@ is `web/src/components/Picker.tsx`. Decision: ADR-0040.
 The admin API wants `Authorization: Bearer <token>` when
 `TINY_AIGW_ADMIN_TOKEN` is set, and nothing from a browser on the same
 machine when it is not. The UI does not know which, so it asks:
-`GET /admin/api/keys` with the token it remembers (or none). 200 means signed in;
+`GET /backstage/api/keys` with the token it remembers (or none). 200 means signed in;
 401 means show the sign-in page. A remote browser with no token configured
 gets 403 and a sentence saying to set one. The token lives in the browser's
 `localStorage`; "Log out" deletes it.
@@ -432,22 +432,22 @@ else from this module (ADR-0048), and `groot/` is part of the module.
 
 Reloading the Keys page:
 
-1. The browser asks the gateway for `GET /admin/keys`.
-2. The main route table sends everything under `/admin/` to the admin table,
+1. The browser asks the gateway for `GET /backstage/keys`.
+2. The main route table sends everything under `/backstage/` to the admin table,
    with the prefix cut off: the admin side sees `/keys`. `adminAuth` sees
    the path is not `/api/`, `/metrics` or `/debug/`, so no token is needed.
    The admin table has no `/keys` row; `/` catches it.
 3. `spaHandler` finds no file named `keys`, so it sends `index.html` with
    `no-cache`.
-4. The browser loads `/admin/assets/index-Cb9lVfLf.js` (Vite's
-   `base: "/admin/"` puts the prefix on every asset URL in `index.html`) (cached forever after the
+4. The browser loads `/backstage/assets/index-Cb9lVfLf.js` (Vite's
+   `base: "/backstage/"` puts the prefix on every asset URL in `index.html`) (cached forever after the
    first time).
-5. `App` calls `checkAuth`: `GET /admin/api/keys` with the stored token. 200.
-6. React Router, told `basename="/admin"`, sees `/keys`. The outer route
+5. `App` calls `checkAuth`: `GET /backstage/api/keys` with the stored token. 200.
+6. React Router, told `basename="/backstage"`, sees `/keys`. The outer route
    draws the top bar and renders `Keys` in its `<Outlet/>`. `useKeys()`
    asks React Query
    for `["keys"]`. Nothing is cached yet (step 5 used plain `fetch` in the
-   auth store, outside React Query), so it fetches `/admin/api/keys` once more and
+   auth store, outside React Query), so it fetches `/backstage/api/keys` once more and
    draws the table. While it waits, `TableCard` shows a skeleton.
 
 ## In this codebase
@@ -478,24 +478,24 @@ Reloading the Keys page:
 1. Build without the UI and look: `rm -rf web/dist/assets web/dist/index.html
    && make go && ./bin/tiny-ai-gateway serve` (with `TINY_AIGW_SECRET_KEY`
    set, as always), then open
-   http://127.0.0.1:8080/admin/. You get the "not built" page; `curl
-   127.0.0.1:8080/admin/api/keys` still works. Run `make build` to get the UI back.
-2. Watch the caching: `curl -sI 127.0.0.1:8080/admin/settings/keys` and `curl -sI
-   127.0.0.1:8080/admin/assets/$(ls web/dist/assets | grep '^index.*js$')`. Compare
+   http://127.0.0.1:8080/backstage/. You get the "not built" page; `curl
+   127.0.0.1:8080/backstage/api/keys` still works. Run `make build` to get the UI back.
+2. Watch the caching: `curl -sI 127.0.0.1:8080/backstage/settings/keys` and `curl -sI
+   127.0.0.1:8080/backstage/assets/$(ls web/dist/assets | grep '^index.*js$')`. Compare
    `Cache-Control`.
 3. Ask for a chunk that does not exist: `curl -si
-   127.0.0.1:8080/admin/assets/old.js | head -1`. Then `/admin/no/such/page`. Why does
+   127.0.0.1:8080/backstage/assets/old.js | head -1`. Then `/backstage/no/such/page`. Why does
    one give 404 and the other 200?
 4. Live editing: start the gateway, then `make web-dev` and open
-   http://localhost:5173/admin/. Change a word in `web/src/pages/Keys.tsx` and save:
-   the page updates without a reload. The Vite dev server sends `/admin/api` calls
+   http://localhost:5173/backstage/. Change a word in `web/src/pages/Keys.tsx` and save:
+   the page updates without a reload. The Vite dev server sends `/backstage/api` calls
    on to the gateway on :8080 (`web/vite.config.ts`).
 5. See React Query at work: open the browser's network panel on the Requests
-   page and watch `/admin/api/requests` repeat every 5 seconds. Switch to another
+   page and watch `/backstage/api/requests` repeat every 5 seconds. Switch to another
    browser tab for 20 seconds, then come back. What happened while you were
    away?
 6. Forget the prefix on purpose: set `base: "/"` in `web/vite.config.ts`,
-   run `make build`, and open http://127.0.0.1:8080/admin/. The page is
+   run `make build`, and open http://127.0.0.1:8080/backstage/. The page is
    blank; the network panel shows which requests failed and what the
    gateway answered. Put `base` back.
 7. Connect an agent: create a key, pick "Pi" (or your agent) in the "Key
@@ -522,14 +522,14 @@ Reloading the Keys page:
     `-H 'X-App-Name: lab-b'`. Group Overview by app, then click `lab-a` on
     the Requests page. What query does the search box show?
 
-14. Open `/admin/settings/keys` and watch the address bar. Which component
+14. Open `/backstage/settings/keys` and watch the address bar. Which component
     sends you on, and what happens to `?add=1` in
-    `/admin/settings/keys?add=1`? Then add a page to `SETTINGS` in
+    `/backstage/settings/keys?add=1`? Then add a page to `SETTINGS` in
     `web/src/App.tsx` and see it appear in the menu, in ⌘K and at its
     old-style address.
 
 - **Ask a provider for its models.** With the gateway running,
-  `curl -s 127.0.0.1:8080/admin/api/config/providers/openai/models | head -c 300`.
+  `curl -s 127.0.0.1:8080/backstage/api/config/providers/openai/models | head -c 300`.
   Then give that provider a wrong key on the Providers page and run it
   again: `source` turns to `catalog` and `error` says what the provider
   answered.
@@ -548,14 +548,14 @@ Reloading the Keys page:
 2. Why is it safe to cache `assets/index-Cb9lVfLf.js` forever, but not
    `index.html`?
 3. `go build` works on a fresh clone with no Node installed. What does
-   `/admin/` show then, and why does it compile at all?
+   `/backstage/` show then, and why does it compile at all?
 4. After saving a route, the Routes table shows the change. Which line makes
    that happen, and what would you see without it?
-5. A browser on another machine opens `/admin/` on a gateway with no
-   admin token set. Which status does `/admin/api/keys` answer, and what does the
+5. A browser on another machine opens `/backstage/` on a gateway with no
+   admin token set. Which status does `/backstage/api/keys` answer, and what does the
    page show?
 6. The admin table has a route `GET /api/keys`, yet the browser asks for
-   `/admin/api/keys`. Which line makes the two meet?
+   `/backstage/api/keys`. Which line makes the two meet?
 7. Name one thing the Content-Security-Policy stops that React's escaping
    alone does not.
 8. Why can the Connect page not show your existing keys' secrets? Which
@@ -565,7 +565,7 @@ Reloading the Keys page:
    week if the window were done in the browser too?
 10. `in>30000` and `in:30000` both parse. What does each match, and why?
 
-11. `PUT /admin/api/tailnet` carries the config version the page loaded.
+11. `PUT /backstage/api/tailnet` carries the config version the page loaded.
     What happens if you save Settings > Tailnet in two tabs, one after the
     other?
 

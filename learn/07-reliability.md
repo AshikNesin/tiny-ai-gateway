@@ -205,7 +205,7 @@ routes:
 
 1. Send 20 requests to `pair`. All succeed. In the request log, early ones
    have `attempts: 2`; after five failures `flaky` is paused and the rest
-   have `attempts: 1`. `curl localhost:8080/admin/api/config` shows `flaky#0` as
+   have `attempts: 1`. `curl localhost:8080/backstage/api/config` shows `flaky#0` as
    `open`, while `good#0` (same provider key) stays `closed`.
 2. Change `flaky` to `mock_tokens5` (healed). After 30 seconds the next
    request to it is the probe, it succeeds, and traffic returns.

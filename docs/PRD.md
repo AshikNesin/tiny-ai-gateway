@@ -159,7 +159,7 @@ Priority: **P0** must ship in v1. **P1** should ship in v1. **P2** is after v1.
 | F24 | Cost from the first price source that has one: the cost the provider reports, then the configured model price, then the built-in models.dev list price (ADR-0027) | P0 |
 | F25 | Request log and monthly spend stored in SQLite, with retention pruning | P0 |
 | F26 | One structured log line per request on stdout | P0 |
-| F27 | Prometheus metrics at `/admin/metrics`, behind the admin token | P1 |
+| F27 | Prometheus metrics at `/backstage/metrics`, behind the admin token | P1 |
 | F28 | Admin API and embedded web UI: keys, usage, spend | P1 |
 | F29 | Opt-in per-key storage of prompt and response bodies, size-capped, short retention (built 2026-12-12, ADR-0028) | P2 |
 | F30 | OpenTelemetry traces with GenAI attributes | P2 |
@@ -224,7 +224,7 @@ hosted gateway without copying one (ADR-0018).
 1. Which providers and tools matter on day one? *Assumed: Anthropic, OpenAI,
    Gemini and OpenRouter, with Claude Code and the OpenAI SDK as clients.*
 2. Is the gateway reachable from the public internet? *Assumed: yes, behind a
-   TLS reverse proxy, with the admin side under `/admin/` behind an admin
+   TLS reverse proxy, with the admin side under `/backstage/` behind an admin
    token (ADR-0026; until 2026-12-11 it was a private second port).*
 3. Should prompts and responses ever be stored? *Decided: off by default,
    with a per-key opt-in (ADR-0028, built 2026-12-12).*

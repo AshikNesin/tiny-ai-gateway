@@ -31,7 +31,7 @@ curl -s localhost:8080/v1/chat/completions -H "Authorization: Bearer $TINY_AIGW_
   -d '{"model":"mock/mock_tokens5","messages":[{"role":"user","content":"hi"}]}'
 ```
 
-The admin page is at http://localhost:8080/admin/. The mock's behaviour is
+The admin page is at http://localhost:8080/backstage/. The mock's behaviour is
 chosen by the model name: `mock/mock_fail503` always fails,
 `mock/mock_err3_tokens10` breaks a stream after three tokens, and so on
 (`internal/mockllm/mockllm.go` lists them all). For UI work, keep the lab

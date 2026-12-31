@@ -106,7 +106,7 @@ streams. Per-write deadlines do that job safely.
 
 - `internal/gateway/server.go`: the gateway's one route table, in release-hub's
   style (`http.ServeMux` with patterns like `"POST /v1/chat/completions"` and
-  `"/{provider}/{path...}"`). `/admin/` is handed to the admin table in
+  `"/{provider}/{path...}"`). `/backstage/` is handed to the admin table in
   `admin.go` through `http.StripPrefix` (ADR-0026).
 - `cmd/tiny-ai-gateway/main.go`: the one `http.Server`. Note what is *not*
   set: `WriteTimeout`, which would cut long streams.

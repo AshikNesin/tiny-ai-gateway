@@ -554,7 +554,7 @@ func TestAdminAPI(t *testing.T) {
 	}
 }
 
-// One port serves both sides (ADR-0026): /admin redirects to the page, and
+// One port serves both sides (ADR-0026): /backstage redirects to the page, and
 // "admin" never reaches the passthrough as a provider name.
 func TestAdminPrefix(t *testing.T) {
 	g := newGateway(t)

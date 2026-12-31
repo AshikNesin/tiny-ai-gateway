@@ -143,7 +143,7 @@ SQLite, prints the key, and asks the running gateway to rebuild its snapshot.
 ### Changing a key
 
 A key's name, models, limits and budget can change without a new secret:
-the Edit item on the Keys page, or `PUT /admin/api/keys/{id}`. The secret
+the Edit item on the Keys page, or `PUT /backstage/api/keys/{id}`. The secret
 is who holds the key; the settings are what it may do. Changing what it
 may do does not change who holds it, so apps keep working (ADR-0038).
 

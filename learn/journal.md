@@ -117,6 +117,12 @@ problems, all fixed here:
 - The admin form was tried in a browser: it loads the saved value, saves a
   changed one, and shows the server's message for a bad one.
 
+- The docs still gave the admin page as `/admin/` in many places, though
+  ADR-0052 renamed it to `/backstage/`. Corrected in the course chapters,
+  the glossary, `docs/PRD.md`, `CONTRIBUTING.md`, `Dockerfile` and
+  `gateway.example.yaml`. Older journal entries and ADRs keep `/admin/`:
+  they record what was true then.
+
 **Learned:** exe.dev picks the upstream from a vendor prefix
 (`anthropic/`, `xai/`, `fireworks/`) or from the bare name. Go programs on
 this Mac cannot reach models.dev either (`make prices` timed out);

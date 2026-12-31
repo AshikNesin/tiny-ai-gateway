@@ -47,7 +47,7 @@ COPY --from=build --chown=65532:65532 /out/data /data
 ENV TINY_AIGW_DB=/data/gateway.db TINY_AIGW_CONFIG=/config/gateway.yaml \
     TINY_AIGW_ADDR=:8080
 VOLUME /data
-# One port: the LLM API, and the admin page at /admin/ (ADR-0026). On the
+# One port: the LLM API, and the admin page at /backstage/ (ADR-0026). On the
 # tailnet the same handler answers on :80 (and :443 with HTTPS certificates);
 # those ports are on the tailnet only, not published here.
 EXPOSE 8080

@@ -87,7 +87,7 @@ can be revoked in a second.
 **Server-side request forgery** (SSRF) means tricking a server into making a
 request the attacker could not make. Your server sits inside your network. It
 can reach `http://169.254.169.254/` (the cloud metadata service, which hands
-out credentials), `http://localhost:8080/admin/api/` (the admin API, open to this machine
+out credentials), `http://localhost:8080/backstage/api/` (the admin API, open to this machine
 when no admin token is set), and other
 internal services. An attacker outside cannot, unless they can make your
 server fetch a URL they choose.
@@ -155,10 +155,10 @@ exhaust memory and take everyone down.
 The gateway listens on one port
 ([ADR-0026](../docs/adr/0026-one-port-admin-under-prefix.md)). LLM routes and
 `/health` need a virtual key or nothing. Everything else lives under one
-prefix, `/admin/`: the admin API, metrics and the profiler. The profiler in
+prefix, `/backstage/`: the admin API, metrics and the profiler. The profiler in
 particular can dump memory, which contains keys, so all three need the admin
 token. Without a token they answer only requests from this machine, and a
-reverse proxy can refuse `/admin/` with one rule.
+reverse proxy can refuse `/backstage/` with one rule.
 
 (Until 2026-12-11 the admin side was on a second port bound to localhost,
 [ADR-0014](../docs/adr/0014-two-listeners.md). That was safe by default but
@@ -193,7 +193,7 @@ visit can make their browser send requests to `localhost:8080`. Two tricks
 matter:
 
 - **CSRF** (cross-site request forgery): a hostile page submits a form to
-  `http://localhost:8080/admin/api/keys`. The browser sends it. The page cannot read
+  `http://localhost:8080/backstage/api/keys`. The browser sends it. The page cannot read
   the answer, but the key may be created anyway. Defence: every request that
   changes something must have `Content-Type: application/json`. A plain form
   cannot set that; a script can only set it after a CORS preflight, which the
@@ -323,10 +323,10 @@ route its outbound upstream LLM API calls through an exit node via the embedded
    `sqlite3 gw.db "select body from config where kind='provider'"`. You see
    `enc:...`, never the key. Restart with a different `TINY_AIGW_SECRET_KEY`:
    `./bin/tiny-ai-gateway check` reports that the key cannot be decrypted.
-5. `curl -X POST localhost:8080/admin/api/keys -d name=x` (a form post) gets 415.
-   `curl localhost:8080/admin/api/keys -H 'Host: evil.example'` gets 403.
+5. `curl -X POST localhost:8080/backstage/api/keys -d name=x` (a form post) gets 415.
+   `curl localhost:8080/backstage/api/keys -H 'Host: evil.example'` gets 403.
 6. Pretend to be a reverse proxy:
-   `curl localhost:8080/admin/api/keys -H 'X-Forwarded-For: 203.0.113.5'`
+   `curl localhost:8080/backstage/api/keys -H 'X-Forwarded-For: 203.0.113.5'`
    gets 403. Now start the gateway with `TINY_AIGW_ADMIN_TOKEN=test` and send
    the same request with `-H 'Authorization: Bearer test'`: 200.
 7. Start with `TINY_AIGW_TAILSCALE=1` and no `TS_AUTHKEY`, then
