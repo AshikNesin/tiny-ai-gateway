@@ -303,3 +303,80 @@ func TestPlainTextError(t *testing.T) {
 		}
 	}
 }
+
+func TestNeedsMaxCompletionTokens(t *testing.T) {
+	for name, want := range map[string]bool{
+		"gpt-5.1": true, "gpt-6.1-terra": true, "openai/gpt-5.4-mini": true, "o3": true, "o4-mini": true, "gpt-10": true,
+		"gpt-4o": false, "gpt-4.1-mini": false, "gpt-oss-120b": false, "omni-large": false, "claude-sonnet-5-6": false,
+		"fireworks/kimi-k3": false, "": false,
+	} {
+		if got := needsMaxCompletionTokens(name); got != want {
+			t.Errorf("%q: %v, want %v", name, got, want)
+		}
+	}
+}
+
+// Newer Claude models reject parameters older ones take. The translated
+// request leaves them out and reports them (ADR-0056).
+func TestAnthropicRequestForNewerClaude(t *testing.T) {
+	req, err := ParseChatRequest([]byte(strings.Replace(chatBody, `"seed":7`, `"seed":7,"temperature":0.2,"top_p":0.9`, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &Model{Upstream: "claude-sonnet-5-6", Reasoning: true, BaseURL: "https://example.test"}
+	r, dropped, err := Anthropic{}.Chat(context.Background(), m, "sk", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(r.Body)
+	var v map[string]any
+	json.Unmarshal(b, &v)
+	if v["temperature"] != nil || v["top_p"] != nil {
+		t.Errorf("sampling parameters sent: %s", b)
+	}
+	th := v["thinking"].(map[string]any)
+	if th["type"] != "adaptive" || th["budget_tokens"] != nil || v["output_config"].(map[string]any)["effort"] != "low" {
+		t.Errorf("thinking: %s", b)
+	}
+	if v["max_tokens"].(float64) != 100 {
+		t.Errorf("max_tokens changed: %v", v["max_tokens"])
+	}
+	if v["tool_choice"].(map[string]any)["type"] != "auto" || !strings.Contains(v["system"].(string), "calling one of the provided tools") {
+		t.Errorf("forced tool_choice: %s", b)
+	}
+	if want := "seed,temperature,tool_choice,top_p"; strings.Join(dropped, ",") != want {
+		t.Errorf("dropped = %v, want %s", dropped, want)
+	}
+}
+
+func TestParseClaudeModel(t *testing.T) {
+	for name, want := range map[string]claudeModel{
+		"claude-sonnet-5-6":          {"sonnet", 56},
+		"claude-sonnet-5":            {"sonnet", 50},
+		"claude-opus-4-5-20251101":   {"opus", 45},
+		"claude-sonnet-4-20250514":   {"sonnet", 40},
+		"anthropic/claude-haiku-4-5": {"haiku", 45},
+		"claude-3-5-sonnet-20241022": {},
+		"gpt-5.1":                    {},
+		"up-model":                   {},
+	} {
+		if got := parseClaudeModel(name); got != want {
+			t.Errorf("%s: %+v, want %+v", name, got, want)
+		}
+	}
+	for name, want := range map[string][3]bool{ // adaptive, no sampling, no forced tool
+		"claude-haiku-4-5":  {false, false, false},
+		"claude-sonnet-4-6": {true, false, false},
+		"claude-opus-4-8":   {true, true, false},
+		"claude-haiku-5-5":  {true, true, false},
+		"claude-opus-5":     {true, true, false},
+		"claude-sonnet-5-5": {true, true, true},
+		"claude-fable-5":    {true, true, false},
+		"claude-fable-5-2":  {true, true, true},
+	} {
+		c := parseClaudeModel(name)
+		if got := [3]bool{c.adaptiveThinking(), c.noSampling(), c.noForcedTool()}; got != want {
+			t.Errorf("%s: %v, want %v", name, got, want)
+		}
+	}
+}

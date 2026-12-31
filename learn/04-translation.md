@@ -112,6 +112,35 @@ per capability:
 
 The rule behind all three: **never silently change what was asked.**
 
+### When the model, not the format, says no
+
+The table above is about what a *format* lacks. A second kind of refusal
+comes from the *model*: vendors remove parameters from newer models and
+answer 400 when one is sent.
+
+```
+POST /v1/chat/completions {"model":"anthropic/claude-sonnet-5-6","temperature":0.2,...}
+  -> Anthropic: 400 `temperature` is deprecated for this model.
+```
+
+The client did nothing wrong for its own format, and it cannot send the
+replacement, because the replacement exists only in the other format. So
+when the gateway *builds* a request it reads the model name and leaves out
+what that model rejects:
+
+| Client sent | Model | Gateway sends |
+| --- | --- | --- |
+| `temperature`, `top_p` | Claude 4.7+ | nothing |
+| `reasoning_effort: low` | Claude 4.6+ | `thinking: {type: adaptive}`, `output_config: {effort: low}` |
+| `reasoning_effort: low` | older Claude | `thinking: {type: enabled, budget_tokens: 1024}` |
+| `tool_choice: required` | Opus/Sonnet 5.5+, Fable 5.1+ | `tool_choice: auto` and a system sentence asking for the call |
+| `max_tokens` (from `/v1/messages`) | `o3`, `gpt-5...` and later | `max_completion_tokens` |
+
+Each one appears in `X-Gateway-Dropped-Params`, by the same rule: never
+silently. A body the gateway *forwards* (client and provider share a
+format) is not touched: there the provider's 400 is the right answer.
+See [ADR-0056](../docs/adr/0056-translate-for-the-model-not-only-the-format.md).
+
 ### A second client format: Anthropic Messages
 
 **The problem.** Claude Code and the Anthropic SDKs speak Anthropic
@@ -289,6 +318,8 @@ was involved, except from the `x-gateway-provider` header.
   `Model.chat` in `internal/gateway/snapshot.go`; the quirk is
   `QuirksFile.MessagesModels` in `internal/gateway/config.go`. Plain-text
   errors: `plainText` in `internal/llm/provider.go`.
+- What a model rejects: `parseClaudeModel` in `internal/llm/anthropic.go`
+  and `needsMaxCompletionTokens` in `internal/llm/openai.go` (ADR-0056).
 - Parameters a provider cannot honour are listed in the
   `X-Gateway-Dropped-Params` response header, never silently lost.
 - Decisions: [ADR-0004](../docs/adr/0004-canonical-schema.md),

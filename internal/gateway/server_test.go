@@ -580,3 +580,27 @@ func TestAdminPrefix(t *testing.T) {
 		t.Fatalf("/api/keys answered at the root: %s", w.Body)
 	}
 }
+
+// A passthrough target has no model. A provider failure that is not the
+// client's fault, and the pause that follows it, must still be answered:
+// both once read the provider's name through the model and crashed.
+func TestPassthroughUpstreamFailure(t *testing.T) {
+	g := newGateway(t)
+	// A 503 is retried, then comes back as the provider sent it.
+	resp := g.post(t, "/openai/v1/chat/completions", g.key, chatBody("mock_fail503", false))
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 503 {
+		t.Fatalf("503 passthrough: %d %s", resp.StatusCode, b)
+	}
+	// A 429 pauses the provider's key; the next request is told so.
+	resp = g.post(t, "/openai/v1/chat/completions", g.key, chatBody("mock_fail429_retryafter1", false))
+	io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode != 429 {
+		t.Fatalf("429 passthrough: %d", resp.StatusCode)
+	}
+	resp = g.post(t, "/openai/v1/chat/completions", g.key, chatBody("mock_tokens1", false))
+	b, _ = io.ReadAll(resp.Body)
+	if resp.StatusCode != 503 || !strings.Contains(string(b), "provider oai") || !strings.Contains(string(b), "paused") {
+		t.Fatalf("paused passthrough: %d %s", resp.StatusCode, b)
+	}
+}

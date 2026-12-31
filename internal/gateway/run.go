@@ -70,7 +70,7 @@ func (s *Server) run(ctx context.Context, c *call, chain []*Route, ok func(*Depl
 				if last == nil || n == 0 {
 					last = s.paused(rt, ok)
 					if c.row.Provider == "" && len(rt.Targets) > 0 {
-						c.row.Provider = rt.Targets[0].Model.Provider.Name
+						c.row.Provider = rt.Targets[0].provider()
 					}
 				}
 				break
@@ -90,7 +90,7 @@ func (s *Server) run(ctx context.Context, c *call, chain []*Route, ok func(*Depl
 				return nil
 			}
 			if err.Class != llm.ClassBadRequest && err.Class != llm.ClassCanceled {
-				s.lastErr.Store(d.Model.Provider.Name, err.Message)
+				s.lastErr.Store(d.provider(), err.Message)
 			}
 			last = err
 			if committed || err.Class == llm.ClassCanceled || ctx.Err() != nil {
@@ -118,7 +118,7 @@ func (s *Server) paused(rt *Route, ok func(*Deployment) bool) *llm.UpstreamError
 		if w := s.health.until(d).Sub(now); wait < 0 || w < wait {
 			wait = w
 		}
-		p := d.Model.Provider.Name
+		p := d.provider()
 		if !slices.Contains(provs, p) {
 			provs = append(provs, p)
 			if v, ok := s.lastErr.Load(p); ok {

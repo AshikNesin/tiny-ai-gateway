@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -77,11 +79,71 @@ type aRequest struct {
 	TopP          *float64        `json:"top_p,omitempty"`
 	StopSequences []string        `json:"stop_sequences,omitempty"`
 	Stream        bool            `json:"stream,omitempty"`
-	Thinking      *struct {
-		Type         string `json:"type"`
-		BudgetTokens int    `json:"budget_tokens"`
-	} `json:"thinking,omitempty"`
+	Thinking      *aThinking      `json:"thinking,omitempty"`
+	OutputConfig  *aOutputConfig  `json:"output_config,omitempty"`
 }
+
+// aThinking is {"type":"enabled","budget_tokens":N} for older models and
+// {"type":"adaptive"} for Claude 4.6 and later.
+type aThinking struct {
+	Type         string `json:"type"`
+	BudgetTokens int    `json:"budget_tokens,omitempty"`
+}
+
+type aOutputConfig struct {
+	Effort string `json:"effort"`
+}
+
+// claudeModel is what a Claude model name says about the request it
+// accepts. Newer models removed parameters that older ones take, and
+// answer 400 when sent them, so a translated request must leave them out
+// (ADR-0056). A name of another shape ("claude-3-5-sonnet-...") or
+// another vendor's model gets the zero value: the older request.
+type claudeModel struct {
+	family  string // "opus", "sonnet", "haiku", "fable", ...
+	version int    // 56 for claude-sonnet-5-6, 50 for claude-sonnet-5
+}
+
+func parseClaudeModel(upstream string) claudeModel {
+	name := upstream[strings.LastIndex(upstream, "/")+1:] // "anthropic/claude-..." on a reseller
+	parts := strings.Split(name, "-")
+	if len(parts) < 3 || parts[0] != "claude" || parts[1] == "" || parts[1][0] <= '9' { // "claude-3-5-sonnet": version first
+		return claudeModel{}
+	}
+	major, err := strconv.Atoi(parts[2])
+	if err != nil || major > 99 {
+		return claudeModel{}
+	}
+	m := claudeModel{family: parts[1], version: major * 10}
+	// "claude-opus-4-5-20251101": the part after the minor version is a date.
+	if len(parts) > 3 && len(parts[3]) == 1 {
+		if minor, err := strconv.Atoi(parts[3]); err == nil {
+			m.version += minor
+		}
+	}
+	return m
+}
+
+// adaptiveThinking: the model decides how much to think and takes an
+// effort level; a thinking budget is rejected from 4.7 on.
+func (c claudeModel) adaptiveThinking() bool { return c.version >= 46 }
+
+// noSampling: temperature and top_p are rejected.
+func (c claudeModel) noSampling() bool { return c.version >= 47 }
+
+// noForcedTool: tool_choice "any" and "tool" are rejected.
+func (c claudeModel) noForcedTool() bool {
+	switch c.family {
+	case "opus", "sonnet":
+		return c.version >= 55
+	case "fable", "mythos":
+		return c.version >= 51
+	}
+	return false
+}
+
+// efforts maps reasoning_effort to output_config.effort.
+var efforts = map[string]string{"minimal": "low", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max"}
 
 // Chat translates an OpenAI-shaped request into a Messages request.
 //
@@ -97,6 +159,17 @@ func (a Anthropic) Chat(ctx context.Context, m *Model, key string, req *ChatRequ
 		return nil, nil, fmt.Errorf("%w: n > 1", ErrUnsupported)
 	}
 	out := aRequest{Model: m.Upstream, Temperature: req.Temperature, TopP: req.TopP, StopSequences: req.Stop, Stream: req.Stream}
+	model := parseClaudeModel(m.Upstream)
+	var removed []string // parameters this model rejects, reported like dropped ones
+	if model.noSampling() {
+		if out.Temperature != nil {
+			removed = append(removed, "temperature")
+		}
+		if out.TopP != nil {
+			removed = append(removed, "top_p")
+		}
+		out.Temperature, out.TopP = nil, nil
+	}
 	var system []string
 	for _, msg := range req.Messages {
 		switch msg.Role {
@@ -141,7 +214,6 @@ func (a Anthropic) Chat(ctx context.Context, m *Model, key string, req *ChatRequ
 			out.Messages = append(out.Messages, aMessage{Role: role, Content: blocks})
 		}
 	}
-	out.System = strings.Join(system, "\n\n")
 	for _, t := range req.Tools {
 		params := t.Parameters
 		if len(params) == 0 {
@@ -154,6 +226,14 @@ func (a Anthropic) Chat(ctx context.Context, m *Model, key string, req *ChatRequ
 		out.Tools = nil
 		out.ToolChoice = nil
 	}
+	if forced := forcedTool(out.ToolChoice); forced != "" && model.noForcedTool() {
+		// The model cannot be forced to call a tool: let it choose, ask
+		// for the call in the system prompt, and say so in the header.
+		out.ToolChoice = json.RawMessage(`{"type":"auto"}`)
+		system = append(system, forced)
+		removed = append(removed, "tool_choice")
+	}
+	out.System = strings.Join(system, "\n\n")
 
 	out.MaxTokens = m.DefaultMaxTokens
 	if req.MaxTokens != nil {
@@ -162,17 +242,16 @@ func (a Anthropic) Chat(ctx context.Context, m *Model, key string, req *ChatRequ
 	if out.MaxTokens <= 0 {
 		out.MaxTokens = 4096
 	}
-	if req.ReasoningEffort != "" && req.ReasoningEffort != "none" && m.Reasoning {
+	if effort := efforts[req.ReasoningEffort]; effort != "" && m.Reasoning && model.adaptiveThinking() {
+		out.Thinking, out.OutputConfig = &aThinking{Type: "adaptive"}, &aOutputConfig{Effort: effort}
+	} else if req.ReasoningEffort != "" && req.ReasoningEffort != "none" && m.Reasoning {
 		budget := m.ReasoningBudgets[req.ReasoningEffort]
 		if budget == 0 {
 			budget = defaultBudgets[req.ReasoningEffort]
 		}
 		if budget > 0 {
 			budget = max(budget, 1024) // the API minimum
-			out.Thinking = &struct {
-				Type         string `json:"type"`
-				BudgetTokens int    `json:"budget_tokens"`
-			}{"enabled", budget}
+			out.Thinking = &aThinking{Type: "enabled", BudgetTokens: budget}
 			if out.MaxTokens <= budget {
 				out.MaxTokens = budget + 1024 // the budget counts toward max_tokens
 			}
@@ -188,7 +267,9 @@ func (a Anthropic) Chat(ctx context.Context, m *Model, key string, req *ChatRequ
 		return nil, nil, err
 	}
 	a.Authorize(r.Header, key)
-	return r, dropped(req.Fields, anthropicSupported), nil
+	drop := append(dropped(req.Fields, anthropicSupported), removed...)
+	slices.Sort(drop)
+	return r, drop, nil
 }
 
 // forward sends an Anthropic-format body as it is, with the model swapped.
@@ -231,6 +312,20 @@ func parseDataURL(u string) (mediaType, data string, ok bool) {
 	}
 	mediaType, isB64 := strings.CutSuffix(meta, ";base64")
 	return mediaType, data, isB64
+}
+
+// forcedTool returns the instruction that stands in for a tool_choice
+// that forces a call ("any" or one named tool), or "" when it forces none.
+func forcedTool(choice json.RawMessage) string {
+	var c struct{ Type, Name string }
+	json.Unmarshal(choice, &c)
+	switch c.Type {
+	case "any":
+		return "You must answer this turn by calling one of the provided tools."
+	case "tool":
+		return "You must answer this turn by calling the tool " + c.Name + "."
+	}
+	return ""
 }
 
 // anthropicToolChoice maps "auto" | "none" | "required" | {"function":...}.

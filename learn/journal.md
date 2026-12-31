@@ -61,15 +61,40 @@ names) and not a guess from the name (OpenRouter serves Claude on
 
 **Learned:** One upstream can have a different model list per endpoint.
 The 400 was the upstream's, but the missing reason was the gateway's
-fault: `ParseError` dropped any body that was not JSON.
+fault: `ParseError` dropped any body that was not JSON. Unit tests against
+the mock passed while five real failures waited: the mock accepts every
+parameter and never drops a connection on passthrough. A Go binary on this
+Mac could not dial a tailnet address that `curl` and `nc` reached, hence
+the relay.
+
+**End-to-end test (same day).** Ran this branch locally with `exe-dev`
+pointed, through a small relay, at the live gateway's `/exe-dev`
+passthrough, so every request reached the real exe.dev upstream. Both
+routes answered, streaming and not; a PDF `document` block was read
+correctly; images and a tool round trip worked. It also found five more
+problems, all fixed here:
+
+- A passthrough request that failed upstream with anything but a 400 (a
+  connection error, 5xx, 429), or arrived while the key was paused,
+  crashed the handler: `run` read the provider's name through the
+  deployment's model, and a passthrough target has none. The client got
+  an empty reply and the request was never logged. Present since
+  2026-12-14. Fix: `Deployment.provider()` in `snapshot.go`; test
+  `TestPassthroughUpstreamFailure`.
+- `/v1/chat/completions` to a current Claude model failed for any request
+  with `temperature` or `top_p`, with `reasoning_effort`, or with a forced
+  `tool_choice`; `/v1/messages` to `exe-dev/gpt-6.1-terra` failed on
+  `max_tokens`. Fix: ADR-0056, `internal/llm/anthropic.go` and
+  `openai.go`.
+- The startup log printed the admin page as `/admin/`; it is
+  `/backstage/` (`cmd/tiny-ai-gateway/main.go`).
 
 **Not done / open:** Not deployed, and the quirk is not set on the running
 gateway, so `exe-dev/claude-*` still fails there until both happen. The
-upstream is only reachable from the gateway's machine, so the fix is
-verified against the mock, not against exe.dev. `count_tokens` for such a
-model is still estimated, and passthrough `/exe-dev/v1/messages` still
-reads usage as an OpenAI body (so its token counts may be missing): both
-go by the provider's kind.
+provider's bearer key on `/v1/messages` is covered by the mock test only:
+the relay path needs no key. Every `exe-dev` request is logged with cost 0
+(`price_source: none`), since no price list knows that provider.
+`count_tokens` for such a model is estimated, not forwarded.
 
 **Next:** Deploy, then on Providers edit `exe-dev` and set
 "Anthropic-format models" to the Claude names to list plus `claude-*`.

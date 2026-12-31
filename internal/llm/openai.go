@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -358,7 +359,7 @@ func openAIBody(m *Model, req *ChatRequest) map[string]any {
 		// OpenAI's own API wants max_completion_tokens (its reasoning
 		// models reject max_tokens); most compatible servers know only
 		// max_tokens.
-		if strings.Contains(m.BaseURL, "api.openai.com") {
+		if strings.Contains(m.BaseURL, "api.openai.com") || needsMaxCompletionTokens(m.Upstream) {
 			body["max_completion_tokens"] = *req.MaxTokens
 		} else {
 			body["max_tokens"] = *req.MaxTokens
@@ -380,6 +381,33 @@ func openAIBody(m *Model, req *ChatRequest) map[string]any {
 		}
 	}
 	return body
+}
+
+// needsMaxCompletionTokens reports whether a model name is one of OpenAI's
+// that reject max_tokens, wherever it is hosted: the o-series ("o3",
+// "o4-mini") and gpt-5 and later ("gpt-5.1", "openai/gpt-6.1-terra"). A
+// gateway that resells them passes the rejection on (ADR-0056). Older and
+// other names ("gpt-4o", "gpt-oss-120b") keep max_tokens.
+func needsMaxCompletionTokens(upstream string) bool {
+	name := upstream[strings.LastIndex(upstream, "/")+1:]
+	digits := func(s string) int { // the number s starts with, or -1
+		end := 0
+		for end < len(s) && s[end] >= '0' && s[end] <= '9' {
+			end++
+		}
+		n, err := strconv.Atoi(s[:end])
+		if err != nil {
+			return -1
+		}
+		return n
+	}
+	if v, ok := strings.CutPrefix(name, "gpt-"); ok {
+		return digits(v) >= 5
+	}
+	if v, ok := strings.CutPrefix(name, "o"); ok {
+		return digits(v) >= 1
+	}
+	return false
 }
 
 // openAITranslator decodes every chunk into canonical events, for clients

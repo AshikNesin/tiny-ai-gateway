@@ -354,6 +354,15 @@ quirks:
 An upstream error whose body is plain text, not JSON, reaches the client
 as the error message (`plainText` in `internal/llm/provider.go`).
 
+When an adapter builds a request (it does not when it forwards one in the
+client's own format), it also leaves out what the named model rejects
+(ADR-0056): `temperature`, `top_p`, thinking budgets and forced
+`tool_choice` for newer Claude models (`parseClaudeModel` in
+`internal/llm/anthropic.go`), and `max_tokens` in favour of
+`max_completion_tokens` for OpenAI's o-series and gpt-5 and later
+(`needsMaxCompletionTokens` in `internal/llm/openai.go`). Each one is
+listed in `X-Gateway-Dropped-Params`.
+
 ### 6.4 Worker-backed models (Antigravity)
 
 A provider of kind `agent_worker` (ADR-0054) has no base URL and no API key.

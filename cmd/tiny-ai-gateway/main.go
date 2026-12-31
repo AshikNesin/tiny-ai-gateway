@@ -345,7 +345,7 @@ func serve(args []string) error {
 	} else {
 		slog.Warn("no providers yet: set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY or OPENROUTER_API_KEY, or add one on the admin page")
 	}
-	admin := localURL(ln.Addr()) + "admin/"
+	admin := localURL(ln.Addr()) + "backstage/"
 	if token != "" {
 		slog.Info("admin page: " + admin + " (sign in with the value of TINY_AIGW_ADMIN_TOKEN)")
 	} else {

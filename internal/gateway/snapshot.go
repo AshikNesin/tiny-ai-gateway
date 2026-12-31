@@ -195,6 +195,14 @@ type Deployment struct {
 	Weight int
 }
 
+// provider names the provider behind a deployment. A passthrough target
+// (passRoute) has no model, so the name is read from its KeyID,
+// "provider#index"; a provider name cannot contain "#".
+func (d *Deployment) provider() string {
+	name, _, _ := strings.Cut(d.KeyID, "#")
+	return name
+}
+
 // keyID names a provider key for cooldowns: "provider#index".
 func keyID(p *Provider, k ProviderKey) string { return fmt.Sprintf("%s#%d", p.Name, k.Index) }
 
@@ -324,11 +332,11 @@ func buildSnapshot(f *File, keys []store.KeyRecord, clientFor ClientFunc) (*Snap
 			Timeouts: mergeTimeouts(baseTimeouts, pf.Timeouts), NoStreamOptions: pf.Quirks.NoStreamOptions,
 			MessagesModels: pf.Quirks.MessagesModels}
 		if len(p.MessagesModels) > 0 && pf.Kind != llm.KindOpenAI {
-			bad("provider %q: quirks.messages_models is only for an %s provider", pf.Name, llm.KindOpenAI)
+			bad("provider %q: Anthropic-format models (quirks.messages_models) are only for an %s provider", pf.Name, llm.KindOpenAI)
 		}
 		for _, pattern := range p.MessagesModels {
 			if pattern == "" || strings.Contains(strings.TrimSuffix(pattern, "*"), "*") {
-				bad("provider %q: quirks.messages_models entry %q must be a model name or a prefix ending in *", pf.Name, pattern)
+				bad("provider %q: Anthropic-format models (quirks.messages_models): %q must be a model name or a prefix ending in *", pf.Name, pattern)
 			}
 		}
 		switch pf.Kind {
