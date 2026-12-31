@@ -87,6 +87,7 @@ a message still fall back to the status text.
   needs the format must ask the model (`m.kind()`), not `m.Provider.Kind`.
   Embeddings, passthrough and `count_tokens` still go by the provider's
   kind: `count_tokens` for such a model is estimated, not forwarded.
+  (Changed by ADR-0057: `count_tokens` is forwarded for such a model.)
 - To list a model in `GET /v1/models` the owner writes its name; a new
   upstream Claude model works at once under a prefix but is not listed
   until named.

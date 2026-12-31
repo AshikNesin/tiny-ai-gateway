@@ -110,6 +110,7 @@ appears in a chapter.
 | React Query | TanStack Query: a library that fetches, caches and refreshes server data for React components | 14 |
 | Recursive component | A component that draws itself for each child, one level deeper, until it reaches plain values; how a JSON tree is drawn | 14 |
 | Reserve-then-settle | Charge an estimate at admission; correct it when the real usage is known | 08 |
+| Reseller | A provider that sells other companies' models under its own name; price catalogs do not list it, so the gateway prices its models by their maker (ADR-0057) | 09 |
 | Retired model | A model its provider has replaced and catalogs stop listing, though the provider may serve it for months; the gateway keeps its last known price | 09 |
 | Retry budget | A cap on retries as a share of normal traffic; this gateway no longer has one (ADR-0043) | 07 |
 | Reverse proxy | A server that accepts requests on behalf of another and forwards them | 00 |

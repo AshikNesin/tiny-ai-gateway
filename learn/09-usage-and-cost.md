@@ -92,6 +92,24 @@ removed and the name is tried again. And the gateway calls Google's provider
 `gemini` while models.dev calls it `google`; that is the one name that is
 translated.
 
+A third detail is for a **reseller**: a provider that sells other
+companies' models under its own name, such as `exe-dev`, which serves
+`claude-sonnet-5-6`, `gpt-6.1-terra` and `xai/grok-4.5` from one URL.
+models.dev has no provider called `exe-dev`, so the lookup above finds
+nothing. When the catalog has no model at all for a provider's name, the
+gateway guesses who makes the model from the model's name and uses that
+company's list price
+([ADR-0057](../docs/adr/0057-price-unknown-provider-by-model-maker.md)):
+`claude-...` is Anthropic's, `gpt-...` is OpenAI's, `gemini-...` Google's,
+`grok-...` xAI's, and a name like `xai/grok-4.5` says so itself. Worked
+example: `exe-dev/claude-sonnet-5-6` with 11 input and 4 output tokens is
+priced as `anthropic/claude-sonnet-5-6`, $2 in and $10 out:
+`11 x 2 / 1e6 + 4 x 10 / 1e6` = $0.000062, still recorded as
+`price_source = models.dev`. It is an estimate: the reseller may charge
+more or less. A provider the catalog does know is never priced this way,
+because another company's price for a model it does not list would be a
+wrong number that looks like a known one.
+
 OpenRouter with **BYOK** ("bring your own key": OpenRouter calls the
 provider with your provider key) reports only its own fee as `cost`. The
 provider's charge is in `cost_details.upstream_inference_cost`, so the
@@ -212,7 +230,8 @@ than 30 days. The `spend` table has one row per key per month and is kept.
   above when a request finishes.
 - `internal/pricing/pricing.go`: the models.dev catalog: `Parse`, `Lookup`,
   `Catalog` (atomic pointer, optional `Refresh`), `Table.Keep` (a refresh
-  keeps retired models' prices). `models.json` is the built-in copy;
+  keeps retired models' prices), `Table.maker` (guesses who makes a model
+  on a provider the catalog does not know). `models.json` is the built-in copy;
   `cmd/pricegen` (`make prices`) rebuilds it.
 - `internal/llm/openai.go`: `reportedCost`, the provider's own cost
   (OpenRouter), read in unified mode and by the tap.
@@ -251,6 +270,11 @@ Watch the price sources change. Send a request to an unconfigured model,
 for example `anthropic/claude-haiku-4-5`: its row says `models.dev`. Add a
 price for that model on the Models tab and send it again: now `config`. Send
 an OpenRouter request: `provider`, even if you also gave that model a price.
+Add a provider under a name of your own (say `mine`) that points at the
+same Anthropic URL and send `mine/claude-haiku-4-5`: the row still says
+`models.dev`, with Anthropic's price, because the catalog has no `mine` and
+the model's name gives its maker away. Send `mine/some-model-nobody-makes`
+and the row says `none`.
 Ask `internal/pricing` directly:
 
 ```bash

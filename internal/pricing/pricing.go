@@ -29,9 +29,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
 )
-
 
 // Price is USD per million tokens of each kind.
 type Price struct {
@@ -52,7 +50,8 @@ var builtin []byte
 // Parse returns, so many goroutines can read it without locks.
 type Table struct {
 	prices map[string]Price // "provider/model"
-	info   map[string]Info         // same keys; only models with a price
+	info   map[string]Info  // same keys; only models with a price
+	known  map[string]bool  // the providers with at least one price
 }
 
 // Info is what the catalog says a model can take. A zero field means the
@@ -94,7 +93,7 @@ func Parse(data []byte) (*Table, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("pricing: %w", err)
 	}
-	t := &Table{prices: map[string]Price{}, info: map[string]Info{}}
+	t := &Table{prices: map[string]Price{}, info: map[string]Info{}, known: map[string]bool{}}
 	for pid, p := range f {
 		for mid, m := range p.Models {
 			c := m.Cost
@@ -109,6 +108,7 @@ func Parse(data []byte) (*Table, error) {
 				pr.CacheWrite = *c.CacheWrite
 			}
 			t.prices[pid+"/"+mid] = pr
+			t.known[pid] = true
 			t.info[pid+"/"+mid] = Info{Context: m.Limit.Context, Output: m.Limit.Output,
 				Reasoning: m.Reasoning, Image: slices.Contains(m.Modalities.Input, "image")}
 		}
@@ -135,6 +135,8 @@ func (t *Table) Keep(old *Table) int {
 			continue
 		}
 		t.prices[k] = p
+		pid, _, _ := strings.Cut(k, "/")
+		t.known[pid] = true
 		if i, ok := old.info[k]; ok {
 			t.info[k] = i
 		}
@@ -150,7 +152,9 @@ var aliases = map[string]string{"gemini": "google"}
 
 // Lookup returns the list price of a model on a provider. It tries the
 // name as given, then without a "models/" prefix (Gemini) and without a
-// trailing date ("claude-haiku-4-5-20251001" -> "claude-haiku-4-5").
+// trailing date ("claude-haiku-4-5-20251001" -> "claude-haiku-4-5"). For a
+// provider the catalog does not know at all, it then tries the company
+// that makes the model (maker, ADR-0057).
 func (t *Table) Lookup(provider, model string) (Price, bool) {
 	k, ok := t.key(provider, model)
 	return t.prices[k], ok
@@ -170,6 +174,23 @@ func (t *Table) key(provider, model string) (string, bool) {
 		provider = id
 	}
 	model = strings.TrimPrefix(model, "models/")
+	if k, ok := t.find(provider, model); ok {
+		return k, true
+	}
+	if t.known[provider] {
+		// The catalog lists this provider's own prices and this model is
+		// not among them. Another company's price would be a wrong guess.
+		return "", false
+	}
+	if p, m, ok := t.maker(model); ok {
+		return t.find(p, m)
+	}
+	return "", false
+}
+
+// find looks one model up under one catalog provider, with and without a
+// trailing date.
+func (t *Table) find(provider, model string) (string, bool) {
 	if _, ok := t.prices[provider+"/"+model]; ok {
 		return provider + "/" + model, true
 	}
@@ -178,6 +199,50 @@ func (t *Table) key(provider, model string) (string, bool) {
 		return provider + "/" + base, ok
 	}
 	return "", false
+}
+
+// vendors maps the first part of a "vendor/model" name to the catalog
+// provider and the prefix that provider puts before its model names, where
+// the vendor is not simply a catalog provider under the same name.
+var vendors = map[string][2]string{
+	"fireworks": {"fireworks-ai", "accounts/fireworks/models/"},
+}
+
+// makers maps the start of a model name to the company that makes it.
+var makers = []struct{ prefix, provider string }{
+	{"claude-", "anthropic"},
+	{"gpt-", "openai"},
+	{"chatgpt-", "openai"},
+	{"gemini-", "google"},
+	{"grok-", "xai"},
+}
+
+// maker guesses which catalog provider makes a model, from its name alone,
+// and returns that provider and the model's name there. A reseller (a
+// provider that sells other companies' models under its own name) is not
+// in the catalog, but the models it sells are: "claude-sonnet-5-6" is
+// Anthropic's, "xai/grok-4.5" is xAI's. The maker's list price is the best
+// estimate there is of what such a request cost (ADR-0057).
+func (t *Table) maker(model string) (provider, name string, ok bool) {
+	if vendor, rest, found := strings.Cut(model, "/"); found {
+		if v, ok := vendors[vendor]; ok {
+			return v[0], v[1] + rest, true
+		}
+		if t.known[vendor] {
+			return vendor, rest, true
+		}
+		return "", "", false
+	}
+	for _, m := range makers {
+		if strings.HasPrefix(model, m.prefix) {
+			return m.provider, model, true
+		}
+	}
+	// OpenAI's o-series: o1, o3-mini, o4-mini.
+	if len(model) > 1 && model[0] == 'o' && model[1] >= '1' && model[1] <= '9' {
+		return "openai", model, true
+	}
+	return "", "", false
 }
 
 // Models lists the priced models of one provider, sorted by name. The

@@ -272,6 +272,13 @@ unchanged, because it never looked at the wire format.
 `GET /v1/models` lists the entries that are names. A prefix cannot be
 listed: the gateway does not know which names exist behind `claude-*`.
 
+A pattern is compared with the whole upstream name. exe.dev also takes
+`anthropic/claude-sonnet-5-6`, and `claude-*` does not match that; add
+`anthropic/*` for it. `POST /v1/messages/count_tokens` follows the same
+rule: for a model on the list the provider counts, and if it has no such
+endpoint (a 404) the gateway estimates
+([ADR-0057](../docs/adr/0057-price-unknown-provider-by-model-maker.md)).
+
 The second fix is independent: an upstream error body that is plain text
 is now the client's error message. HTML pages are not, since a proxy's
 502 page says nothing useful.

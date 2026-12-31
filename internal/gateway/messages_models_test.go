@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -110,5 +111,44 @@ func TestModelTargetForMessagesModels(t *testing.T) {
 	}
 	if got := (&Model{Provider: p, Upstream: "gpt-a"}).target().BaseURL; got != "https://llm.example/v1" {
 		t.Errorf("OpenAI-format base %q", got)
+	}
+}
+
+// count_tokens for a Messages model on an OpenAI-compatible provider is
+// forwarded to the provider with its bearer key; a provider without the
+// endpoint gets the estimate.
+func TestCountTokensForMessagesModels(t *testing.T) {
+	var gotPath, gotAuth, gotKey string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Model string }
+		json.NewDecoder(r.Body).Decode(&in)
+		gotPath, gotAuth, gotKey = r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("x-api-key")
+		if in.Model == "claude-nocount" {
+			http.NotFound(w, r)
+			return
+		}
+		io.WriteString(w, `{"input_tokens":42}`)
+	}))
+	t.Cleanup(up.Close)
+	g := newGateway(t, `
+  - {name: mix, kind: openai_compatible, base_url: "`+up.URL+`/v1", allow_private: true, keys: ["value:sk-mix"],
+     quirks: {messages_models: ["claude-*"]}}`)
+	body := `{"model":"mix/%s","messages":[{"role":"user","content":"hello there"}]}`
+	resp, b := g.do(t, "POST", "/v1/messages/count_tokens", g.key, strings.Replace(body, "%s", "claude-x", 1))
+	if resp.StatusCode != 200 || b != `{"input_tokens":42}` {
+		t.Fatalf("forwarded: %d %s", resp.StatusCode, b)
+	}
+	if gotPath != "/v1/messages/count_tokens" || gotAuth != "Bearer sk-mix" || gotKey != "" {
+		t.Errorf("upstream got path %q, Authorization %q, x-api-key %q", gotPath, gotAuth, gotKey)
+	}
+	var out struct {
+		InputTokens int `json:"input_tokens"`
+	}
+	for _, m := range []string{"claude-nocount", "gpt-x"} {
+		resp, b = g.do(t, "POST", "/v1/messages/count_tokens", g.key, strings.Replace(body, "%s", m, 1))
+		json.Unmarshal([]byte(b), &out)
+		if resp.StatusCode != 200 || out.InputTokens == 0 || out.InputTokens == 42 {
+			t.Errorf("%s: want the estimate, got %d %s", m, resp.StatusCode, b)
+		}
 	}
 }

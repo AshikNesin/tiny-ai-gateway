@@ -178,7 +178,7 @@ prefix off and hands them to the admin route table, so `/api/keys` below is
 | `POST /v1/chat/completions` | data | Unified mode. OpenAI-shaped request, any provider, streaming or not. |
 | `POST /v1/messages` | data | Unified mode in Anthropic's format (ADR-0019), for Claude Code and the Anthropic SDKs. Any provider; Anthropic models get the body forwarded unchanged. Errors use Anthropic's error shape. |
 | `POST /v1/embeddings` | data | Unified embeddings for OpenAI-compatible upstreams. |
-| `POST /v1/messages/count_tokens` | data | Token count for Claude Code and the Anthropic SDKs: forwarded to Anthropic for an Anthropic model, otherwise an estimate (about four bytes per token). Not logged or billed. |
+| `POST /v1/messages/count_tokens` | data | Token count for Claude Code and the Anthropic SDKs: forwarded to the provider for a model called in Anthropic's format (an `anthropic` provider, or a `quirks.messages_models` model, ADR-0057), otherwise an estimate (about four bytes per token). Not logged or billed. |
 | `GET /v1/models` | data | Routes and models the calling key may use, the names on its allowlist, then `provider/model` for every model each enabled provider serves: the provider's own model list (cached 10 minutes, 3 s timeout, a failure remembered for a minute) merged with the pricing catalog. Other `provider/model` names work too. Models of a disabled provider (one with a `problem`, section 8) are left out. Each entry carries what the gateway knows, each field left out when unknown (ADR-0041): `format` (the provider's wire format: `openai`, `anthropic`, `gemini`), `upstream` (first target's `provider/model`), `context_length` and `max_output_tokens` (the smallest across a route's targets and fallbacks), `reasoning` and `input_modalities` (only if every target has them and the config did not turn them off), `pricing` (USD per million tokens: configured, else list price). |
 | `/v1/*` (anything else) | data | 405 for a known path with the wrong method, otherwise 404 naming the four unified routes and the passthrough prefix. Without it, `/v1/responses` would be read as a provider named `v1`. |
 | `/{provider}/*` | data | Passthrough to that provider's own API: `/openai/v1/...` (Responses API included), `/anthropic/v1/messages` (Claude Code, Anthropic SDK), `/gemini/v1beta/...`, `/openrouter/v1/...`, or any configured provider's name (ADR-0018). A path name can also be an alias that `passthrough:` points at another provider (section 8.3). |
@@ -960,7 +960,10 @@ stored in `requests.price_source` (ADR-0027):
 2. `config`: the configured model's price, if input or output is above 0.
 3. `models.dev`: the list price from `internal/pricing`, looked up by
    provider and upstream model (`gemini` maps to `google`; a trailing date
-   is retried without it). The table is built into the binary
+   is retried without it). A provider the catalog has no model for (a
+   reseller such as `exe-dev`) is looked up under the model's maker,
+   guessed from the name: `claude-*` under `anthropic`, `xai/grok-4.5`
+   under `xai` (`Table.maker`, ADR-0057). The table is built into the binary
    (`models.json`, rebuilt by `make prices`); `-pricing-refresh`
    (`TINY_AIGW_PRICING_REFRESH`, default off) re-downloads it in the
    background and swaps an atomic pointer. Neither drops a model: one the

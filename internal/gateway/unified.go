@@ -437,8 +437,9 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleCountTokens is POST /v1/messages/count_tokens, which Claude Code
-// and the Anthropic SDKs call to size a prompt. For an Anthropic model it
-// asks Anthropic; for any other model it answers with an estimate, about
+// and the Anthropic SDKs call to size a prompt. For a model called in
+// Anthropic's format it asks the provider; for any other model, or if the
+// provider has no such endpoint, it answers with an estimate, about
 // four bytes per token, which is all those providers offer. It costs
 // nothing, so it is not logged and no limits but the key's apply.
 func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request) {
@@ -475,7 +476,7 @@ func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request) {
 		refuse(c.notAllowed(name))
 		return
 	}
-	if ts := routes[0].Targets; len(ts) > 0 && ts[0].Model.Provider.Kind == llm.KindAnthropic {
+	if ts := routes[0].Targets; len(ts) > 0 && ts[0].Model.kind() == llm.KindAnthropic {
 		w.Header().Set("X-Gateway-Provider", ts[0].Model.Provider.Name)
 		if s.forwardCountTokens(w, r, ts[0], body) {
 			return
@@ -484,9 +485,9 @@ func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]int{"input_tokens": c.estInput})
 }
 
-// forwardCountTokens asks Anthropic to count, with the model name swapped
-// for the upstream one. It returns false if Anthropic could not be reached,
-// and the caller then estimates.
+// forwardCountTokens asks the provider to count, with the model name
+// swapped for the upstream one. It returns false if the provider could not
+// be reached, and the caller then estimates.
 func (s *Server) forwardCountTokens(w http.ResponseWriter, r *http.Request, d *Deployment, body []byte) bool {
 	var m map[string]json.RawMessage
 	if json.Unmarshal(body, &m) != nil {
@@ -497,7 +498,7 @@ func (s *Server) forwardCountTokens(w http.ResponseWriter, r *http.Request, d *D
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	p := d.Model.Provider
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.BaseURL+"/v1/messages/count_tokens", bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.Model.target().BaseURL+"/v1/messages/count_tokens", bytes.NewReader(b))
 	if err != nil {
 		return false
 	}
@@ -513,6 +514,11 @@ func (s *Server) forwardCountTokens(w http.ResponseWriter, r *http.Request, d *D
 		return false
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound && d.Model.kind() != p.Kind {
+		// An OpenAI-compatible provider that serves this model in
+		// Anthropic's format (ADR-0055) need not have this endpoint too.
+		return false
+	}
 	out, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
 	if err != nil {
 		return false

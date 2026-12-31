@@ -16,7 +16,8 @@ const sample = `{
     "no-price": {"name": "x"}
   }},
   "google": {"models": {"gemini-x": {"cost": {"input": 0.3, "output": 2.5}}}},
-  "openrouter": {"models": {"anthropic/claude-sonnet-4.6": {"cost": {"input": 3, "output": 15}}}}
+  "openrouter": {"models": {"anthropic/claude-sonnet-4.6": {"cost": {"input": 3, "output": 15}}}},
+  "fireworks-ai": {"models": {"accounts/fireworks/models/glm-x": {"cost": {"input": 0.5, "output": 1}}}}
 }`
 
 func TestBuiltin(t *testing.T) {
@@ -30,8 +31,8 @@ func TestLookup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tb.Len() != 3 {
-		t.Fatalf("len %d, want 3 (a model with no cost is skipped)", tb.Len())
+	if tb.Len() != 4 {
+		t.Fatalf("len %d, want 4 (a model with no cost is skipped)", tb.Len())
 	}
 	cases := []struct {
 		provider, model string
@@ -45,8 +46,18 @@ func TestLookup(t *testing.T) {
 		{"gemini", "models/gemini-x", 0.3, 0.3, true},
 		{"openrouter", "anthropic/claude-sonnet-4.6", 3, 3, true},
 		{"anthropic", "no-price", 0, 0, false},
-		{"openai", "claude-haiku-4-5", 0, 0, false}, // wrong provider
+		{"google", "claude-haiku-4-5", 0, 0, false}, // wrong provider
 		{"anthropic", "claude-haiku-4-5-beta", 0, 0, false},
+		// A provider the catalog does not know: priced by the model's maker.
+		{"exe-dev", "claude-haiku-4-5", 1, 0.1, true},
+		{"exe-dev", "claude-haiku-4-5-20251001", 1, 0.1, true},
+		{"exe-dev", "anthropic/claude-haiku-4-5", 1, 0.1, true}, // vendor prefix
+		{"exe-dev", "gemini-x", 0.3, 0.3, true},
+		{"exe-dev", "fireworks/glm-x", 0.5, 0.5, true},      // vendor with its own naming
+		{"exe-dev", "nobody/claude-haiku-4-5", 0, 0, false}, // unknown vendor
+		{"exe-dev", "llama-3", 0, 0, false},                 // no known maker
+		// A provider the catalog knows is never priced by another company.
+		{"openrouter", "claude-haiku-4-5", 0, 0, false},
 	}
 	for _, c := range cases {
 		p, ok := tb.Lookup(c.provider, c.model)
@@ -107,7 +118,7 @@ func TestCatalogDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Set(tb)
-	if _, ok := c.Lookup("google", "gemini-x"); !ok || c.Len() != 3 {
+	if _, ok := c.Lookup("google", "gemini-x"); !ok || c.Len() != 4 {
 		t.Fatal("the downloaded table did not replace the built-in one")
 	}
 

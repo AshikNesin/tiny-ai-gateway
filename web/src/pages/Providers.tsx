@@ -780,12 +780,12 @@ function ProviderDialog({
                 <Field
                   label="Anthropic-format models"
                   htmlFor="pmessages"
-                  hint="Models this provider serves only on /v1/messages, not /chat/completions: names or a prefix, separated by commas. Usually empty."
+                  hint="Models this provider serves only on /v1/messages, not /chat/completions: names, or a prefix ending in *, separated by commas. A name is listed in /v1/models; a prefix covers the rest. Usually empty."
                 >
                   <Input
                     id="pmessages"
                     value={messagesModels}
-                    placeholder="claude-sonnet-5-6, claude-*"
+                    placeholder="claude-sonnet-5-6, claude-*, anthropic/*"
                     onChange={(e) => setMessagesModels(e.target.value)}
                   />
                 </Field>

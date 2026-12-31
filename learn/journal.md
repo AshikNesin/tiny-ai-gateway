@@ -57,7 +57,10 @@ models too.
 **Decisions:** ADR-0055: the format is a per-model exception named on the
 provider, not a second provider (two keys, two health records, other
 names) and not a guess from the name (OpenRouter serves Claude on
-`/chat/completions`).
+`/chat/completions`). ADR-0057: a provider the price catalog does not
+know is priced by the model's maker, not left at $0 (budgets would not
+see it) and not by a per-provider setting (a reseller sells several
+makers' models).
 
 **Learned:** One upstream can have a different model list per endpoint.
 The 400 was the upstream's, but the missing reason was the gateway's
@@ -89,15 +92,45 @@ problems, all fixed here:
 - The startup log printed the admin page as `/admin/`; it is
   `/backstage/` (`cmd/tiny-ai-gateway/main.go`).
 
+**Done, third round (the open points of the second):**
+
+- Cost. Every `exe-dev` request was logged with cost 0
+  (`price_source: none`), since models.dev has no provider of that name.
+  A provider the catalog does not know is now priced by the model's maker,
+  guessed from the model name (`internal/pricing/pricing.go`: `Table.key`,
+  `find`, `maker`; ADR-0057). Checked against the real upstream:
+  `claude-sonnet-5-6`, `gpt-6.1-terra`, `gpt-4o-mini`, `xai/grok-4.5`,
+  `fireworks/glm-5p3-flash` and passthrough `claude-haiku-5-5` all get a
+  `models.dev` cost. `GET /v1/models` now shows their prices too.
+- `internal/pricing/models.json` rebuilt (`cmd/pricegen -in` on a fresh
+  download): the built-in copy did not know `claude-sonnet-5-6` or
+  `claude-opus-5-6`.
+- `count_tokens` for a `messages_models` model is forwarded to the
+  provider (exe.dev answers it: 11, where the estimate said 21); a 404
+  from the provider falls back to the estimate
+  (`internal/gateway/unified.go`).
+- `exe-dev/anthropic/claude-sonnet-5-6` answered 404. Cause: exe.dev takes
+  that name on `/v1/messages` too, and the pattern `claude-*` does not
+  match it, so the request went to `/chat/completions`. No code change:
+  the pattern `anthropic/*` covers it. The form's hint and placeholder now
+  say so (`web/src/pages/Providers.tsx`).
+- The admin form was tried in a browser: it loads the saved value, saves a
+  changed one, and shows the server's message for a bad one.
+
+**Learned:** exe.dev picks the upstream from a vendor prefix
+(`anthropic/`, `xai/`, `fireworks/`) or from the bare name. Go programs on
+this Mac cannot reach models.dev either (`make prices` timed out);
+`curl` plus `pricegen -in` works.
+
 **Not done / open:** Not deployed, and the quirk is not set on the running
 gateway, so `exe-dev/claude-*` still fails there until both happen. The
-provider's bearer key on `/v1/messages` is covered by the mock test only:
-the relay path needs no key. Every `exe-dev` request is logged with cost 0
-(`price_source: none`), since no price list knows that provider.
-`count_tokens` for such a model is estimated, not forwarded.
+provider's bearer key on `/v1/messages` is covered by mock tests only: the
+local relay path needs no key. The maker's list price is an estimate of
+what exe.dev charges.
 
 **Next:** Deploy, then on Providers edit `exe-dev` and set
-"Anthropic-format models" to the Claude names to list plus `claude-*`.
+"Anthropic-format models" to `claude-sonnet-5-6, claude-opus-5-6,
+claude-*, anthropic/*`.
 Send `exe-dev/claude-sonnet-5-6` to both routes and check the request log.
 
 ## 2026-12-26: Outbound Tailscale exit node with automatic direct fallback
