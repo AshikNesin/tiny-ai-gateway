@@ -300,9 +300,10 @@ gets 403 and a sentence saying to set one. The token lives in the browser's
 
 ### A strict Content-Security-Policy
 
-The server sends `Content-Security-Policy: default-src 'self'; style-src
-'self' 'unsafe-inline'; ...` with the UI. This tells the browser: run
-scripts only from files on this server; never run inline `<script>` text or
+The server sends `Content-Security-Policy: default-src 'self'; script-src
+'self' https://rocket.ashiknesin.com; ...` with the UI. This tells the
+browser: run scripts only from files on this server and from the Quickfix
+feedback widget's origin (ADR-0058); never run inline `<script>` text or
 `eval`. If a bug ever let an attacker's text into the page as HTML, the
 browser would still refuse to run it. Inline styles stay allowed because
 the components position menus with `style` attributes, which cannot run

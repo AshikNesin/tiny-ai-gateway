@@ -33,8 +33,8 @@ func TestSPA(t *testing.T) {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Errorf("%s: %d %q", path, w.Code, w.Body)
 		}
-		// The gateway's own CSP, unchanged since ADR-0024.
-		if got := w.Header().Get("Content-Security-Policy"); got != "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'" {
+		// The gateway's CSP, widened for the Quickfix widget (ADR-0058).
+		if got := w.Header().Get("Content-Security-Policy"); got != "default-src 'self'; script-src 'self' https://rocket.ashiknesin.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://rocket.ashiknesin.com; frame-ancestors 'none'" {
 			t.Errorf("%s: CSP %q", path, got)
 		}
 		if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {

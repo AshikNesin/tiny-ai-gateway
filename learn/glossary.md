@@ -42,7 +42,7 @@ appears in a chapter.
 | Container query | A CSS rule that depends on the width of an element's container, not the window; the request panel uses one to put request and response side by side only when it is wide | 14 |
 | Content block | One piece of an Anthropic message (text, tool use, thinking), streamed as start, deltas and stop events | 04 |
 | Content hash | A short fingerprint of a file's bytes put in its name, so a changed file gets a new name and old copies can be cached forever | 14 |
-| Content-Security-Policy | A response header telling the browser which scripts, styles and frames a page may use; here, scripts only from the gateway itself | 14 |
+| Content-Security-Policy | A response header telling the browser which scripts, styles and frames a page may use; here, scripts from the gateway and the Quickfix feedback origin | 14 |
 | Control plane | The parts that decide what the data plane should do: config, keys, UI | 00 |
 | Cooldown | Parking a provider key after a 429 (until its `Retry-After` time) or a 401/403 (five minutes); every model on the key and passthrough skip it meanwhile | 07 |
 | Coordinated omission | A load-testing flaw where the tool sends less when the server slows, hiding the slowness | 11 |

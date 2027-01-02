@@ -18,6 +18,33 @@ Entry shape:
 
 ---
 
+## 2027-01-02: Quickfix feedback widget (ADR-0058)
+
+**Asked:** Add the Quickfix feedback widget script to the admin UI and push it.
+
+**Done:**
+- Added the widget's async `<script>` tag (app id
+  `01a2d5ce-fd63-73e7-8caf-7d1fb2f35623`) to `web/index.html`, so it is in
+  both the dev page and `web/dist/index.html` embedded in the binary.
+- Widened the CSP in `internal/gateway/spa.go` by only what the widget uses:
+  `script-src` and `connect-src` allow `https://rocket.ashiknesin.com`, and
+  `img-src` gains `blob:` for the widget's local image previews. Updated the
+  CSP comment and the assertion in `internal/gateway/spa_test.go`.
+- Updated `learn/14-the-admin-ui.md` and `docs/DESIGN.md` to describe the one
+  external origin, and wrote ADR-0058.
+
+**Decisions:** ADR-0058: keep the strict policy and name only
+`https://rocket.ashiknesin.com` rather than loosening it to `https:`. The
+widget is a third-party script in a page that holds the admin token; the owner
+accepted that to collect feedback.
+
+**Learned:** The widget fetches its API on its own origin with
+`credentials: "omit"`, sets `Authorization` from its own pairing token, and
+previews picked images with `URL.createObjectURL`, which needs `blob:` in
+`img-src`.
+
+**Next:** None for this change.
+
 ## 2026-12-31: Claude models on an OpenAI-compatible provider (exe-dev)
 
 **Asked:** Make `exe-dev/claude-sonnet-5-6` work on `/v1/messages` and

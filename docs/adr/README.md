@@ -75,3 +75,4 @@ answers to the PRD's open questions on 2026-12-06.
 | [0055](0055-messages-models-on-openai-provider.md) | An OpenAI-compatible provider can name models it serves in Anthropic's format (`quirks.messages_models`) | Accepted |
 | [0056](0056-translate-for-the-model-not-only-the-format.md) | A translated request leaves out what the named model rejects (sampling, thinking budgets, forced tools, `max_tokens`) | Accepted |
 | [0057](0057-price-unknown-provider-by-model-maker.md) | A provider the price catalog does not know is priced by the model's maker; `count_tokens` goes by the model's format | Accepted (amends 0027 and 0055) |
+| [0058](0058-quickfix-feedback-widget.md) | The admin page loads the Quickfix feedback widget from rocket.ashiknesin.com | Accepted |

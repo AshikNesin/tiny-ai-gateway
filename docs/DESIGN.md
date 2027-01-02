@@ -1068,9 +1068,11 @@ default, after v1 unless needed sooner.
   `TINY_AIGW_SECRET_KEY` (ADR-0025). The admin API never returns a key; it shows `env:NAME`,
   `file:/path` or "stored (encrypted)".
 - **The admin UI's own files** are served with a Content-Security-Policy
-  that allows scripts only from the gateway itself (no inline script, no
-  eval) and forbids framing, so an injected value cannot run as code and the
-  page cannot be clickjacked. React also escapes every value it renders.
+  that allows scripts from the gateway itself and the Quickfix feedback
+  widget's origin `https://rocket.ashiknesin.com` (ADR-0058; no inline
+  script, no eval) and forbids framing, so an injected value cannot run as
+  code and the page cannot be clickjacked. React also escapes every value it
+  renders.
 - **The admin page in a browser.** Requests that change state must have
   `Content-Type: application/json` (415 otherwise), so a cross-site form post
   (CSRF) cannot reach them and a script needs a CORS preflight the gateway
