@@ -23,6 +23,22 @@ Keep both generated secrets across restarts: `TINY_AIGW_SECRET_KEY` decrypts pro
 
 To try the gateway locally with no API keys, run `make lab` (starts `bin/mockllm` + [examples/lab.yaml](../examples/lab.yaml)).
 
+### Removing the Quickfix feedback widget
+
+The admin UI loads the Quickfix feedback widget from
+`https://rocket.ashiknesin.com` so users can send feedback from the page
+([ADR-0058](adr/0058-quickfix-feedback-widget.md)). If you self-host a fork
+and do not want a third-party script in the admin page, remove it:
+
+1. Delete the Quickfix `<script>` tag from `web/index.html`.
+2. In `internal/gateway/spa.go`, restore `uiCSP` to
+   `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'`
+   and update the matching assertion in `internal/gateway/spa_test.go`.
+3. Rebuild the UI with `make web` (or `pnpm --dir web build`).
+
+Nothing else depends on it, and the page works the same without it. Without
+the widget, the admin page makes no requests to `rocket.ashiknesin.com`.
+
 ## Environment variables
 
 Every CLI flag has a `TINY_AIGW_*` equivalent (`./bin/tiny-ai-gateway help` lists all commands and flags).

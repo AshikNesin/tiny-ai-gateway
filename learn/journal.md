@@ -32,6 +32,8 @@ Entry shape:
   CSP comment and the assertion in `internal/gateway/spa_test.go`.
 - Updated `learn/14-the-admin-ui.md` and `docs/DESIGN.md` to describe the one
   external origin, and wrote ADR-0058.
+- Documented how forks and self-hosters remove the widget in
+  `docs/operations.md`.
 
 **Decisions:** ADR-0058: keep the strict policy and name only
 `https://rocket.ashiknesin.com` rather than loosening it to `https:`. The
